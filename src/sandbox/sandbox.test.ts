@@ -104,7 +104,7 @@ it("kills the command's process group on abort", async () => {
   const pidFile = commands[0].at(-3)!;
   expect(commands[0].slice(-2)).toEqual(["sleep", "9"]);
   expect(commands[1].at(-1)).toBe(pidFile);
-  expect(commands[1][2]).toContain("kill -KILL");
+  expect(commands[1][2]).toBe(KILL_GROUP);
   server.close();
 });
 
