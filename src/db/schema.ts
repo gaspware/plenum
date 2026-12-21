@@ -1,9 +1,11 @@
-import { bigint, bigserial, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, bigserial, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const id = () => uuid().primaryKey().defaultRandom();
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 
 export const userRole = pgEnum("user_role", ["owner", "member"]);
+export const runStatus = pgEnum("run_status", ["running", "done", "stopped", "failed"]);
 export const agentSlot = pgEnum("agent_slot", ["orchestrator", "scout", "builder", "reviewer"]);
 
 export const users = pgTable("users", {
@@ -121,9 +123,11 @@ export const projectLimits = pgTable("project_limits", {
 export const runs = pgTable("runs", {
   id: id(),
   projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+  conversationId: uuid().references(() => conversations.id, { onDelete: "cascade" }),
+  status: runStatus().notNull().default("done"),
   subagentCalls: integer().notNull().default(0),
   createdAt: createdAt(),
-});
+}, (t) => [uniqueIndex().on(t.projectId).where(sql`${t.status} = 'running'`)]);
 
 /** One row per model call. Written with estimates before the call, then settled. */
 export const modelUsage = pgTable(

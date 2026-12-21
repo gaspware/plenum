@@ -74,3 +74,33 @@ describe("Sandboxes", () => {
     expect(calls).toHaveLength(before);
   });
 });
+
+it("kills the command's process group on abort", async () => {
+  const commands: string[][] = [];
+  const stop = new AbortController();
+  const server = createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    const json = (body: object) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (req.url!.endsWith("/exec")) {
+      commands.push(JSON.parse(text).Cmd);
+      return json({ Id: `e${commands.length}` });
+    }
+    if (req.url!.endsWith("/json")) return json({ Running: false, ExitCode: 137 });
+    if (req.url === "/exec/e1/start") {
+      res.writeHead(200).flushHeaders();
+      stop.abort(new Error("stopped"));
+      return void setTimeout(() => res.end(), 100);
+    }
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const sandboxes = new Sandboxes(sandboxConfig({ DOCKER_HOST: `tcp://127.0.0.1:${port}` }));
+  await expect(sandboxes.exec(project, ["sleep", "9"], { signal: stop.signal })).rejects.toThrow("stopped");
+  const pidFile = commands[0].at(-3)!;
+  expect(commands[0].slice(-2)).toEqual(["sleep", "9"]);
+  expect(commands[1].at(-1)).toBe(pidFile);
+  expect(commands[1][2]).toContain("kill -KILL");
+  server.close();
+});

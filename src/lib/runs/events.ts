@@ -1,0 +1,89 @@
+/** Run events are stored in PostgreSQL and pushed to open workspaces. In memory: one app instance. */
+import { and, asc, desc, eq, gt } from "drizzle-orm";
+
+import type { Db } from "@/db";
+import { runEvents } from "@/db/schema";
+import type { Slot } from "@/lib/agents/models";
+
+export type Speaker = { agent: string; slot: Slot; model: string };
+
+export type RunEvent =
+  | { type: "user"; text: string }
+  | ({ type: "text"; text: string } & Speaker)
+  | ({ type: "tool"; tool: string; input: string } & Speaker)
+  | ({ type: "tool_result"; ok: boolean; output: string } & Speaker)
+  | { type: "notice"; text: string }
+  | { type: "status"; status: "running" | "done" | "stopped" | "failed" };
+
+export type StoredEvent = RunEvent & { id: number };
+
+/** Unsaved text of the message being streamed. `null` clears it. */
+export type Partial = (Speaker & { text: string }) | null;
+
+export type Message = { event: StoredEvent } | { partial: Partial };
+
+type Channel = { listeners: Set<(message: Message) => void>; partial: Partial };
+
+// On globalThis: route bundles can each load their own copy of this module.
+const shared = globalThis as { plenumChannels?: Map<string, Channel> };
+const channels = (shared.plenumChannels ??= new Map());
+
+function channel(conversationId: string) {
+  let found = channels.get(conversationId);
+  if (!found) channels.set(conversationId, (found = { listeners: new Set(), partial: null }));
+  return found;
+}
+
+export function setPartial(conversationId: string, partial: Partial) {
+  const target = channel(conversationId);
+  target.partial = partial;
+  for (const listener of target.listeners) listener({ partial });
+}
+
+export async function emit(db: Db, conversationId: string, event: RunEvent) {
+  const { type, ...payload } = event;
+  const [row] = await db.insert(runEvents).values({ conversationId, type, payload }).returning({ id: runEvents.id });
+  for (const listener of channel(conversationId).listeners) listener({ event: { ...event, id: row.id } });
+}
+
+/** Model history shares the table but is never sent to the browser. */
+export const HIDDEN = ["history", "compaction"];
+
+/** Sends stored events after `afterId`, then live ones, without gaps or repeats. */
+export async function subscribe(db: Db, conversationId: string, afterId: number, send: (message: Message) => void) {
+  const target = channel(conversationId);
+  let waiting: Message[] | null = [];
+  let last = afterId;
+  const deliver = (message: Message) => {
+    if ("event" in message) {
+      if (message.event.id <= last) return;
+      last = message.event.id;
+    }
+    send(message);
+  };
+  const listener = (message: Message) => (waiting ? void waiting.push(message) : deliver(message));
+  target.listeners.add(listener);
+  const unsubscribe = () => void target.listeners.delete(listener);
+  try {
+    const rows = await db.select().from(runEvents)
+      .where(and(eq(runEvents.conversationId, conversationId), gt(runEvents.id, afterId))).orderBy(asc(runEvents.id));
+    for (const row of rows) {
+      if (HIDDEN.includes(row.type)) continue;
+      deliver({ event: { ...(row.payload as object), type: row.type, id: row.id } as StoredEvent });
+    }
+  } catch (error) {
+    unsubscribe();
+    throw error;
+  }
+  send({ partial: target.partial });
+  for (const message of waiting) deliver(message);
+  waiting = null;
+  return unsubscribe;
+}
+
+export async function latestCompaction(db: Db, conversationId: string) {
+  const [row] = await db.select().from(runEvents)
+    .where(and(eq(runEvents.conversationId, conversationId), eq(runEvents.type, "compaction")))
+    .orderBy(desc(runEvents.id)).limit(1);
+  return row;
+}

@@ -1,0 +1,119 @@
+/** Tools the agents may use. Every one runs in the project's sandbox. */
+import { jsonSchema, tool, type ToolSet } from "ai";
+
+import type { Slot } from "@/lib/agents/models";
+import { fileWindow, headTail } from "@/lib/agents/truncate";
+import type { Sandboxes } from "@/sandbox";
+import { withWriteLock } from "@/sandbox/lock";
+import { workspacePath } from "@/sandbox/paths";
+
+export type Workspace = Pick<Sandboxes, "ensure" | "exec" | "readFile" | "writeFile" | "stop">;
+export type SubagentSlot = Exclude<Slot, "orchestrator">;
+
+const string = { type: "string" } as const;
+const integer = { type: "integer" } as const;
+
+function define(description: string, properties: Record<string, object>, required: string[] = []) {
+  const schema = { type: "object" as const, properties, required, additionalProperties: false };
+  return tool({ description, inputSchema: jsonSchema(schema) });
+}
+
+const DEFINITIONS = {
+  list: define("List a directory.", { path: string }),
+  read: define("Read a numbered window of a file.", { path: string, start: integer, limit: integer }, ["path"]),
+  search: define("Search file contents with a regular expression.", { pattern: string, path: string }, ["pattern"]),
+  git_status: define("Show the branch and changed files.", {}),
+  git_diff: define("Show uncommitted changes to tracked files.", {}),
+  edit: define(
+    "Replace one exact, unique piece of text in a file.",
+    { path: string, old: string, new: string },
+    ["path", "old", "new"],
+  ),
+  write: define("Create or overwrite a file.", { path: string, content: string }, ["path", "content"]),
+  shell: define("Run a shell command in the repository.", { command: string }, ["command"]),
+  delegate: define(
+    "Give a task to a sub-agent and get its summary. It sees only the task, so include all it needs.",
+    { agent: { type: "string", enum: ["scout", "builder", "reviewer"] }, task: string },
+    ["agent", "task"],
+  ),
+};
+
+type ToolName = keyof typeof DEFINITIONS;
+
+export const TOOLS: Record<Slot, ToolName[]> = {
+  orchestrator: ["delegate"],
+  scout: ["list", "read", "search", "git_status"],
+  builder: ["list", "read", "search", "git_status", "edit", "write", "shell"],
+  reviewer: ["read", "search", "shell", "git_diff"],
+};
+
+export const toolSet = (slot: Slot): ToolSet =>
+  Object.fromEntries(TOOLS[slot].map((name) => [name, DEFINITIONS[name]]));
+
+export function text(input: unknown, key: string, fallback?: string): string {
+  const value = (input as Record<string, unknown> | null)?.[key];
+  if (typeof value === "string") return value;
+  if (value === undefined && fallback !== undefined) return fallback;
+  throw new Error(`"${key}" must be a string`);
+}
+
+const number = (input: unknown, key: string) => Number((input as Record<string, unknown>)?.[key]) || undefined;
+
+/** Runs one workspace tool. Failures are thrown, for the model to read. */
+export async function runTool(
+  sandbox: Workspace,
+  projectId: string,
+  name: string,
+  input: unknown,
+  signal: AbortSignal,
+): Promise<string> {
+  signal.throwIfAborted();
+  const exec = async (command: string[], okCodes = [0]) => {
+    const result = await withWriteLock(projectId, () => sandbox.exec(projectId, command, { signal }));
+    const output = `${result.stdout}${result.stderr}`;
+    if (result.timedOut) throw new Error(headTail(`The command timed out.\n${output}`));
+    if (!okCodes.includes(result.exitCode)) throw new Error(headTail(`Exit code ${result.exitCode}\n${output}`));
+    return headTail(output);
+  };
+  const read = async (path: string) => (await sandbox.readFile(projectId, path)).toString();
+
+  switch (name) {
+    case "list":
+      return exec(["ls", "-Ap", "--", workspacePath(text(input, "path", "."))]);
+    case "read":
+      return headTail(
+        fileWindow(await read(text(input, "path")), number(input, "start"), number(input, "limit")),
+        20_000,
+      );
+    case "search": {
+      const path = workspacePath(text(input, "path", "."));
+      // rg exits 1 when nothing matches.
+      const found = await exec(
+        ["rg", "-n", "--no-heading", "-C2", "--max-columns=500", "-e", text(input, "pattern"), "--", path],
+        [0, 1],
+      );
+      return found || "No matches.";
+    }
+    case "git_status":
+      return exec(["git", "status", "--short", "--branch"]);
+    case "git_diff":
+      return (await exec(["git", "diff", "HEAD"])) || "No changes to tracked files.";
+    case "edit": {
+      const path = text(input, "path");
+      const before = await read(path);
+      const old = text(input, "old");
+      const parts = old ? before.split(old) : [];
+      if (parts.length !== 2) throw new Error(`"old" must match exactly once; found ${Math.max(0, parts.length - 1)}`);
+      signal.throwIfAborted();
+      await sandbox.writeFile(projectId, path, parts.join(text(input, "new")));
+      return "Edited.";
+    }
+    case "write":
+      await sandbox.writeFile(projectId, text(input, "path"), text(input, "content"));
+      return "Written.";
+    case "shell":
+      return (await exec(["sh", "-c", text(input, "command")])) || "Done, with no output.";
+    default:
+      throw new Error(`Unknown tool: ${name}`);
+  }
+}
