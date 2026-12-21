@@ -1,4 +1,4 @@
-import { bigint, bigserial, index, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, bigserial, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 const id = () => uuid().primaryKey().defaultRandom();
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
@@ -92,4 +92,54 @@ export const runEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index().on(t.conversationId, t.id)],
+);
+
+/** A user's own model API keys, encrypted with APP_ENCRYPTION_KEY. */
+export const modelKeys = pgTable(
+  "model_keys",
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    provider: text().notNull(),
+    apiKey: text().notNull(),
+  },
+  (t) => [unique().on(t.userId, t.provider)],
+);
+
+/** No row means the defaults in lib/agents/budget.ts. */
+export const projectLimits = pgTable("project_limits", {
+  projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  runTokens: integer().notNull(),
+  projectTokens: integer().notNull(),
+  runUsd: doublePrecision(),
+  projectUsd: doublePrecision(),
+  maxSteps: integer().notNull(),
+  maxSubagentCalls: integer().notNull(),
+  ciRepairAttempts: integer().notNull(),
+});
+
+export const runs = pgTable("runs", {
+  id: id(),
+  projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+  subagentCalls: integer().notNull().default(0),
+  createdAt: createdAt(),
+});
+
+/** One row per model call. Written with estimates before the call, then settled. */
+export const modelUsage = pgTable(
+  "model_usage",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    runId: uuid().notNull().references(() => runs.id, { onDelete: "cascade" }),
+    slot: agentSlot().notNull(),
+    provider: text().notNull(),
+    model: text().notNull(),
+    inputTokens: integer().notNull(),
+    outputTokens: integer().notNull(),
+    /** Null when the model has no price; the call then counts against token budgets only. */
+    costUsd: doublePrecision(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.projectId), index().on(t.runId)],
 );
