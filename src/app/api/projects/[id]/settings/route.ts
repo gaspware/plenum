@@ -1,0 +1,21 @@
+import { NextResponse } from "next/server";
+
+import { getDb } from "@/db";
+import { saveLimits } from "@/lib/agents/budget";
+import { findOwnProject } from "@/lib/agents/project";
+import { parseSettings } from "@/lib/agents/settings-form";
+import { saveAgentSlot } from "@/lib/agents/slots";
+import { getCurrentUser } from "@/lib/auth/current-user";
+import { appUrl } from "@/lib/config";
+
+export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/settings">) {
+  const user = await getCurrentUser();
+  const db = getDb();
+  const project = user && (await findOwnProject(db, (await params).id, user.id));
+  if (!project) return new Response("Not found", { status: 404 });
+  const settings = parseSettings(await request.formData());
+  if (!settings) return new Response("Invalid settings", { status: 400 });
+  for (const slot of settings.slots) await saveAgentSlot(db, project.id, slot);
+  await saveLimits(db, project.id, settings.limits);
+  return NextResponse.redirect(appUrl(`/projects/${project.id}/settings`), 303);
+}

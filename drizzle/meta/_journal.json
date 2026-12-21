@@ -15,6 +15,13 @@
       "when": 1797887316780,
       "tag": "0001_exotic_the_hood",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797887558494,
+      "tag": "0002_organic_doomsday",
+      "breakpoints": true
     }
   ]
 }

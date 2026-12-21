@@ -1,9 +1,8 @@
 name: CI
 
+# Manual only: run on the final PR (build step 16). Run lint, typecheck and test locally before that.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -43,6 +42,6 @@ jobs:
       - name: Sandbox isolation
         run: |
           sudo sandbox/firewall.sh
-          SANDBOX_IT=1 DOCKER_HOST=tcp://127.0.0.1:2375 npx vitest run src/sandbox/isolation.test.ts
+          SANDBOX_IT=1 DOCKER_HOST=tcp://127.0.0.1:2375 npx vitest run src/sandbox/isolation.test.ts src/sandbox/clone.test.ts
       - if: failure()
         run: docker compose logs --tail 100

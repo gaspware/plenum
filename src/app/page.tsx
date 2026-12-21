@@ -91,6 +91,7 @@ async function SignedIn({ user }: { user: User }) {
         </ul>
         <a className="underline" href="/projects/new">New project</a>
       </section>
+      <a className="underline" href="/settings">Account settings</a>
       <form method="post" action="/api/auth/logout">
         <Button type="submit" variant="outline">Sign out</Button>
       </form>
