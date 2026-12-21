@@ -30,10 +30,19 @@ jobs:
       DATABASE_URL: postgres://plenum:ci@postgres:5432/plenum
     steps:
       - uses: actions/checkout@v5
-      - run: docker compose up -d --build --wait --wait-timeout 180
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build --wait --wait-timeout 600
       - name: Health and migrations
         run: |
           docker compose exec -T web wget -qO- http://127.0.0.1:3000/api/health
           docker compose exec -T postgres psql -U plenum -d plenum -c 'select count(*) from users'
+      - name: Sandbox isolation
+        run: |
+          sudo sandbox/firewall.sh
+          SANDBOX_IT=1 DOCKER_HOST=tcp://127.0.0.1:2375 npx vitest run src/sandbox/isolation.test.ts
       - if: failure()
         run: docker compose logs --tail 100
