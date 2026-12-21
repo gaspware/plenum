@@ -1,0 +1,5 @@
+# CI only: lets the isolation test on the runner reach the socket proxy.
+services:
+  socket-proxy:
+    ports: ["127.0.0.1:2375:2375"]
+    networks: [docker, default]

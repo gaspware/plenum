@@ -1,0 +1,133 @@
+/** One long-lived container per project, on its own network, with the repository on a volume. */
+import { sandboxConfig, type SandboxConfig } from "./config";
+import { Docker, type ExecResult } from "./docker";
+import { withWriteLock } from "./lock";
+import { WORKSPACE, workspacePath } from "./paths";
+
+const FSOP = "/usr/local/lib/plenum/fsop.mjs";
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 1024 * 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function sandboxNames(projectId: string) {
+  if (!UUID.test(projectId)) throw new Error("Invalid project id");
+  const id = projectId.toLowerCase();
+  return {
+    container: `plenum-sandbox-${id}`,
+    network: `plenum-net-${id}`,
+    volume: `plenum-workspace-${id}`,
+    // Interface names allow 15 characters. sandbox/firewall.sh matches the prefix.
+    bridge: `plnm${id.replaceAll("-", "").slice(0, 10)}`,
+  };
+}
+
+export class Sandboxes {
+  private docker: Docker;
+
+  constructor(private config: SandboxConfig = sandboxConfig()) {
+    this.docker = new Docker(config.dockerHost);
+  }
+
+  /** Creates whatever is missing and starts the container. */
+  async ensure(projectId: string): Promise<void> {
+    const names = sandboxNames(projectId);
+    const Labels = { "plenum.project": projectId };
+    await this.docker.call("POST", "/volumes/create", { Name: names.volume, Labels });
+    // 409: already exists.
+    await this.docker.call(
+      "POST",
+      "/networks/create",
+      {
+        Name: names.network,
+        Driver: "bridge",
+        Options: { "com.docker.network.bridge.name": names.bridge },
+        Labels,
+      },
+      [409],
+    );
+    await this.docker.call(
+      "POST",
+      `/containers/create?name=${names.container}`,
+      {
+        Image: this.config.image,
+        Cmd: ["sleep", "infinity"],
+        User: "node",
+        WorkingDir: WORKSPACE,
+        Labels,
+        // No restart policy: after a reboot the firewall must be in place before a sandbox runs.
+        HostConfig: {
+          NetworkMode: names.network,
+          Mounts: [{ Type: "volume", Source: names.volume, Target: WORKSPACE }],
+          Init: true,
+          Memory: this.config.memoryBytes,
+          MemorySwap: this.config.memoryBytes,
+          NanoCpus: this.config.nanoCpus,
+          PidsLimit: 512,
+          CapDrop: ["ALL"],
+          SecurityOpt: ["no-new-privileges"],
+          // Public resolvers: the host's resolver is often on a blocked private address.
+          Dns: ["1.1.1.1", "8.8.8.8"],
+          Sysctls: { "net.ipv6.conf.all.disable_ipv6": "1" },
+        },
+      },
+      [409],
+    );
+    // 304: already running.
+    await this.docker.call("POST", `/containers/${names.container}/start`);
+  }
+
+  async stop(projectId: string): Promise<void> {
+    const { container } = sandboxNames(projectId);
+    await this.docker.call("POST", `/containers/${container}/stop?t=5`, undefined, [404]);
+  }
+
+  /** Deletes the container, network, and workspace volume. */
+  async remove(projectId: string): Promise<void> {
+    const names = sandboxNames(projectId);
+    await this.docker.call("DELETE", `/containers/${names.container}?force=true`, undefined, [404]);
+    await this.docker.call("DELETE", `/networks/${names.network}`, undefined, [404]);
+    await this.docker.call("DELETE", `/volumes/${names.volume}`, undefined, [404]);
+  }
+
+  /** Runs a command in the workspace. Callers that change files wrap this in `withWriteLock`. */
+  async exec(
+    projectId: string,
+    command: string[],
+    options: { timeoutSeconds?: number; maxOutputBytes?: number; stdin?: Buffer } = {},
+  ): Promise<ExecResult & { timedOut: boolean }> {
+    const limit = this.config.commandTimeoutSeconds;
+    const seconds = Math.min(options.timeoutSeconds ?? limit, limit);
+    const started = Date.now();
+    const result = await this.docker.exec(
+      sandboxNames(projectId).container,
+      { Cmd: ["timeout", "--signal=KILL", `${seconds}s`, ...command], WorkingDir: WORKSPACE },
+      {
+        stdin: options.stdin,
+        maxOutputBytes: options.maxOutputBytes ?? MAX_OUTPUT_BYTES,
+        // Backstop in case the stream stays open after the command is killed.
+        signal: AbortSignal.timeout((seconds + 15) * 1000),
+      },
+    );
+    return { ...result, timedOut: result.exitCode === 137 && Date.now() - started >= seconds * 1000 };
+  }
+
+  async readFile(projectId: string, file: string): Promise<Buffer> {
+    const result = await this.exec(
+      projectId,
+      ["node", FSOP, "read", WORKSPACE, workspacePath(file), String(MAX_FILE_BYTES)],
+      { maxOutputBytes: MAX_FILE_BYTES },
+    );
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not read the file");
+    return result.stdout;
+  }
+
+  async writeFile(projectId: string, file: string, content: string | Buffer): Promise<void> {
+    const data = Buffer.from(content);
+    if (data.length > MAX_FILE_BYTES) throw new Error("File is too large");
+    const command = ["node", FSOP, "write", WORKSPACE, workspacePath(file), String(data.length)];
+    await withWriteLock(projectId, async () => {
+      const result = await this.exec(projectId, command, { stdin: data });
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not write the file");
+    });
+  }
+}

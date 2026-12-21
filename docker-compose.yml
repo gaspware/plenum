@@ -16,12 +16,26 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
+      DOCKER_HOST: tcp://socket-proxy:2375
+      SANDBOX_MEMORY_MB: ${SANDBOX_MEMORY_MB:-}
+      SANDBOX_CPUS: ${SANDBOX_CPUS:-}
+      SANDBOX_COMMAND_TIMEOUT_SECONDS: ${SANDBOX_COMMAND_TIMEOUT_SECONDS:-}
     expose:
       - "3000"
     depends_on:
       postgres:
         condition: service_healthy
+      sandbox-image:
+        condition: service_completed_successfully
     networks: [default, database, docker]
+
+  # Builds the image that project sandboxes run, then exits.
+  sandbox-image:
+    build: ./sandbox
+    image: plenum-sandbox:latest
+    command: ["true"]
+    restart: "no"
+    network_mode: none
 
   postgres:
     image: postgres:17-alpine
@@ -42,7 +56,13 @@ services:
   socket-proxy:
     image: tecnativa/docker-socket-proxy:v0.4.1
     restart: unless-stopped
-    # API sections stay disabled until the sandbox step enables what it needs.
+    # Only what per-project sandboxes need. POST also permits DELETE.
+    environment:
+      CONTAINERS: 1
+      EXEC: 1
+      NETWORKS: 1
+      VOLUMES: 1
+      POST: 1
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [docker]

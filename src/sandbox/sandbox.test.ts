@@ -1,0 +1,76 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { sandboxConfig } from "./config";
+import { Sandboxes, sandboxNames } from "./index";
+
+const project = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+/** Docker's stream framing. */
+const frame = (type: number, text: string) => {
+  const header = Buffer.alloc(8);
+  header[0] = type;
+  header.writeUInt32BE(Buffer.byteLength(text), 4);
+  return Buffer.concat([header, Buffer.from(text)]);
+};
+
+describe("Sandboxes", () => {
+  const calls: { method: string; url: string; body: Record<string, unknown> }[] = [];
+  let server: Server;
+  let sandboxes: Sandboxes;
+
+  beforeAll(async () => {
+    server = createServer(async (req, res) => {
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      calls.push({ method: req.method!, url: req.url!, body: text ? JSON.parse(text) : {} });
+      const json = (status: number, body: object) =>
+        res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+      if (req.url === "/networks/create") return json(409, { message: "exists" });
+      if (req.url!.endsWith("/exec")) return json(201, { Id: "e1" });
+      if (req.url === "/exec/e1/start") return res.end(Buffer.concat([frame(1, "outp"), frame(2, "err")]));
+      if (req.url === "/exec/e1/json") return json(200, { Running: false, ExitCode: 3 });
+      json(200, {});
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    sandboxes = new Sandboxes(sandboxConfig({ DOCKER_HOST: `tcp://127.0.0.1:${port}` }));
+  });
+  afterAll(() => server.close());
+
+  it("creates a locked-down container and tolerates an existing network", async () => {
+    await sandboxes.ensure(project);
+    const create = calls.find((call) => call.url.startsWith("/containers/create"))!;
+    expect(create.body).toMatchObject({
+      User: "node",
+      HostConfig: {
+        NetworkMode: sandboxNames(project).network,
+        CapDrop: ["ALL"],
+        SecurityOpt: ["no-new-privileges"],
+        Memory: 2048 * 1024 * 1024,
+        NanoCpus: 2e9,
+      },
+    });
+    expect(create.body).not.toHaveProperty("Env");
+    expect(create.body).not.toHaveProperty("HostConfig.Binds");
+    expect(sandboxNames(project).bridge).toMatch(/^plnm[0-9a-f]{10}$/);
+  });
+
+  it("runs a command with a timeout and capped output", async () => {
+    const result = await sandboxes.exec(project, ["ls"], { timeoutSeconds: 9999, maxOutputBytes: 3 });
+    expect(result).toMatchObject({ exitCode: 3, truncated: true, timedOut: false });
+    expect(result.stdout.toString()).toBe("out");
+    expect(result.stderr.toString()).toBe("err");
+    const exec = calls.find((call) => call.url.endsWith("/exec"))!;
+    expect(exec.body.Cmd).toEqual(["timeout", "--signal=KILL", "600s", "ls"]);
+  });
+
+  it("refuses bad ids and paths before calling Docker", async () => {
+    const before = calls.length;
+    await expect(sandboxes.ensure("../x")).rejects.toThrow("Invalid project id");
+    await expect(sandboxes.readFile(project, "../x")).rejects.toThrow("leaves the workspace");
+    expect(calls).toHaveLength(before);
+  });
+});
