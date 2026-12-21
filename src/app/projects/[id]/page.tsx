@@ -7,6 +7,7 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { findConversation } from "@/lib/runs/engine";
 
 import { Chat } from "./chat";
+import { FileBrowser } from "./files";
 
 export const dynamic = "force-dynamic";
 
@@ -18,14 +19,19 @@ export default async function Workspace({ params }: PageProps<"/projects/[id]">)
   if (!project) notFound();
   const conversation = await findConversation(db, project.id);
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-6">
+    <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-6">
       <header className="flex flex-wrap items-baseline gap-4">
         <h1 className="text-xl font-semibold">{project.repository}</h1>
         <span className="text-muted-foreground text-sm">{project.workingBranch}</span>
         <a className="ml-auto underline" href={`/projects/${project.id}/settings`}>Settings</a>
         <Link className="underline" href="/">Projects</Link>
       </header>
-      <Chat projectId={project.id} initialConversationId={conversation?.id} />
+      <div className="grid flex-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <FileBrowser projectId={project.id} />
+        <div className="flex min-w-0 flex-col gap-4">
+          <Chat projectId={project.id} initialConversationId={conversation?.id} />
+        </div>
+      </div>
     </main>
   );
 }

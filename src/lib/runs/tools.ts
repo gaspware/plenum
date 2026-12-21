@@ -3,7 +3,7 @@ import { jsonSchema, tool, type ToolSet } from "ai";
 
 import type { Slot } from "@/lib/agents/models";
 import { fileWindow, headTail } from "@/lib/agents/truncate";
-import type { Sandboxes } from "@/sandbox";
+import { fileVersion, type Sandboxes } from "@/sandbox";
 import { withWriteLock } from "@/sandbox/lock";
 import { workspacePath } from "@/sandbox/paths";
 
@@ -105,7 +105,8 @@ export async function runTool(
       const parts = old ? before.split(old) : [];
       if (parts.length !== 2) throw new Error(`"old" must match exactly once; found ${Math.max(0, parts.length - 1)}`);
       signal.throwIfAborted();
-      await sandbox.writeFile(projectId, path, parts.join(text(input, "new")));
+      // The user may save from the editor between the read and this write.
+      await sandbox.writeFile(projectId, path, parts.join(text(input, "new")), fileVersion(Buffer.from(before)));
       return "Edited.";
     }
     case "write":

@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
 import type { Message, Partial, StoredEvent } from "@/lib/runs/events";
 
 export function Chat({ projectId, initialConversationId }: { projectId: string; initialConversationId?: string }) {
@@ -27,18 +28,41 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
     return () => source.close();
   }, [projectId, conversationId]);
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
+  // The file browser reloads after anything that may have changed files.
+  const changed = events.findLast((e) => e.type === "tool_result" || e.type === "status")?.id;
+  useEffect(() => {
+    if (changed) window.dispatchEvent(new Event(FILES_CHANGED));
+  }, [changed]);
+
+  async function post(message: string) {
     setError("");
     const response = await fetch(`/api/projects/${projectId}/runs`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message: draft, conversationId }),
+      body: JSON.stringify({ message, conversationId }),
     }).catch(() => null);
-    if (!response?.ok) return setError((await response?.text()) || "Could not start the run.");
+    if (!response?.ok) {
+      setError((await response?.text()) || "Could not start the run.");
+      return false;
+    }
     setConversationId((await response.json()).conversationId);
-    setDraft("");
+    return true;
   }
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (await post(draft)) setDraft("");
+  }
+
+  // Ask AI in the editor. A message that cannot be sent stays in the box.
+  useEffect(() => {
+    const ask = async (event: Event) => {
+      const { detail } = event as CustomEvent<string>;
+      if (!(await post(detail))) setDraft(detail);
+    };
+    window.addEventListener(ASK_AI, ask);
+    return () => window.removeEventListener(ASK_AI, ask);
+  });
 
   return (
     <>
