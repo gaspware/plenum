@@ -1,0 +1,135 @@
+/** One agent's loop: model step, tools, repeat until it answers without calling a tool. */
+import type { ModelMessage, ToolResultPart } from "ai";
+
+import type { Db } from "@/db";
+import { countSubagentCall } from "@/lib/agents/budget";
+import { callAgent, MissingKeyError } from "@/lib/agents/call";
+import type { ModelClient } from "@/lib/agents/client";
+import type { Slot } from "@/lib/agents/models";
+import { redact, redactDeep } from "@/lib/agents/redact";
+import { getAgentSlots } from "@/lib/agents/slots";
+import { capSummary, headTail } from "@/lib/agents/truncate";
+
+import { emit, setPartial, type Speaker } from "./events";
+import { appendHistory } from "./history";
+import { runTool, text, toolSet, type SubagentSlot, type Workspace } from "./tools";
+
+export type RunContext = {
+  db: Db;
+  sandbox: Workspace;
+  client?: ModelClient;
+  projectId: string;
+  userId: string;
+  runId: string;
+  conversationId: string;
+  signal: AbortSignal;
+};
+
+const INSTRUCTIONS: Record<Slot, string> = {
+  orchestrator:
+    "You lead a coding task in a Git repository. You cannot touch files yourself: delegate to scout (read-only " +
+    "exploration), builder (changes) and reviewer (checks the diff and runs tests). After builder changes files, " +
+    "delegate to reviewer. Do not commit or push. Answer the user briefly when the task is done.",
+  scout: "Explore the repository to answer the task. Do not change anything. Reply with a short summary.",
+  builder: "Implement the task in the repository. Do not commit or push. Reply with a short summary of the changes.",
+  reviewer:
+    "Check the uncommitted changes against the task and run the project's tests. Do not edit files or commit. " +
+    "Reply with a short report that includes the test result.",
+};
+
+/** Returns the agent's final answer. The orchestrator passes and persists its history. */
+export async function runAgent(context: RunContext, slot: Slot, messages: ModelMessage[]): Promise<string> {
+  const { db, projectId, userId, runId, conversationId, signal } = context;
+  const root = slot === "orchestrator";
+
+  for (;;) {
+    signal.throwIfAborted();
+    const agent = (await getAgentSlots(db, projectId, userId)).find((s) => s.slot === slot)!;
+    const speaker: Speaker = { agent: agent.name, slot, model: `${agent.provider}/${agent.model}` };
+    let streamed = "";
+    let retried: Promise<void> | undefined;
+    let response;
+    try {
+      response = await callAgent(db, {
+        projectId, userId, runId, slot,
+        instructions: INSTRUCTIONS[slot],
+        messages,
+        tools: toolSet(slot),
+        abortSignal: signal,
+        onText: (delta) => {
+          streamed += delta;
+          setPartial(conversationId, { ...speaker, text: streamed });
+        },
+        onRetry: (failed, to) => {
+          const model = `${to.provider}/${to.model}`;
+          const notice = `${failed.message}. ${agent.name} is retrying on ${model}.`;
+          speaker.model = model;
+          streamed = "";
+          setPartial(conversationId, null);
+          retried = emit(db, conversationId, { type: "notice", text: notice });
+        },
+      }, context.client);
+    } catch (error) {
+      // Keep what was already shown, for example when the user presses Stop mid-answer.
+      if (streamed) await emit(db, conversationId, { type: "text", ...speaker, text: redact(streamed) });
+      throw error;
+    } finally {
+      setPartial(conversationId, null);
+      await retried;
+    }
+    if (response.text) await emit(db, conversationId, { type: "text", ...speaker, text: redact(response.text) });
+
+    // The model client answers calls it could not parse, so those need no result from us.
+    const answered = new Set(response.messages.flatMap((m) =>
+      m.role === "tool" ? m.content.flatMap((part) => ("toolCallId" in part ? [part.toolCallId] : [])) : []));
+    const results: ToolResultPart[] = [];
+    for (const { toolCallId, toolName, input } of response.toolCalls) {
+      if (answered.has(toolCallId)) continue;
+      const shown = headTail(redact(JSON.stringify(input) ?? ""), 1_000);
+      await emit(db, conversationId, { type: "tool", ...speaker, tool: toolName, input: shown });
+      let ok = true;
+      let output: string;
+      try {
+        if (toolName === "delegate" && root) output = await delegate(context, input);
+        else if (toolSet(slot)[toolName]) {
+          output = await runTool(context.sandbox, projectId, toolName, input, signal);
+        } else throw new Error(`You do not have the tool "${toolName}"`);
+      } catch (error) {
+        // Stop, budgets and provider failures end the run. Anything else goes back to the model.
+        if (signal.aborted || (error instanceof Error && ["BudgetError", "ProviderError"].includes(error.name))) {
+          throw error;
+        }
+        ok = false;
+        output = error instanceof Error ? error.message : String(error);
+      }
+      output = redact(output);
+      await emit(db, conversationId, { type: "tool_result", ...speaker, ok, output: headTail(output, 2_000) });
+      results.push({
+        type: "tool-result", toolCallId, toolName,
+        output: { type: ok ? "text" : "error-text", value: output },
+      });
+    }
+
+    const step: ModelMessage[] = [...response.messages];
+    if (results.length) step.push(redactDeep({ role: "tool" as const, content: results }));
+    messages = [...messages, ...step];
+    if (root) await appendHistory(db, conversationId, step);
+    if (response.toolCalls.length === 0) return response.text;
+  }
+}
+
+async function delegate(context: RunContext, input: unknown) {
+  const slot = text(input, "agent") as SubagentSlot;
+  if (!["scout", "builder", "reviewer"].includes(slot)) throw new Error("Unknown sub-agent");
+  const task = text(input, "task");
+  await countSubagentCall(context.db, context.runId);
+  try {
+    return capSummary(await runAgent(context, slot, [{ role: "user", content: task }]));
+  } catch (error) {
+    // Only this agent is unavailable; say so and let the orchestrator carry on.
+    if (error instanceof MissingKeyError) {
+      await emit(context.db, context.conversationId, { type: "notice", text: error.message });
+    }
+    throw error;
+  }
+}

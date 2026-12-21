@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
@@ -85,11 +86,13 @@ async function SignedIn({ user }: { user: User }) {
         <ul className="mt-2">
           {projects.map((project) => (
             <li key={project.id}>
-              {project.repository}: {project.workingBranch} from {project.baseBranch}
+              <a className="underline" href={`/projects/${project.id}`}>{project.repository}</a>
+              : {project.workingBranch} from {project.baseBranch}{" · "}
+              <a className="underline" href={`/projects/${project.id}/settings`}>Settings</a>
             </li>
           ))}
         </ul>
-        <a className="underline" href="/projects/new">New project</a>
+        <Link className="underline" href="/projects/new">New project</Link>
       </section>
       <a className="underline" href="/settings">Account settings</a>
       <form method="post" action="/api/auth/logout">

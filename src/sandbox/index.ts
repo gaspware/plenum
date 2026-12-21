@@ -1,4 +1,6 @@
 /** One long-lived container per project, on its own network, with the repository on a volume. */
+import { randomUUID } from "node:crypto";
+
 import { sandboxConfig, type SandboxConfig } from "./config";
 import { Docker, type ExecResult } from "./docker";
 import { withWriteLock } from "./lock";
@@ -7,6 +9,9 @@ import { WORKSPACE, workspacePath } from "./paths";
 const FSOP = "/usr/local/lib/plenum/fsop.mjs";
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
+/** `timeout` leads the command's process group, so its pid ($PPID here) is what Stop kills. */
+export const RECORD_GROUP = 'echo "$PPID" > "$0"; exec "$@"';
+export const KILL_GROUP = 'for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$0" ] && break; sleep 0.2; done; kill -s KILL -- "-$(cat "$0")"';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function sandboxNames(projectId: string) {
@@ -93,22 +98,37 @@ export class Sandboxes {
   async exec(
     projectId: string,
     command: string[],
-    options: { timeoutSeconds?: number; maxOutputBytes?: number; stdin?: Buffer } = {},
+    options: { timeoutSeconds?: number; maxOutputBytes?: number; stdin?: Buffer; signal?: AbortSignal } = {},
   ): Promise<ExecResult & { timedOut: boolean }> {
     const limit = this.config.commandTimeoutSeconds;
     const seconds = Math.min(options.timeoutSeconds ?? limit, limit);
+    const { signal } = options;
+    signal?.throwIfAborted();
+    const container = sandboxNames(projectId).container;
+    const pidFile = signal && `/tmp/plenum-exec-${randomUUID()}`;
+    const run = pidFile ? ["sh", "-c", RECORD_GROUP, pidFile, ...command] : command;
+    const kill = () =>
+      void this.docker
+        .exec(container, { Cmd: ["sh", "-c", KILL_GROUP, pidFile!] }, { maxOutputBytes: 1024, signal: AbortSignal.timeout(15_000) })
+        .catch((error: Error) => console.error("Could not stop the command:", error.message));
+    signal?.addEventListener("abort", kill, { once: true });
     const started = Date.now();
-    const result = await this.docker.exec(
-      sandboxNames(projectId).container,
-      { Cmd: ["timeout", "--signal=KILL", `${seconds}s`, ...command], WorkingDir: WORKSPACE },
-      {
-        stdin: options.stdin,
-        maxOutputBytes: options.maxOutputBytes ?? MAX_OUTPUT_BYTES,
-        // Backstop in case the stream stays open after the command is killed.
-        signal: AbortSignal.timeout((seconds + 15) * 1000),
-      },
-    );
-    return { ...result, timedOut: result.exitCode === 137 && Date.now() - started >= seconds * 1000 };
+    try {
+      const result = await this.docker.exec(
+        container,
+        { Cmd: ["timeout", "--signal=KILL", `${seconds}s`, ...run], WorkingDir: WORKSPACE },
+        {
+          stdin: options.stdin,
+          maxOutputBytes: options.maxOutputBytes ?? MAX_OUTPUT_BYTES,
+          // Backstop in case the stream stays open after the command is killed.
+          signal: AbortSignal.timeout((seconds + 15) * 1000),
+        },
+      );
+      signal?.throwIfAborted();
+      return { ...result, timedOut: result.exitCode === 137 && Date.now() - started >= seconds * 1000 };
+    } finally {
+      signal?.removeEventListener("abort", kill);
+    }
   }
 
   async readFile(projectId: string, file: string): Promise<Buffer> {

@@ -1,10 +1,13 @@
+import { spawn, spawnSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { sandboxConfig } from "./config";
-import { Sandboxes, sandboxNames } from "./index";
+import { KILL_GROUP, RECORD_GROUP, Sandboxes, sandboxNames } from "./index";
 
 const project = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
@@ -73,4 +76,44 @@ describe("Sandboxes", () => {
     await expect(sandboxes.readFile(project, "../x")).rejects.toThrow("leaves the workspace");
     expect(calls).toHaveLength(before);
   });
+});
+
+it("kills the command's process group on abort", async () => {
+  const commands: string[][] = [];
+  const stop = new AbortController();
+  const server = createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    const json = (body: object) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (req.url!.endsWith("/exec")) {
+      commands.push(JSON.parse(text).Cmd);
+      return json({ Id: `e${commands.length}` });
+    }
+    if (req.url!.endsWith("/json")) return json({ Running: false, ExitCode: 137 });
+    if (req.url === "/exec/e1/start") {
+      res.writeHead(200).flushHeaders();
+      stop.abort(new Error("stopped"));
+      return void setTimeout(() => res.end(), 100);
+    }
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const sandboxes = new Sandboxes(sandboxConfig({ DOCKER_HOST: `tcp://127.0.0.1:${port}` }));
+  await expect(sandboxes.exec(project, ["sleep", "9"], { signal: stop.signal })).rejects.toThrow("stopped");
+  const pidFile = commands[0].at(-3)!;
+  expect(commands[0].slice(-2)).toEqual(["sleep", "9"]);
+  expect(commands[1].at(-1)).toBe(pidFile);
+  expect(commands[1][2]).toBe(KILL_GROUP);
+  server.close();
+});
+
+// Real shells: /bin/sh in the sandbox is dash, whose `kill` is stricter than bash's.
+it.runIf(process.platform === "linux")("stops a running command with the real scripts", async () => {
+  const pidFile = `${tmpdir()}/plenum-kill-${process.pid}`;
+  const child = spawn("timeout", ["--signal=KILL", "20s", "sh", "-c", RECORD_GROUP, pidFile, "sleep", "15"]);
+  const closed = new Promise((resolve) => child.on("close", (_code, signal) => resolve(signal)));
+  expect(spawnSync("sh", ["-c", KILL_GROUP, pidFile]).status).toBe(0);
+  expect(await closed).toBe("SIGKILL");
+  rmSync(pidFile, { force: true });
 });
