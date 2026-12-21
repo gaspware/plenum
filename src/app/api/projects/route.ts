@@ -1,0 +1,32 @@
+import { NextResponse } from "next/server";
+
+import { getDb } from "@/db";
+import { getCurrentUser } from "@/lib/auth/current-user";
+import { ReauthRequiredError } from "@/lib/auth/tokens";
+import { appUrl } from "@/lib/config";
+import { github, GitHubAuthError } from "@/lib/github";
+import { githubApp } from "@/lib/github-app";
+import { createProject, ProjectError } from "@/lib/projects/create";
+
+export async function POST(request: Request) {
+  const user = await getCurrentUser();
+  if (!user) return new Response("Forbidden", { status: 403 });
+  const form = await request.formData();
+  const input = {
+    repositoryId: Number(form.get("repositoryId")),
+    baseBranch: String(form.get("baseBranch") ?? "").trim(),
+  };
+  try {
+    await createProject({ db: getDb(), github, app: githubApp }, user.id, input);
+  } catch (error) {
+    let code: string;
+    if (error instanceof ProjectError) code = error.code;
+    else if (error instanceof ReauthRequiredError || error instanceof GitHubAuthError) code = "reauth";
+    else {
+      console.error("Project creation failed:", error instanceof Error ? error.message : error);
+      code = "github";
+    }
+    return NextResponse.redirect(appUrl(`/projects/new?error=${code}`), 303);
+  }
+  return NextResponse.redirect(appUrl("/"), 303);
+}
