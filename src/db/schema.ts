@@ -21,6 +21,23 @@ export const sessions = pgTable("sessions", {
   createdAt: createdAt(),
 });
 
+/** Token columns are encrypted with APP_ENCRYPTION_KEY. */
+export const githubTokens = pgTable("github_tokens", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  accessToken: text().notNull(),
+  refreshToken: text().notNull(),
+  accessExpiresAt: timestamp({ withTimezone: true }).notNull(),
+  refreshExpiresAt: timestamp({ withTimezone: true }).notNull(),
+});
+
+/** GitHub users who are not on the allowlist, waiting for or given the owner's approval. */
+export const accessRequests = pgTable("access_requests", {
+  githubId: bigint({ mode: "number" }).primaryKey(),
+  login: text().notNull(),
+  approvedAt: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+});
+
 export const projects = pgTable("projects", {
   id: id(),
   userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
