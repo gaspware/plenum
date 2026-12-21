@@ -5,6 +5,7 @@ import type { Db } from "@/db";
 import { countSubagentCall } from "@/lib/agents/budget";
 import { callAgent, MissingKeyError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
+import { assembleInstructions, type InstructionSettings, type RepoFile } from "@/lib/agents/instructions";
 import type { Slot } from "@/lib/agents/models";
 import { redact, redactDeep } from "@/lib/agents/redact";
 import { getAgentSlots } from "@/lib/agents/slots";
@@ -12,7 +13,7 @@ import { capSummary, headTail } from "@/lib/agents/truncate";
 
 import { emit, setPartial, type Speaker } from "./events";
 import { appendHistory } from "./history";
-import { runTool, text, toolSet, type SubagentSlot, type Workspace } from "./tools";
+import { runTool, SUBAGENTS, text, toolSet, type Mode, type SubagentSlot, type Workspace } from "./tools";
 
 export type RunContext = {
   db: Db;
@@ -23,6 +24,9 @@ export type RunContext = {
   runId: string;
   conversationId: string;
   signal: AbortSignal;
+  mode: Mode;
+  settings: InstructionSettings;
+  repoFile?: RepoFile;
 };
 
 const INSTRUCTIONS: Record<Slot, string> = {
@@ -37,9 +41,20 @@ const INSTRUCTIONS: Record<Slot, string> = {
     "Reply with a short report that includes the test result.",
 };
 
+const PLAN_ROLES: Partial<Record<Slot, string>> = {
+  orchestrator:
+    "You are planning a coding task in a Git repository; nothing may be changed. You cannot touch files yourself: " +
+    "delegate to scout or reviewer, which can only read. Answer with a plan the user can edit and approve: the " +
+    "steps, the files involved and how to verify the result.",
+  reviewer: "Read the code the task concerns and report risks and what to test. You cannot run tests or change files.",
+};
+
 /** Returns the agent's final answer. The orchestrator passes and persists its history. */
 export async function runAgent(context: RunContext, slot: Slot, messages: ModelMessage[]): Promise<string> {
-  const { db, projectId, userId, runId, conversationId, signal } = context;
+  const { db, projectId, userId, runId, conversationId, signal, mode } = context;
+  const role = (mode === "plan" && PLAN_ROLES[slot]) || INSTRUCTIONS[slot];
+  const instructions = assembleInstructions(role, slot, context.settings, context.repoFile);
+  const tools = toolSet(slot, mode);
   const root = slot === "orchestrator";
 
   for (;;) {
@@ -52,9 +67,9 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     try {
       response = await callAgent(db, {
         projectId, userId, runId, slot,
-        instructions: INSTRUCTIONS[slot],
+        instructions,
         messages,
-        tools: toolSet(slot),
+        tools,
         abortSignal: signal,
         onText: (delta) => {
           streamed += delta;
@@ -91,7 +106,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
       let output: string;
       try {
         if (toolName === "delegate" && root) output = await delegate(context, input);
-        else if (toolSet(slot)[toolName]) {
+        else if (tools[toolName]) {
           output = await runTool(context.sandbox, projectId, toolName, input, signal);
         } else throw new Error(`You do not have the tool "${toolName}"`);
       } catch (error) {
@@ -120,7 +135,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
 
 async function delegate(context: RunContext, input: unknown) {
   const slot = text(input, "agent") as SubagentSlot;
-  if (!["scout", "builder", "reviewer"].includes(slot)) throw new Error("Unknown sub-agent");
+  if (!SUBAGENTS[context.mode].includes(slot)) throw new Error(`No sub-agent "${slot}" in ${context.mode} mode`);
   const task = text(input, "task");
   await countSubagentCall(context.db, context.runId);
   try {

@@ -2,17 +2,18 @@
 import { and, desc, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { conversations, runs } from "@/db/schema";
+import { conversations, projects, runs } from "@/db/schema";
 import { BudgetError } from "@/lib/agents/budget";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
+import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { redact } from "@/lib/agents/redact";
 import { Sandboxes } from "@/sandbox";
 
 import { runAgent, type RunContext } from "./agent";
 import { emit } from "./events";
 import { appendHistory, compactHistory, loadHistory } from "./history";
-import type { Workspace } from "./tools";
+import type { Mode, Workspace } from "./tools";
 
 export type RunDeps = { db: Db; sandbox?: Workspace; client?: ModelClient };
 
@@ -38,10 +39,10 @@ export async function findConversation(db: Db, projectId: string, id?: string) {
 /** Stores the message and runs the agents in the background. `done` settles when the run ends. */
 export async function startRun(
   deps: RunDeps,
-  input: { projectId: string; userId: string; conversationId?: string; message: string },
+  input: { projectId: string; userId: string; conversationId?: string; message: string; mode?: Mode },
 ) {
   const { db, sandbox = new Sandboxes(), client } = deps;
-  const { projectId, userId } = input;
+  const { projectId, userId, mode = "implement" } = input;
   if (active.has(projectId)) throw new RunActiveError();
   const message = redact(input.message);
   const controller = new AbortController();
@@ -55,11 +56,12 @@ export async function startRun(
       .values({ projectId, conversationId: conversation.id, status: "running" })
       .onConflictDoNothing().returning();
     if (!run) throw new RunActiveError();
+    const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
     context = {
-      db, sandbox, client, projectId, userId,
+      db, sandbox, client, projectId, userId, mode, settings: project.instructions,
       runId: run.id, conversationId: conversation.id, signal: controller.signal,
     };
-    await emit(db, conversation.id, { type: "user", text: message });
+    await emit(db, conversation.id, { type: "user", text: message, mode });
     await emit(db, conversation.id, { type: "status", status: "running" });
   } catch (error) {
     active.delete(projectId);
@@ -80,7 +82,9 @@ async function execute(context: RunContext, message: string) {
       await emit(db, conversationId, { type: "notice", text: "Older messages were summarized to save tokens." });
     }
     await appendHistory(db, conversationId, [{ role: "user", content: message }]);
-    await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
+    context.repoFile = await loadRepoFile(sandbox, projectId);
+    const answer = await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
+    if (context.mode === "plan") await emit(db, conversationId, { type: "plan", content: redact(answer) });
   } catch (error) {
     status = signal.aborted ? "stopped" : "failed";
     if (!signal.aborted) {
@@ -91,6 +95,19 @@ async function execute(context: RunContext, message: string) {
   }
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
+}
+
+/** `AGENTS.md`, else `CLAUDE.md`. Read once, so a run keeps the file it started with. */
+async function loadRepoFile(sandbox: Workspace, projectId: string): Promise<RepoFile | undefined> {
+  for (const path of ["AGENTS.md", "CLAUDE.md"]) {
+    try {
+      const content = (await sandbox.readFile(projectId, path)).toString();
+      // One character past the cap tells the prompt that something was left out.
+      return { path, content: content.slice(0, MAX_REPO_FILE_CHARS + 1) };
+    } catch {
+      // Missing or unreadable.
+    }
+  }
 }
 
 /** Cancels the model call and the sandbox command. Files already written stay. */
