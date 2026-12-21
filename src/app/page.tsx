@@ -6,6 +6,7 @@ import { githubTokens } from "@/db/schema";
 import { pendingRequests, type User } from "@/lib/auth/access";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { missingSignInConfig } from "@/lib/config";
+import { listProjects } from "@/lib/projects/create";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,7 @@ async function SignedIn({ user }: { user: User }) {
   const [token] = await db.select({ expires: githubTokens.refreshExpiresAt }).from(githubTokens)
     .where(eq(githubTokens.userId, user.id));
   const requests = user.role === "owner" ? await pendingRequests(db) : [];
+  const projects = await listProjects(db, user.id);
   return (
     <>
       <p>Signed in as {user.login}</p>
@@ -78,6 +80,17 @@ async function SignedIn({ user }: { user: User }) {
           </ul>
         </section>
       )}
+      <section>
+        <h2 className="font-semibold">Projects</h2>
+        <ul className="mt-2">
+          {projects.map((project) => (
+            <li key={project.id}>
+              {project.repository}: {project.workingBranch} from {project.baseBranch}
+            </li>
+          ))}
+        </ul>
+        <a className="underline" href="/projects/new">New project</a>
+      </section>
       <a className="underline" href="/settings">Account settings</a>
       <form method="post" action="/api/auth/logout">
         <Button type="submit" variant="outline">Sign out</Button>
