@@ -1,10 +1,13 @@
+import { spawn, spawnSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { sandboxConfig } from "./config";
-import { Sandboxes, sandboxNames } from "./index";
+import { KILL_GROUP, RECORD_GROUP, Sandboxes, sandboxNames } from "./index";
 
 const project = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
@@ -103,4 +106,14 @@ it("kills the command's process group on abort", async () => {
   expect(commands[1].at(-1)).toBe(pidFile);
   expect(commands[1][2]).toContain("kill -KILL");
   server.close();
+});
+
+// Real shells: /bin/sh in the sandbox is dash, whose `kill` is stricter than bash's.
+it.runIf(process.platform === "linux")("stops a running command with the real scripts", async () => {
+  const pidFile = `${tmpdir()}/plenum-kill-${process.pid}`;
+  const child = spawn("timeout", ["--signal=KILL", "20s", "sh", "-c", RECORD_GROUP, pidFile, "sleep", "15"]);
+  const closed = new Promise((resolve) => child.on("close", (_code, signal) => resolve(signal)));
+  expect(spawnSync("sh", ["-c", KILL_GROUP, pidFile]).status).toBe(0);
+  expect(await closed).toBe("SIGKILL");
+  rmSync(pidFile, { force: true });
 });

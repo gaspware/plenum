@@ -10,8 +10,8 @@ const FSOP = "/usr/local/lib/plenum/fsop.mjs";
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 /** `timeout` leads the command's process group, so its pid ($PPID here) is what Stop kills. */
-const RECORD_GROUP = 'echo "$PPID" > "$0"; exec "$@"';
-const KILL_GROUP = 'for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$0" ] && break; sleep 0.2; done; kill -KILL -- "-$(cat "$0")"';
+export const RECORD_GROUP = 'echo "$PPID" > "$0"; exec "$@"';
+export const KILL_GROUP = 'for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$0" ] && break; sleep 0.2; done; kill -s KILL -- "-$(cat "$0")"';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function sandboxNames(projectId: string) {
