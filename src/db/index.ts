@@ -1,9 +1,13 @@
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { Pool } from "pg";
 
 import * as schema from "./schema";
 
-let db: NodePgDatabase<typeof schema> | undefined;
+/** Driver-independent, so tests can run on PGlite. */
+export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
+
+let db: ReturnType<typeof drizzle<typeof schema>> | undefined;
 
 /** Lazy, so `next build` needs no database. */
 export function getDb() {
