@@ -46,6 +46,8 @@ export const projects = pgTable("projects", {
   repository: text().notNull(),
   baseBranch: text().notNull(),
   workingBranch: text().notNull(),
+  /** Null until one is suggested or the user sets one. */
+  testCommand: text(),
   createdAt: createdAt(),
 });
 

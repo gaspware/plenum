@@ -1,7 +1,9 @@
 /** One agent's loop: model step, tools, repeat until it answers without calling a tool. */
 import type { ModelMessage, ToolResultPart } from "ai";
+import { eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
+import { projects } from "@/db/schema";
 import { countSubagentCall } from "@/lib/agents/budget";
 import { callAgent, MissingKeyError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
@@ -12,7 +14,7 @@ import { capSummary, headTail } from "@/lib/agents/truncate";
 
 import { emit, setPartial, type Speaker } from "./events";
 import { appendHistory } from "./history";
-import { runTool, text, toolSet, type SubagentSlot, type Workspace } from "./tools";
+import { runTool, text, TOOLS, toolSet, type SubagentSlot, type Workspace } from "./tools";
 
 export type RunContext = {
   db: Db;
@@ -41,6 +43,12 @@ const INSTRUCTIONS: Record<Slot, string> = {
 export async function runAgent(context: RunContext, slot: Slot, messages: ModelMessage[]): Promise<string> {
   const { db, projectId, userId, runId, conversationId, signal } = context;
   const root = slot === "orchestrator";
+  let instructions = INSTRUCTIONS[slot];
+  if (TOOLS[slot].includes("shell")) {
+    const [project] = await db.select({ testCommand: projects.testCommand }).from(projects)
+      .where(eq(projects.id, projectId));
+    if (project?.testCommand) instructions += `\nThe project's test command is: ${project.testCommand}`;
+  }
 
   for (;;) {
     signal.throwIfAborted();
@@ -52,7 +60,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     try {
       response = await callAgent(db, {
         projectId, userId, runId, slot,
-        instructions: INSTRUCTIONS[slot],
+        instructions,
         messages,
         tools: toolSet(slot),
         abortSignal: signal,
