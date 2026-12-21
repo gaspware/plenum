@@ -1,9 +1,8 @@
 name: CI
 
+# Manual only: run on the final PR (build step 16). Run lint, typecheck and test locally before that.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
