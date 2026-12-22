@@ -4,13 +4,14 @@ import { and, asc, desc, eq, gt } from "drizzle-orm";
 import type { Db } from "@/db";
 import { runEvents } from "@/db/schema";
 import type { Slot } from "@/lib/agents/models";
+import type { ImageInfo } from "@/lib/images/shared";
 
 import type { FileChange } from "./checkpoints";
 
 export type Speaker = { agent: string; slot: Slot; model: string };
 
 export type RunEvent =
-  | { type: "user"; text: string; mode?: "plan" | "implement" }
+  | { type: "user"; text: string; mode?: "plan" | "implement"; images?: ImageInfo[] }
   /** The result of a plan-mode run, for the user to edit and approve. */
   | { type: "plan"; content: string }
   | ({ type: "text"; text: string } & Speaker)

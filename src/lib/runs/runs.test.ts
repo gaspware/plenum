@@ -83,6 +83,32 @@ const hang: ModelClient = (_target, _key, { abortSignal, onText }) => new Promis
 });
 
 describe("runs", () => {
+  const shot = { name: "shot.png", mediaType: "image/png" as const, data: "PIXELS", width: 750, height: 100 };
+
+  it("sends an image during its own run only, and to a sub-agent when asked", async () => {
+    const look = say("", ["delegate", { agent: "builder", task: "match it", images: true }]);
+    const fake = script(look, say("built"), say("Done."), say("Again."), say("Shown."));
+    const run = await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "like this", images: [shot] });
+    await run.done;
+    for (const request of fake.requests) expect(JSON.stringify(request.messages)).toContain("PIXELS");
+    expect(JSON.stringify(await loadHistory(db, run.conversationId))).not.toContain("PIXELS");
+
+    const [{ id }] = await db.select().from(schema.messageImages);
+    const next = { ...ids, conversationId: run.conversationId };
+    await (await startRun({ db, sandbox, client: fake.client }, { ...next, message: "and now?" })).done;
+    expect(JSON.stringify(fake.requests[3].messages)).not.toContain("PIXELS");
+    await (await startRun({ db, sandbox, client: fake.client }, { ...next, message: "do it", imageIds: [id] })).done;
+    expect(JSON.stringify(fake.requests[4].messages)).toContain("PIXELS");
+  });
+
+  it("keeps pixels from a model that cannot see", async () => {
+    await saveModelKey(db, ids.userId, "openai", "openai-key");
+    await saveAgentSlot(db, ids.projectId, { slot: "orchestrator", name: "Lead", provider: "openai", model: "o3-mini" });
+    const fake = script(say("No."));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "see", images: [shot] })).done;
+    expect(JSON.stringify(fake.requests[0].messages)).not.toContain("PIXELS");
+  });
+
   it("delegates, edits a file and stores the conversation", async () => {
     const fake = script(delegate("builder"), edit, say("edited"), say("Done."), say("Still done."));
     const run = await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "edit it" });

@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import { agentCommits, ciFailures, projects, runs } from "@/db/schema";
+import { alertInBackground } from "@/lib/alerts";
 import { getLimits } from "@/lib/agents/budget";
 import type { ModelClient } from "@/lib/agents/client";
 import { headTail } from "@/lib/agents/truncate";
@@ -59,6 +60,7 @@ export async function repairNext(projectId: string, deps = defaultDeps()): Promi
         return null;
       }
       await settle(db, failure.id, "failed", error instanceof Error ? error.message : String(error));
+      alertInBackground(db, { projectId, alert: "repair_failed" });
     }
   }
   return null;
@@ -72,6 +74,7 @@ async function start(deps: RepairDeps, failure: Failure) {
   if (!project.autoRepair) return void (await settle(db, failure.id, "off"));
   const { ciRepairAttempts } = await getLimits(db, project.id);
   if (commit.attempt >= ciRepairAttempts) {
+    alertInBackground(db, { projectId: project.id, alert: "repair_limit" });
     return void (await settle(db, failure.id, "limit", `Stopped after ${commit.attempt} automatic repairs.`));
   }
   // The repair commits everything and pushes, so it must not sweep up the user's own work.
@@ -83,17 +86,23 @@ async function start(deps: RepairDeps, failure: Failure) {
 
   const message = prompt(failure, await failedChecks(deps, project, failure));
   const started = await startRun(
-    { db, sandbox, client: deps.client, after: (signal) => publish(deps, project, failure, commit.attempt, signal) },
+    { db, sandbox, client: deps.client, quiet: true, after: (signal) => publish(deps, project, failure, commit.attempt, signal) },
     { projectId: project.id, userId: project.userId, message },
   );
   await recordAudit(db, project, "ci_repair", `${failure.check} on ${failure.sha.slice(0, 7)}`);
   const done = started.done.then(async () => {
+    const read = async () => (await db.select().from(ciFailures).where(eq(ciFailures.id, failure.id)))[0]?.status;
+    let status = await read();
     // Still "repairing" means the run ended without publishing.
-    const [row] = await db.select().from(ciFailures).where(eq(ciFailures.id, failure.id));
-    if (row?.status !== "repairing") return;
-    const [ran] = await db.select({ status: runs.status }).from(runs).where(eq(runs.id, started.runId));
-    if (ran?.status === "stopped") await settle(db, failure.id, "stopped");
-    else await settle(db, failure.id, "failed", "The repair run did not finish.");
+    if (status === "repairing") {
+      const [ran] = await db.select({ status: runs.status }).from(runs).where(eq(runs.id, started.runId));
+      if (ran?.status === "stopped") await settle(db, failure.id, "stopped");
+      else await settle(db, failure.id, "failed", "The repair run did not finish.");
+      status = await read();
+    }
+    if (status !== "pushed" && status !== "failed") return;
+    const alert = status === "pushed" ? "repair_pushed" : "repair_failed";
+    alertInBackground(db, { projectId: project.id, conversationId: started.conversationId, alert });
   });
   done.catch((e: Error) => console.error("CI repair could not be closed:", e.message));
   return { done };
