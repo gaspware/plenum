@@ -85,6 +85,16 @@ const hang: ModelClient = (_target, _key, { abortSignal, onText }) => new Promis
 });
 
 describe("runs", () => {
+  it("saves a note, announces it and gives it to the next run's agents", async () => {
+    const first = script(say("", ["remember", { note: "Tests: npm test", kind: "command" }]), say("done"));
+    await (await startRun({ db, sandbox, client: first.client }, { ...ids, message: "go" })).done;
+    expect((await events()).find((e) => e.type === "memory")).toMatchObject({ text: "Tests: npm test" });
+    const next = script(say("done"));
+    await (await startRun({ db, sandbox, client: next.client }, { ...ids, message: "again", mode: "plan" })).done;
+    expect(next.requests[0].instructions).toContain("command: Tests: npm test");
+    expect(Object.keys(next.requests[0].tools!)).toEqual(["delegate"]);
+  });
+
   const shot = { name: "shot.png", mediaType: "image/png" as const, data: "PIXELS", width: 750, height: 100 };
 
   it("points the agent at mentioned files by path, not by content", async () => {

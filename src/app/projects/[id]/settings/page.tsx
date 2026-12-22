@@ -11,10 +11,12 @@ import { findOwnProject } from "@/lib/agents/project";
 import { getAgentSlots } from "@/lib/agents/slots";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { listServers } from "@/lib/mcp";
+import { listNotes } from "@/lib/memory";
 import { listVariables } from "@/lib/variables";
 
 import { DeleteProject } from "./delete";
 import { McpServers } from "./mcp";
+import { Memory } from "./memory";
 import { ModelPicker } from "./model-picker";
 import { SettingsForm } from "./settings-form";
 import { Variables } from "./variables";
@@ -67,6 +69,8 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
           </li>
         ))}
       </ul>
+      <a className="block text-sm underline" href="#memory">Memory ↓</a>
+      <a className="block text-sm underline" href="/usage">Usage across projects and monthly cap →</a>
       <a className="block text-sm underline" href="#variables">Environment variables and secrets ↓</a>
       <a className="block text-sm underline" href="#mcp">MCP servers ↓</a>
       <SettingsForm action={`/api/projects/${project.id}/settings`}>
@@ -140,6 +144,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
           </div>
         </details>
       </SettingsForm>
+      <Memory projectId={project.id} initial={await listNotes(db, project.id)} />
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       <McpServers projectId={project.id} initial={await listServers(db, project.id)} />
       <DeleteProject projectId={project.id} repository={project.repository} />

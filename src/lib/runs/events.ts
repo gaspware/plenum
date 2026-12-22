@@ -5,6 +5,7 @@ import type { Db } from "@/db";
 import { runEvents } from "@/db/schema";
 import type { Slot } from "@/lib/agents/models";
 import type { ImageInfo } from "@/lib/images/shared";
+import type { Kind } from "@/lib/memory/rules";
 
 import type { FileChange } from "./checkpoints";
 
@@ -19,6 +20,8 @@ export type RunEvent =
   | ({ type: "tool"; tool: string; input: string } & Speaker)
   | ({ type: "tool_result"; ok: boolean; output: string } & Speaker)
   | { type: "notice"; text: string }
+  /** An agent saved a project note, or changed one. */
+  | ({ type: "memory"; noteId: string; kind: Kind; text: string; previous?: { kind: Kind; text: string } } & Speaker)
   /** What a run changed. `files` is capped; `total` counts them all. */
   | { type: "changes"; runId: string; files: FileChange[]; total: number }
   | { type: "undo"; runId: string; redo: boolean; count: number }

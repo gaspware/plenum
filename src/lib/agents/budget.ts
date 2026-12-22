@@ -1,7 +1,7 @@
-import { and, count, eq, lt, sql } from "drizzle-orm";
+import { and, count, eq, gte, lt, sql } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { modelUsage, projectLimits, projects, runs } from "@/db/schema";
+import { accountLimits, modelUsage, projectLimits, projects, runs, users } from "@/db/schema";
 
 import { estimateCost, type Slot, type Target } from "./models";
 
@@ -19,12 +19,13 @@ export const DEFAULT_LIMITS: Limits = {
 
 export type LimitName =
   "run token budget" | "project token budget" | "run cost budget" | "project cost budget" |
-  "model step limit" | "sub-agent call limit";
+  "model step limit" | "sub-agent call limit" | "monthly cost cap" | "monthly token cap";
 
 /** Stops the run. The message names the limit, for the conversation. */
 export class BudgetError extends Error {
   constructor(readonly limit: LimitName) {
-    super(`Run stopped: the ${limit} was reached. Raise it in project settings to continue.`);
+    const where = limit.startsWith("monthly") ? "on the Usage page" : "in project settings";
+    super(`Run stopped: the ${limit} was reached. Raise it ${where} to continue.`);
     this.name = "BudgetError";
   }
 }
@@ -44,6 +45,21 @@ export async function createRun(db: Db, projectId: string) {
   return run;
 }
 
+export type AccountLimits = Omit<typeof accountLimits.$inferSelect, "userId">;
+
+export async function getAccountLimits(db: Db, userId: string): Promise<AccountLimits> {
+  const [row] = await db.select().from(accountLimits).where(eq(accountLimits.userId, userId));
+  return row ?? { monthlyUsd: null, monthlyTokens: null };
+}
+
+export async function saveAccountLimits(db: Db, userId: string, limits: AccountLimits) {
+  await db.insert(accountLimits).values({ userId, ...limits })
+    .onConflictDoUpdate({ target: accountLimits.userId, set: limits });
+}
+
+/** Months are calendar months in UTC. */
+export const monthStart = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth()));
+
 /** Call before starting a sub-agent. */
 export async function countSubagentCall(db: Db, runId: string) {
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
@@ -53,43 +69,58 @@ export async function countSubagentCall(db: Db, runId: string) {
   if (updated.length === 0) throw new BudgetError("sub-agent call limit");
 }
 
+const totals = {
+  inputTokens: sql<number>`coalesce(sum(${modelUsage.inputTokens}), 0)`.mapWith(Number),
+  outputTokens: sql<number>`coalesce(sum(${modelUsage.outputTokens}), 0)`.mapWith(Number),
+  costUsd: sql<number>`coalesce(sum(${modelUsage.costUsd}), 0)`.mapWith(Number),
+  calls: count(),
+};
+
 /** Token and estimated cost totals, including calls still in flight. */
 export async function usageTotals(db: Db, column: "projectId" | "runId", id: string) {
-  const [row] = await db.select({
-    inputTokens: sql<number>`coalesce(sum(${modelUsage.inputTokens}), 0)`.mapWith(Number),
-    outputTokens: sql<number>`coalesce(sum(${modelUsage.outputTokens}), 0)`.mapWith(Number),
-    costUsd: sql<number>`coalesce(sum(${modelUsage.costUsd}), 0)`.mapWith(Number),
-    calls: count(),
-  }).from(modelUsage).where(eq(modelUsage[column], id));
+  const [row] = await db.select(totals).from(modelUsage).where(eq(modelUsage[column], id));
   return row;
 }
 
 type Call = Target & { projectId: string; runId: string; slot: Slot; inputTokens: number; outputTokens: number };
 
 /**
- * Checks every limit and records the call's estimate in one transaction. The project row is
- * locked, so concurrent agents cannot both spend the same remaining budget.
+ * Checks every limit and records the call's estimate in one transaction. The user row is locked,
+ * so concurrent agents, in this project or another, cannot both spend the same remaining budget.
  */
 export async function reserveCall(db: Db, call: Call) {
   return db.transaction(async (tx) => {
-    await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, call.projectId)).for("update");
+    const [{ userId, repository }] = await tx.select({ userId: projects.userId, repository: projects.repository })
+      .from(projects).where(eq(projects.id, call.projectId));
+    // "no key update" leaves rows that only reference the user free to be inserted.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
     const limits = await getLimits(tx, call.projectId);
+    const account = await getAccountLimits(tx, userId);
     const run = await usageTotals(tx, "runId", call.runId);
     const project = await usageTotals(tx, "projectId", call.projectId);
+    const [month] = await tx.select(totals).from(modelUsage)
+      .where(and(eq(modelUsage.userId, userId), gte(modelUsage.createdAt, monthStart())));
     const tokens = call.inputTokens + call.outputTokens;
     const costUsd = estimateCost(call, call.inputTokens, call.outputTokens);
     const over = (used: typeof run, max: number) => used.inputTokens + used.outputTokens + tokens > max;
 
     if (run.calls >= limits.maxSteps) throw new BudgetError("model step limit");
+    if (account.monthlyTokens !== null && over(month, account.monthlyTokens)) {
+      throw new BudgetError("monthly token cap");
+    }
     if (over(run, limits.runTokens)) throw new BudgetError("run token budget");
     if (over(project, limits.projectTokens)) throw new BudgetError("project token budget");
     if (costUsd !== null) {
+      if (account.monthlyUsd !== null && month.costUsd + costUsd > account.monthlyUsd) {
+        throw new BudgetError("monthly cost cap");
+      }
       if (limits.runUsd !== null && run.costUsd + costUsd > limits.runUsd) throw new BudgetError("run cost budget");
       if (limits.projectUsd !== null && project.costUsd + costUsd > limits.projectUsd) {
         throw new BudgetError("project cost budget");
       }
     }
-    const [row] = await tx.insert(modelUsage).values({ ...call, costUsd }).returning({ id: modelUsage.id });
+    const [row] = await tx.insert(modelUsage).values({ ...call, userId, repository, costUsd })
+      .returning({ id: modelUsage.id });
     return row.id;
   });
 }

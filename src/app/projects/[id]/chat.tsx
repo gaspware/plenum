@@ -16,6 +16,7 @@ import { useStored, writeStored } from "@/lib/ui/stored";
 
 import { AttachButton, AttachmentTray, Thumbnail, useAttachments, useVision } from "./attachments";
 import { AlertPrompt } from "./alert-prompt";
+import { MemoryCard, useNotes } from "./memory-card";
 import { MentionButton, useMentions, type ProjectFiles } from "./mentions";
 import { MessageText, type FileLinks } from "./message";
 import { PlanApproval } from "./plan";
@@ -80,6 +81,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
   const follow = useRef(true);
   const running = events.findLast((e) => e.type === "status")?.status === "running";
   const undo = useUndo(projectId, running);
+  const memory = useNotes(projectId, events.findLast((e) => e.type === "memory")?.id);
   const [chosenPlanMode, setPlanMode] = useState<boolean>();
   // Instructions added mid-run do not change what the run was asked to do.
   const lastUser = events.findLast((e): e is Extract<StoredEvent, { type: "user" }> => e.type === "user" && !e.steered);
@@ -299,6 +301,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
               />
             );
           }
+          if (e.type === "memory") return <MemoryCard key={e.id} projectId={projectId} event={e} {...memory} />;
           if (e.type === "user" && e.images) {
             return (
               <li key={e.id} className="bg-muted space-y-2 rounded-md p-3">
@@ -506,8 +509,9 @@ function Entry({ event, files }: { event: StoredEvent; files: FileLinks }) {
           {event.redo ? "Restored" : "Undid"} a run’s changes to {event.count} {event.count === 1 ? "file" : "files"}.
         </li>
       );
-    // RunChanges shows these.
+    // RunChanges and MemoryCard show these.
     case "changes":
+    case "memory":
     // Tool calls are Steps. PlanApproval offers the plan, which is already listed as an answer.
     case "tool":
     case "plan":
