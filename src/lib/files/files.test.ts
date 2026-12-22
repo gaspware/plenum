@@ -13,8 +13,10 @@ const reading = (data: Buffer) => ({ exec: vi.fn(), readFile: async () => data }
 describe("file browser", () => {
   it("lists files without deleted and dependency paths", async () => {
     const stdout = "H a.ts\0H gone.ts\0R gone.ts\0? src/new.ts\0? node_modules/x/index.js\0? a/__pycache__/b.pyc\0";
-    const sandbox = { exec: vi.fn(async () => result(stdout)), readFile: vi.fn() };
-    expect((await listFiles(sandbox, id)).paths).toEqual(["a.ts", "src/new.ts"]);
+    const exec = vi.fn(async (_id: string, command: string[]) =>
+      result(command[0] === "git" ? stdout : "./empty\0./node_modules/x\0"));
+    const listing = await listFiles({ exec, readFile: vi.fn() }, id);
+    expect(listing).toMatchObject({ paths: ["a.ts", "src/new.ts"], folders: ["empty"] });
   });
 
   it("opens text and gives notices for binary and large files", async () => {

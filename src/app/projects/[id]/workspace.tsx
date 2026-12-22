@@ -19,7 +19,8 @@ import { Changes } from "./changes";
 import { Chat } from "./chat";
 import { CiNotice, CiPanel, useCi } from "./ci";
 import { EditorTabs, useTabs } from "./editor-tabs";
-import { FileTree, useFiles } from "./files";
+import { useFileActions } from "./file-actions";
+import { FileTree, NewButtons, useFiles } from "./files";
 import { Preview } from "./preview";
 import { Publish } from "./publish";
 import { QuickOpen } from "./quick-open";
@@ -61,6 +62,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
   const { listing, error } = useFiles(projectId, scope, ready);
   const tabs = useTabs(projectId, scope);
   useEffect(() => linkWindows(projectId, scope), [projectId, scope]);
+  const fileActions = useFileActions({ projectId, scope, tabs, onOpen: (next) => open(next) });
   const ci = useCi(projectId);
 
   const recentKey = `plenum:recent:${projectId}`;
@@ -195,10 +197,15 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
         className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(8rem,var(--tree))_auto_minmax(0,1fr)_auto_minmax(14rem,var(--chat))] lg:grid-rows-[minmax(0,1fr)]"
       >
         <section aria-label="Files" className={cn(panel(mobile === "files"), "flex-1 gap-2 p-2")}>
-          <Button type="button" variant="outline" size="sm" title={SHORTCUTS.quickOpen.label} onClick={() => setQuickOpen(true)}>
-            Quick open
-          </Button>
-          {ready ? <FileTree listing={listing} error={error} selected={tabs.active} onOpen={open} /> : <NoCheckout />}
+          <div className="grid grid-cols-2 gap-1">
+            <Button type="button" variant="outline" size="sm" className="col-span-2" title={SHORTCUTS.quickOpen.label} onClick={() => setQuickOpen(true)}>
+              Quick open
+            </Button>
+            {ready && <NewButtons create={fileActions.create} />}
+          </div>
+          {ready ? (
+            <FileTree listing={listing} error={error} selected={tabs.active} onOpen={open} onMenu={fileActions.onMenu} />
+          ) : <NoCheckout />}
         </section>
         <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
           onResize={(size) => writeStored("plenum:size:tree", size)} />
@@ -286,6 +293,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
           />
         </section>
       </div>
+      {fileActions.elements}
       <CiNotice text={ci.notice} onDismiss={ci.dismiss} />
       {quickOpen && <QuickOpen paths={listing?.paths ?? []} onOpen={open} onClose={() => setQuickOpen(false)} />}
     </main>

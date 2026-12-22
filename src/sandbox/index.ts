@@ -8,7 +8,8 @@ import { sandboxConfig, type SandboxConfig } from "./config";
 import { Docker, type ExecResult } from "./docker";
 import * as sandboxUse from "./limit";
 import { withWriteLock } from "./lock";
-import { WORKSPACE, workspacePath } from "./paths";
+import { PathError, WORKSPACE, workspacePath } from "./paths";
+import { TREE_OPS } from "./tree-ops";
 
 const FSOP = "/usr/local/lib/plenum/fsop.mjs";
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -47,11 +48,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const fileVersion = (content: Buffer) => createHash("sha256").update(content).digest("hex");
 
 export class ConflictError extends Error {
-  constructor() {
-    super("The file changed since it was read. Read it again.");
+  constructor(message = "The file changed since it was read. Read it again.") {
+    super(message);
     this.name = "ConflictError";
   }
 }
+
+export type TreeOp =
+  | { op: "create" | "mkdir" | "delete"; path: string }
+  | { op: "rename"; path: string; to: string };
 
 export function sandboxNames(projectId: string) {
   if (!UUID.test(projectId)) throw new Error("Invalid project id");
@@ -259,6 +264,17 @@ export class Sandboxes {
       { Cmd: ["sh", "-c", KILL_TERMINALS, "sh", keep.join(" "), only] },
       { maxOutputBytes: 1024, signal: AbortSignal.timeout(15_000) },
     );
+  }
+
+  /** Creates, renames or deletes a file or folder. */
+  async changeTree(projectId: string, change: TreeOp): Promise<void> {
+    const paths = [change.path, ...(change.op === "rename" ? [change.to] : [])].map(workspacePath);
+    if (paths.includes(".")) throw new PathError("The workspace itself cannot be changed");
+    await withWriteLock(projectId, async () => {
+      const result = await this.exec(projectId, ["node", "-e", TREE_OPS, change.op, WORKSPACE, ...paths]);
+      if (result.exitCode === 3) throw new ConflictError(result.stderr.toString());
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not change the file");
+    });
   }
 
   async readFile(projectId: string, file: string): Promise<Buffer> {

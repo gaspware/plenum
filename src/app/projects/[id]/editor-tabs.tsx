@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { useStored, writeStored } from "@/lib/ui/stored";
-import { closeTab, NO_TABS, openTab, tabLabels, type Tabs } from "@/lib/ui/tabs";
+import { closeTab, moveTabs, NO_TABS, openTab, tabLabels, within, type Tabs } from "@/lib/ui/tabs";
 
 import { Editor } from "./editor";
 
@@ -53,6 +53,19 @@ export function useTabs(projectId: string, scope: string) {
       setDirty(path, false);
       setSeen((all) => new Set([...all].filter((other) => other !== id(path))));
       change(closeTab(tabs, path));
+    },
+    /** Whether the file, or a file in the folder, is open with unsaved edits. */
+    unsavedIn: (target: string) => tabs.paths.some((path) => within(path, target) && dirty(path)),
+    /** After a delete on disk: closes what was open of it, unsaved or not. */
+    removed(target: string) {
+      const gone = tabs.paths.filter((path) => within(path, target));
+      if (!gone.length) return;
+      gone.forEach((path) => setDirty(path, false));
+      setSeen((all) => new Set([...all].filter((other) => !gone.some((path) => other === id(path)))));
+      change(gone.reduce(closeTab, tabs));
+    },
+    renamed(from: string, to: string) {
+      if (tabs.paths.some((path) => within(path, from))) change(moveTabs(tabs, from, to));
     },
     /** Forgets unsaved edits, when their editors are about to go away. */
     discard: () => setUnsaved(new Set()),
