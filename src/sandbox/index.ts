@@ -20,6 +20,27 @@ export const KILL_GROUP = 'for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$0" ] && brea
 export const TUNNEL = `const s=require("net").connect(+process.argv[1],"127.0.0.1");
 s.on("error",()=>process.exit(1));s.on("close",()=>process.exit(0));
 process.stdin.pipe(s);s.pipe(process.stdout);`;
+/**
+ * An interactive shell. The proxy in front of Docker drops a stream that stays silent for 10
+ * minutes, so a NUL byte, which terminals ignore, is printed well within that.
+ */
+export const TERMINAL = `(while sleep 240 </dev/null >/dev/null 2>&1; do printf '\\0'; done) &
+beat=$!
+bash -i
+status=$?
+kill "$beat" 2>/dev/null
+exit "$status"`;
+/**
+ * Closing a terminal's stream stops nothing by itself. Every process a terminal started carries its
+ * id in the environment: this kills those of \$2 (all terminals when empty) except the ids in \$1.
+ */
+export const KILL_TERMINALS = `for dir in /proc/[0-9]*; do
+  id=$( { tr '\\0' '\\n' <"$dir/environ"; } 2>/dev/null | sed -n 's/^PLENUM_TERMINAL=//p')
+  [ -n "$id" ] || continue
+  [ -z "$2" ] || [ "$id" = "$2" ] || continue
+  case " $1 " in *" $id "*) ;; *) kill -s KILL "\${dir#/proc/}" 2>/dev/null ;; esac
+done
+exit 0`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Identifies a file's content, so a save can tell whether it changed since it was read. */
@@ -216,6 +237,28 @@ export class Sandboxes {
   tunnel(projectId: string, port: number) {
     sandboxUse.touch(projectId);
     return this.docker.stream(sandboxNames(projectId).container, ["node", "-e", TUNNEL, String(port)]);
+  }
+
+  /** An interactive shell in the workspace. `id` marks its processes, for `killTerminals`. */
+  async terminal(projectId: string, id: string, size: { cols: number; rows: number }, env: string[] = []) {
+    sandboxUse.touch(projectId);
+    const terminal = await this.docker.tty(sandboxNames(projectId).container, ["sh", "-c", TERMINAL], [
+      ...env,
+      "TERM=xterm-256color",
+      `PLENUM_TERMINAL=${id}`,
+    ]);
+    // Docker knows the exec is running only once it has started, so a first resize can be early.
+    await terminal.resize(size.cols, size.rows).catch(() => {});
+    return terminal;
+  }
+
+  /** Kills the processes of one terminal, or of every terminal but `keep`. Nothing to do when stopped. */
+  async killTerminals(projectId: string, { only = "", keep = [] }: { only?: string; keep?: string[] }) {
+    await this.docker.exec(
+      sandboxNames(projectId).container,
+      { Cmd: ["sh", "-c", KILL_TERMINALS, "sh", keep.join(" "), only] },
+      { maxOutputBytes: 1024, signal: AbortSignal.timeout(15_000) },
+    );
   }
 
   async readFile(projectId: string, file: string): Promise<Buffer> {

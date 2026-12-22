@@ -142,6 +142,21 @@ export class Docker {
     return unframe(socket);
   }
 
+  /** Runs a command on a pseudo-terminal. The stream carries raw terminal bytes both ways. */
+  async tty(container: string, command: string[], env: string[]) {
+    const { Id } = await this.call<{ Id: string }>("POST", `/containers/${container}/exec`, {
+      Cmd: command,
+      Env: env,
+      Tty: true,
+      AttachStdin: true,
+      AttachStdout: true,
+      AttachStderr: true,
+    });
+    const stream = (await this.attach(`/exec/${Id}/start`, Buffer.alloc(0), undefined, true)) as Duplex;
+    const resize = (cols: number, rows: number) => this.call<void>("POST", `/exec/${Id}/resize?h=${rows}&w=${cols}`);
+    return { stream, resize };
+  }
+
   private send(method: string, path: string, body?: object): Promise<IncomingMessage> {
     return new Promise((resolve, reject) => {
       const payload = body ? JSON.stringify(body) : undefined;
@@ -153,9 +168,9 @@ export class Docker {
   }
 
   /** Starts an exec. Sending stdin needs the connection upgraded to a raw stream. */
-  private attach(path: string, stdin?: Buffer, signal?: AbortSignal): Promise<Readable | Duplex> {
+  private attach(path: string, stdin?: Buffer, signal?: AbortSignal, tty = false): Promise<Readable | Duplex> {
     return new Promise((resolve, reject) => {
-      const payload = JSON.stringify({ Detach: false, Tty: false });
+      const payload = JSON.stringify({ Detach: false, Tty: tty });
       const headers = {
         "content-type": "application/json",
         "content-length": Buffer.byteLength(payload),
