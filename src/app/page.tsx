@@ -13,6 +13,9 @@ import { pendingRequests, type User } from "@/lib/auth/access";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { missingSignInConfig } from "@/lib/config";
 import { listProjects } from "@/lib/projects/create";
+import { NEEDS, projectStatuses } from "@/lib/projects/status";
+
+import { ProjectList } from "./project-list";
 
 export const dynamic = "force-dynamic";
 
@@ -79,7 +82,9 @@ async function SignedIn({ user }: { user: User }) {
   const [token] = await db.select({ expires: githubTokens.refreshExpiresAt }).from(githubTokens)
     .where(eq(githubTokens.userId, user.id));
   const requests = user.role === "owner" ? await pendingRequests(db) : [];
-  const [projects, providers] = await Promise.all([listProjects(db, user.id), discoverModels(db, user.id)]);
+  const [projects, providers, statuses] = await Promise.all([
+    listProjects(db, user.id), discoverModels(db, user.id), projectStatuses(db, user.id),
+  ]);
   const problems = providers.flatMap(({ provider, result }) =>
     !result.ok && result.reason !== "no-key" ? [`${PROVIDER_INFO[provider].label}: ${PROBLEMS[result.reason]}`] : [],
   );
@@ -130,26 +135,12 @@ async function SignedIn({ user }: { user: User }) {
           </Card>
         ) : (
           <>
-            <ul className="space-y-3">
-              {projects.map((project) => (
-                <li key={project.id}>
-                  <Card className="flex flex-wrap items-center gap-3">
-                    <div className="min-w-0 grow">
-                      <a className="font-semibold break-all hover:underline" href={`/projects/${project.id}`}>
-                        {project.repository}
-                      </a>
-                      <p className="text-muted-foreground font-mono text-xs break-all">
-                        {project.workingBranch} from {project.baseBranch}
-                      </p>
-                    </div>
-                    <Button asChild size="sm"><a href={`/projects/${project.id}`}>Open</a></Button>
-                    <Button asChild size="sm" variant="outline">
-                      <a href={`/projects/${project.id}/settings`}>Settings</a>
-                    </Button>
-                  </Card>
-                </li>
-              ))}
-            </ul>
+            <ProjectList
+              projects={projects.map(({ id, repository, workingBranch, baseBranch, pinned }) => {
+                const { running = false, needs } = statuses.get(id) ?? {};
+                return { id, repository, workingBranch, baseBranch, pinned, running, needs: needs && NEEDS[needs] };
+              })}
+            />
             <Button asChild variant="outline"><Link href="/projects/new">New project</Link></Button>
           </>
         )}

@@ -14,6 +14,7 @@ import { enqueue, startNext } from "@/lib/runs/queue";
 import type { Workspace } from "@/lib/runs/tools";
 import { idle, SandboxLimitError, toStop, markBusy } from "@/sandbox/limit";
 
+import { pinProject, projectStatuses } from "@/lib/projects/status";
 import { searchConversations } from "@/lib/runs/conversations";
 
 import { deleteTask, listTasks, renameTask } from "./index";
@@ -138,5 +139,26 @@ describe("finding a chat", () => {
     expect((await searchConversations(db, project.id, "100% cpu"))[0].snippet).toContain("100% CPU");
     expect(await searchConversations(db, project.id, "1_0")).toEqual([]);
     expect(await searchConversations(db, crypto.randomUUID(), "cpu")).toEqual([]);
+  });
+});
+
+describe("the home page", () => {
+  it("says which project needs you, until a later run or message answers", async () => {
+    const [conversation] = await db.insert(schema.conversations).values({ projectId: project.id, title: "t" }).returning();
+    const run = (status: "done" | "failed", minute: number) => db.insert(schema.runs)
+      .values({ projectId: project.id, conversationId: conversation.id, status, createdAt: new Date(2030, 0, 1, 0, minute) });
+    const event = (type: string) => db.insert(schema.runEvents).values({ conversationId: conversation.id, type, payload: {} });
+    const status = async () => (await projectStatuses(db, project.userId)).get(project.id);
+    await run("failed", 1);
+    expect(await status()).toEqual({ running: false, needs: "failed" });
+    await run("done", 2);
+    await event("user");
+    await event("plan");
+    expect(await status()).toEqual({ running: false, needs: "plan" });
+    await event("user");
+    expect((await status())?.needs).toBeUndefined();
+    await pinProject(db, crypto.randomUUID(), project.id, true);
+    const [row] = await db.select().from(schema.projects);
+    expect(row.pinned).toBe(false);
   });
 });

@@ -81,6 +81,8 @@ export const projects = pgTable("projects", {
   previewPort: integer(),
   instructions: jsonb().$type<InstructionSettings>().notNull().default({}),
   autoRepair: boolean().notNull().default(true),
+  /** Pinned projects are listed first. */
+  pinned: boolean().notNull().default(false),
   createdAt: createdAt(),
 });
 
