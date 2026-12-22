@@ -52,16 +52,26 @@ const MAX_ASK = 45_000;
 
 type Selection = { from: number; to: number; text: string };
 
-type Props = { projectId: string; scope: string; path: string; onDirty: (dirty: boolean) => void };
+type Props = {
+  projectId: string; scope: string; path: string;
+  /** False while another tab shows: no shortcuts, and reloads wait until it shows again. */
+  active: boolean;
+  onDirty: (dirty: boolean) => void;
+  /** Where a question goes; in the workspace it is the chat beside the editor. */
+  onAsk?: (message: string) => Promise<boolean>;
+};
 
-export function Editor({ projectId, scope, path, onDirty }: Props) {
+export function Editor({ projectId, scope, path, active, onDirty, onAsk }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   /** The content on disk as far as this editor knows. */
   const saved = useRef<{ doc: Text; version: string }>(null);
   /** Loads and saves run one at a time, so a slow load cannot undo a save. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const actions = useRef<{ save: (overwrite?: boolean) => void; reload: () => void }>(null);
+  const actions = useRef<{ save: (overwrite?: boolean) => void; reload: () => void; refresh: () => void }>(null);
+  const shown = useRef(active);
+  /** A change arrived while hidden. */
+  const stale = useRef(false);
   const [notice, setNotice] = useState("Loading…");
   const [dirty, setDirty] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -69,9 +79,16 @@ export function Editor({ projectId, scope, path, onDirty }: Props) {
   const [selection, setSelection] = useState<Selection>();
   const [question, setQuestion] = useState("");
   const [copied, setCopied] = useState(false);
-  useShortcut("save", () => actions.current?.save());
+  useShortcut("save", () => shown.current && actions.current?.save());
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
+
+  useEffect(() => {
+    shown.current = active;
+    if (!active || !stale.current) return;
+    stale.current = false;
+    actions.current?.refresh();
+  }, [active]);
 
   useEffect(() => {
     let closed = false;
@@ -154,11 +171,16 @@ export function Editor({ projectId, scope, path, onDirty }: Props) {
         setError("");
         setConflict(false);
         setDirty(isDirty());
+        // The tree, the Changes tab and other windows show the file too.
+        window.dispatchEvent(new Event(FILES_CHANGED));
       });
 
-    actions.current = { save, reload: () => load(true) };
+    const refresh = () => {
+      if (shown.current) load(false);
+      else stale.current = true;
+    };
+    actions.current = { save, reload: () => load(true), refresh: () => load(false) };
     load(false);
-    const refresh = () => load(false);
     const warn = (event: BeforeUnloadEvent) => isDirty() && event.preventDefault();
     window.addEventListener(FILES_CHANGED, refresh);
     window.addEventListener("beforeunload", warn);
@@ -171,7 +193,7 @@ export function Editor({ projectId, scope, path, onDirty }: Props) {
     };
   }, [projectId, scope, path]);
 
-  function ask(event: FormEvent) {
+  async function ask(event: FormEvent) {
     event.preventDefault();
     if (!selection) return;
     const { from, to, text } = selection;
@@ -181,7 +203,9 @@ export function Editor({ projectId, scope, path, onDirty }: Props) {
     const message =
       `${question.trim().slice(0, 4000) || "Explain this code."}\n\n` +
       `Selected from ${path}, lines ${from}-${to}:\n${fence}\n${text}\n${fence}`;
-    window.dispatchEvent(new CustomEvent(ASK_AI, { detail: message }));
+    if (!onAsk) window.dispatchEvent(new CustomEvent(ASK_AI, { detail: message }));
+    else if (!(await onAsk(message))) return setError("Open this task in the main Plenum window, then ask again.");
+    setError("");
     setQuestion("");
   }
 
@@ -198,7 +222,7 @@ export function Editor({ projectId, scope, path, onDirty }: Props) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex items-center gap-2 text-sm">
-        <span className="truncate font-mono">{path}{dirty && " •"}</span>
+        <span className="text-muted-foreground truncate font-mono text-xs" title={path}>{path}</span>
         <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => void copyPath()}>
           {copied ? "Copied" : "Copy path"}
         </Button>
