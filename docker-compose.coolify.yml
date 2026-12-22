@@ -43,10 +43,7 @@ services:
   # Builds the image that project sandboxes run. It stays idle, so that Docker cleanup
   # (which Coolify runs on a schedule) never removes the image as unused.
   sandbox-image:
-    build:
-      context: ./sandbox
-      # "ide" adds the editor (about 600 MB).
-      target: ${SANDBOX_TARGET:-base}
+    build: ./sandbox
     image: plenum-sandbox:latest
     init: true
     restart: unless-stopped
