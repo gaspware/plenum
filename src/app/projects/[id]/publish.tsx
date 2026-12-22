@@ -7,6 +7,7 @@ import { FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
 
+type OpenIssue = { number: number; title: string; isPull: boolean };
 type Status = { behind: number; dirty: boolean; baseBranch: string; pullRequest: string | null };
 
 type Props = { projectId: string; scope: string; active: boolean; ready: boolean; vibe: boolean };
@@ -24,6 +25,15 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
   const [plan, setPlan] = useState(false);
   const [message, setMessage] = useState("");
   const [stale, setStale] = useState(0);
+  const [issues, setIssues] = useState<OpenIssue[]>();
+
+  // Only a convenience: the number can always be typed.
+  useEffect(() => {
+    if (!active || vibe) return;
+    void fetch(scoped(`/api/projects/${projectId}/github`, scope), {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "issues" }),
+    }).then(async (response) => response.ok && setIssues(await response.json())).catch(() => {});
+  }, [active, vibe, projectId, scope]);
 
   async function send<T>(payload: object): Promise<T | null> {
     const response = await fetch(scoped(`/api/projects/${projectId}/github`, scope), {
@@ -141,6 +151,19 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
     <div className="space-y-2">
       {!vibe && <h2 className="text-sm font-semibold">Work on an issue or pull request</h2>}
       <form onSubmit={startIssue} className={vibe ? "hidden" : "flex flex-wrap items-center gap-2"}>
+        {issues && issues.length > 0 && (
+          <select
+            aria-label="Open issues and pull requests" value={issues.some((i) => String(i.number) === number) ? number : ""}
+            onChange={(e) => setNumber(e.target.value)} className="bg-background w-full min-w-0 rounded-md border p-2 text-sm"
+          >
+            <option value="" disabled>Choose an open issue or pull request</option>
+            {issues.map((issue) => (
+              <option key={issue.number} value={issue.number}>
+                #{issue.number} {issue.isPull ? "(PR) " : ""}{issue.title}
+              </option>
+            ))}
+          </select>
+        )}
         <input
           type="number" min={1} required aria-label="Issue or pull request number" placeholder="Issue or PR #"
           value={number} onChange={(e) => setNumber(e.target.value)} className="w-36 rounded-md border p-2"

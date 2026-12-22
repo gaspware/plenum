@@ -1,5 +1,5 @@
 import { recordAudit } from "@/lib/audit";
-import { ReauthRequiredError } from "@/lib/auth/tokens";
+import { getUserToken, ReauthRequiredError } from "@/lib/auth/tokens";
 import { ChangesError, commitAuthor } from "@/lib/changes";
 import { github } from "@/lib/github";
 import { githubApp, GitHubConfigError, GitHubRequestError } from "@/lib/github-app";
@@ -19,7 +19,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   const title = typeof body?.title === "string" ? body.title.trim() : "";
   const description = typeof body?.body === "string" ? body.body : "";
 
-  if (!["status", "update", "push", "pull-request", "start"].includes(action)) {
+  if (!["status", "update", "push", "pull-request", "start", "issues"].includes(action)) {
     return new Response("Invalid action", { status: 400 });
   }
   if ((action === "push" || action === "pull-request") && !confirmed) {
@@ -42,6 +42,10 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     if (action === "start") {
       const mode = body.plan === true ? "plan" : "implement";
       return Response.json(await startFromIssue(deps, project, number, mode), { status: 202 });
+    }
+    if (action === "issues") {
+      const token = await getUserToken(db, user.id, github);
+      return Response.json(await githubApp.listIssues!(token, project.repository));
     }
     if (action === "status") return Response.json(await branchStatus(deps, project));
     if (action === "push") {

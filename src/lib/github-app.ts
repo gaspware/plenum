@@ -81,10 +81,12 @@ export interface IssueClient {
   canWrite(token: string, repository: string, login: string): Promise<boolean>;
   /** The title, body and newest comments of an issue or pull request. `token` may be the user's. */
   getIssue(token: string, repository: string, number: number): Promise<Issue>;
+  listIssues?(token: string, repository: string): Promise<OpenIssue[]>;
   /** `replyTo` is a review comment, to answer in its thread. */
   createComment(token: string, repository: string, number: number, body: string, replyTo?: number): Promise<void>;
 }
 
+export type OpenIssue = { number: number; title: string; isPull: boolean };
 export const MAX_COMMENTS = 20;
 
 /** GitHub refused the request; the message is safe to show to the user. */
@@ -202,6 +204,13 @@ export const githubApp: PublishClient & CiClient & IssueClient & BranchClient & 
     const { head } = await api(`/repos/${repository}/pulls/${number}`, token);
     // `repo` is null once a fork is deleted.
     return { branch: head.ref, fork: head.repo?.full_name !== repository };
+  },
+
+  async listIssues(token, repository) {
+    // GitHub lists pull requests among the issues.
+    const found: { number: number; title: string; pull_request?: unknown }[] =
+      await api(`/repos/${repository}/issues?state=open&sort=updated&per_page=100`, token);
+    return found.map((issue) => ({ number: issue.number, title: issue.title, isPull: Boolean(issue.pull_request) }));
   },
 
   async getIssue(token, repository, number) {
