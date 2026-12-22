@@ -1,4 +1,4 @@
-import type { ModelMessage } from "ai";
+import { APICallError, RetryError, type ModelMessage } from "ai";
 
 import type { Db } from "@/db";
 
@@ -18,10 +18,28 @@ export class MissingKeyError extends Error {
   }
 }
 
+const MAX_REASON = 500;
+
+/** The SDK's message, plus the status and the upstream reason that OpenRouter puts in the response body. */
+function describe(cause: unknown) {
+  const error = RetryError.isInstance(cause) ? cause.lastError : cause;
+  const message = cause instanceof Error ? cause.message : String(cause);
+  if (!APICallError.isInstance(error)) return redact(message);
+  let metadata: { provider_name?: unknown; raw?: unknown } | undefined;
+  try {
+    metadata = JSON.parse(error.responseBody ?? "").error.metadata;
+  } catch {
+    // Not every provider answers with JSON; the message and status still say something.
+  }
+  const { provider_name: upstream, raw } = metadata ?? {};
+  const reason = raw && redact(typeof raw === "string" ? raw : JSON.stringify(raw)).slice(0, MAX_REASON);
+  const details = [error.statusCode && `HTTP ${error.statusCode}`, upstream].filter(Boolean).join(", ");
+  return `${redact(message)}${details && ` (${details})`}${reason ? `: ${reason}` : ""}`;
+}
+
 export class ProviderError extends Error {
   constructor(target: Target, cause: unknown) {
-    const message = cause instanceof Error ? cause.message : String(cause);
-    super(`${target.provider}/${target.model} failed: ${redact(message)}`);
+    super(`${target.provider}/${target.model} failed: ${describe(cause)}`);
     this.name = "ProviderError";
   }
 }
