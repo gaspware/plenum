@@ -72,9 +72,11 @@ describe("conversations and deletion", () => {
     await deleteProject(db, project.id, { remove });
     await run.done;
     expect(remove).toHaveBeenCalledWith(project.id);
-    for (const table of [schema.projects, schema.conversations, schema.runEvents, schema.runs, schema.modelUsage]) {
+    for (const table of [schema.projects, schema.conversations, schema.runEvents, schema.runs]) {
       expect(await db.select().from(table)).toEqual([]);
     }
+    // Usage stays, so that deleting a project does not free up the monthly cap.
+    expect(await db.select().from(schema.modelUsage)).toHaveLength(1);
     expect(await listAudit(db, project.userId)).toEqual([
       expect.objectContaining({ type: "run", repository: "a/b", projectId: project.id }),
     ]);
