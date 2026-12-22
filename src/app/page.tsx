@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
+import { Logo } from "@/components/logo";
 import { Alert, Card, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
@@ -43,6 +44,7 @@ function SignIn({ error }: { error?: string }) {
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 p-6">
       <div className="space-y-1 text-center">
+        <Logo className="mx-auto mb-3 h-12" />
         <h1 className="text-3xl font-semibold">Plenum</h1>
         <p className="text-muted-foreground">A self-hosted coding agent by Gaspware.</p>
       </div>
