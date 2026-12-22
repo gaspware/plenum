@@ -1,6 +1,8 @@
+import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { getDb } from "@/db";
+import { projects } from "@/db/schema";
 import { saveLimits } from "@/lib/agents/budget";
 import { findOwnProject } from "@/lib/agents/project";
 import { parseSettings } from "@/lib/agents/settings-form";
@@ -17,5 +19,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   if (!settings) return new Response("Invalid settings", { status: 400 });
   for (const slot of settings.slots) await saveAgentSlot(db, project.id, slot);
   await saveLimits(db, project.id, settings.limits);
+  const { testCommand, instructions } = settings;
+  await db.update(projects).set({ testCommand, instructions }).where(eq(projects.id, project.id));
   return NextResponse.redirect(appUrl(`/projects/${project.id}/settings`), 303);
 }

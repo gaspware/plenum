@@ -64,7 +64,8 @@ describe("Sandboxes", () => {
   it("runs a command with a timeout and capped output", async () => {
     const result = await sandboxes.exec(project, ["ls"], { timeoutSeconds: 9999, maxOutputBytes: 3 });
     expect(result).toMatchObject({ exitCode: 3, truncated: true, timedOut: false });
-    expect(result.stdout.toString()).toBe("out");
+    // Over the cap, the start and the end are kept.
+    expect(result.stdout.toString()).toBe("ou\n[1 bytes dropped]\np");
     expect(result.stderr.toString()).toBe("err");
     const exec = calls.find((call) => call.url.endsWith("/exec"))!;
     expect(exec.body.Cmd).toEqual(["timeout", "--signal=KILL", "600s", "ls"]);

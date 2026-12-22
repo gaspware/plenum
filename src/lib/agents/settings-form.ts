@@ -1,9 +1,12 @@
 import type { Limits } from "./budget";
+import { parseInstructions, type InstructionSettings } from "./instructions";
 import { isProvider, SLOTS } from "./models";
 import type { AgentSlot } from "./slots";
 
 /** The project settings form, validated. Null if anything is out of range. */
-export function parseSettings(form: FormData): { slots: AgentSlot[]; limits: Limits } | null {
+export function parseSettings(
+  form: FormData,
+): { slots: AgentSlot[]; limits: Limits; testCommand: string | null; instructions: InstructionSettings } | null {
   let valid = true;
   const text = (name: string) => {
     const value = String(form.get(name) ?? "").trim();
@@ -35,5 +38,8 @@ export function parseSettings(form: FormData): { slots: AgentSlot[]; limits: Lim
     maxSubagentCalls: whole("maxSubagentCalls"),
     ciRepairAttempts: whole("ciRepairAttempts"),
   };
-  return valid ? { slots, limits } : null;
+  const testCommand = String(form.get("testCommand") ?? "").trim() || null;
+  valid &&= (testCommand?.length ?? 0) <= 1000;
+  const instructions = parseInstructions(form);
+  return valid && instructions ? { slots, limits, testCommand, instructions } : null;
 }
