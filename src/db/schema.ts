@@ -117,6 +117,22 @@ export const conversations = pgTable("conversations", {
   createdAt: createdAt(),
 });
 
+/** Images attached to chat messages, already scaled down by the browser. `data` is base64. */
+export const messageImages = pgTable(
+  "message_images",
+  {
+    id: id(),
+    conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    mediaType: text().notNull(),
+    data: text().notNull(),
+    width: integer().notNull(),
+    height: integer().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.conversationId)],
+);
+
 export const plans = pgTable("plans", {
   id: id(),
   conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),

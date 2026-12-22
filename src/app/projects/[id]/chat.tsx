@@ -13,6 +13,7 @@ import { problem } from "@/lib/ui/problem";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { useStored, writeStored } from "@/lib/ui/stored";
 
+import { AttachButton, AttachmentTray, Thumbnail, useAttachments, useVision } from "./attachments";
 import { MessageText } from "./message";
 import { AlertPrompt } from "./alert-prompt";
 import { PlanApproval } from "./plan";
@@ -60,6 +61,9 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
   const [sending, setSending] = useState(false);
   const [offline, setOffline] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const attachments = useAttachments();
+  const vision = useVision(projectId, attachments.images.length > 0);
+  const blind = vision?.sees === false;
   /** False while a stored conversation is being replayed, so old runs raise no notice. */
   const live = useRef(!initialConversations.length);
   const list = useRef<HTMLOListElement>(null);
@@ -127,25 +131,33 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (running || sending || !draft.trim()) return;
+    const { images, busy } = attachments;
+    if (running || sending || busy || blind || (!draft.trim() && !images.length)) return;
     setSending(true);
-    if (await start(draft, planMode ? "plan" : "implement")) setDraft("");
+    const extras = { images: images.map(({ name, data }) => ({ name, data })) };
+    if (await start(draft, planMode ? "plan" : "implement", extras)) {
+      setDraft("");
+      attachments.clear();
+    }
     setSending(false);
   }
 
-  async function start(message: string, mode: "plan" | "implement") {
+  async function start(
+    message: string, mode: "plan" | "implement",
+    extras: { images?: { name: string; data: string }[]; imageIds?: string[] } = {},
+  ) {
     setError("");
     const response = await fetch(`/api/projects/${projectId}/runs`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message, mode, conversationId }),
+      body: JSON.stringify({ message, mode, conversationId, ...extras }),
     }).catch(() => null);
     if (!response?.ok) {
       setError(await problem(response, "Could not start the run"));
       return false;
     }
     const { conversationId: id } = (await response.json()) as { conversationId: string };
-    setConversations((all) => (all.some((c) => c.id === id) ? all : [{ id, title: message.slice(0, 80) }, ...all]));
+    setConversations((all) => (all.some((c) => c.id === id) ? all : [{ id, title: (message.trim() || "See the attached image.").slice(0, 80) }, ...all]));
     setConversationId(id);
     return true;
   }
@@ -177,8 +189,21 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
     return () => window.removeEventListener(ASK_AI, ask);
   });
 
+  async function attachAgain(id: string, name: string) {
+    const response = await fetch(`/api/projects/${projectId}/images/${id}`).catch(() => null);
+    if (!response?.ok) return setError(await problem(response, "Could not load the image"));
+    const blob = await response.blob();
+    await attachments.add([new File([blob], name, { type: blob.type })]);
+    input.current?.focus();
+  }
+
   return (
-    <>
+    <div className="relative flex min-h-0 flex-1 flex-col gap-2" {...attachments.drop}>
+      {attachments.dragging && (
+        <div className="bg-background/85 border-primary pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-lg border-2 border-dashed text-sm font-medium">
+          Drop images to attach
+        </div>
+      )}
       <div className="flex items-center gap-2">
         <select
           aria-label="Conversation" value={conversationId ?? ""} onChange={(e) => show(e.target.value || undefined)}
@@ -234,6 +259,21 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
               />
             );
           }
+          if (e.type === "user" && e.images) {
+            return (
+              <li key={e.id} className="bg-muted space-y-2 rounded-md p-3">
+                <div className="flex flex-wrap gap-2">
+                  {e.images.map((image) => (
+                    <Thumbnail
+                      key={image.id} name={image.name} src={`/api/projects/${projectId}/images/${image.id}`}
+                      onReuse={() => void attachAgain(image.id, image.name)}
+                    />
+                  ))}
+                </div>
+                <MessageText text={e.text} />
+              </li>
+            );
+          }
           return <Entry key={e.id} event={e} />;
         })}
         {partial && (
@@ -267,7 +307,9 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
           key={openPlan.id}
           content={openPlan.content}
           onApprove={async (content) => {
-            if (await start(`Implement this approved plan:\n\n${content}`, "implement")) setPlanMode(false);
+            // The design the plan was made from is shown again.
+            const extras = { imageIds: lastUser?.images?.map((image) => image.id) };
+            if (await start(`Implement this approved plan:\n\n${content}`, "implement", extras)) setPlanMode(false);
           }}
         />,
         planTarget,
@@ -281,9 +323,14 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
       )}
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <form onSubmit={send} className="flex flex-wrap items-center justify-end gap-2">
+        <AttachmentTray
+          projectId={projectId} images={attachments.images} vision={vision} problem={attachments.problem}
+          busy={attachments.busy} onRemove={attachments.remove}
+        />
         <textarea
-          ref={input} aria-label="Message" value={draft} onChange={(e) => setDraft(e.target.value)} required rows={3}
-          placeholder="Message Plenum. Ctrl/⌘+Enter sends."
+          ref={input} aria-label="Message" value={draft} onChange={(e) => setDraft(e.target.value)} rows={3}
+          required={!attachments.images.length} onPaste={attachments.onPaste}
+          placeholder="Message Plenum. Paste or drop images. Ctrl/⌘+Enter sends."
           onKeyDown={(e) => {
             if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
             e.preventDefault();
@@ -291,6 +338,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
           }}
           className="w-full rounded-md border p-2"
         />
+        <AttachButton onPick={(files) => void attachments.add(files)} />
         <label className="mr-auto flex items-center gap-1 text-sm" title={SHORTCUTS.planMode.label}>
           <input type="checkbox" checked={planMode} onChange={(e) => setPlanMode(e.target.checked)} />
           Plan mode
@@ -300,10 +348,10 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
             Stop
           </Button>
         ) : (
-          <Button type="submit" disabled={sending}>{sending ? "Sending…" : "Send"}</Button>
+          <Button type="submit" disabled={sending || attachments.busy || blind}>{sending ? "Sending…" : "Send"}</Button>
         )}
       </form>
-    </>
+    </div>
   );
 }
 
