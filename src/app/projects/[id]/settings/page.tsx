@@ -51,6 +51,13 @@ export default async function ProjectSettings({ params }: PageProps<"/projects/[
         ))}
       </ul>
       <form method="post" action={`/api/projects/${project.id}/settings`} className="space-y-6">
+        <label className="block">
+          Test command
+          <input
+            name="testCommand" defaultValue={project.testCommand ?? ""} maxLength={1000}
+            placeholder="Suggested from the repository when empty" className={field}
+          />
+        </label>
         {slots.map((slot) => (
           <fieldset key={slot.slot} className="grid gap-2 sm:grid-cols-3">
             <legend className="font-semibold capitalize">{slot.slot}</legend>

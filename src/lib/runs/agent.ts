@@ -1,7 +1,9 @@
 /** One agent's loop: model step, tools, repeat until it answers without calling a tool. */
 import type { ModelMessage, ToolResultPart } from "ai";
+import { eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
+import { projects } from "@/db/schema";
 import { countSubagentCall } from "@/lib/agents/budget";
 import { callAgent, MissingKeyError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
@@ -53,8 +55,14 @@ const PLAN_ROLES: Partial<Record<Slot, string>> = {
 export async function runAgent(context: RunContext, slot: Slot, messages: ModelMessage[]): Promise<string> {
   const { db, projectId, userId, runId, conversationId, signal, mode } = context;
   const role = (mode === "plan" && PLAN_ROLES[slot]) || INSTRUCTIONS[slot];
-  const instructions = assembleInstructions(role, slot, context.settings, context.repoFile);
+  let instructions = assembleInstructions(role, slot, context.settings, context.repoFile);
   const tools = toolSet(slot, mode);
+  // Plan mode has no shell, so no test command either.
+  if (tools.shell) {
+    const [project] = await db.select({ testCommand: projects.testCommand }).from(projects)
+      .where(eq(projects.id, projectId));
+    if (project?.testCommand) instructions += `\nThe project's test command is: ${project.testCommand}`;
+  }
   const root = slot === "orchestrator";
 
   for (;;) {

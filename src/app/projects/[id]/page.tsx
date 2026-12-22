@@ -8,6 +8,7 @@ import { findConversation } from "@/lib/runs/engine";
 
 import { Changes } from "./changes";
 import { Chat } from "./chat";
+import { Terminal } from "./terminal";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ export default async function Workspace({ params }: PageProps<"/projects/[id]">)
       </header>
       <Changes projectId={project.id} />
       <Chat projectId={project.id} initialConversationId={conversation?.id} />
+      <Terminal projectId={project.id} />
     </main>
   );
 }

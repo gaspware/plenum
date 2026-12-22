@@ -109,6 +109,14 @@ describe("runs", () => {
     expect(JSON.stringify(seen)).not.toContain('"history"');
   });
 
+  it("gives the reviewer the project's test command", async () => {
+    await db.update(schema.projects).set({ testCommand: "make check" });
+    const fake = script(delegate("reviewer"), say("passed"), say("Done."));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "review" })).done;
+    expect(fake.requests[1].instructions).toContain("make check");
+    expect(fake.requests[0].instructions).not.toContain("make check");
+  });
+
   it("refuses a tool the agent does not have", async () => {
     const fake = script(delegate("scout"), edit, say("could not"), say("Done."));
     await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "look" })).done;

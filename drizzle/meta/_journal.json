@@ -36,6 +36,13 @@
       "when": 1797889166608,
       "tag": "0004_great_hercules",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797920423315,
+      "tag": "0005_outstanding_kronos",
+      "breakpoints": true
     }
   ]
 }
