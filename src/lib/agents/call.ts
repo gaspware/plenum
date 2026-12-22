@@ -1,6 +1,8 @@
 import { APICallError, RetryError, type ModelMessage } from "ai";
 
 import type { Db } from "@/db";
+import { projectEnv } from "@/lib/variables";
+import { scrubDeep, type Scrub } from "@/lib/variables/scrub";
 
 import { releaseCall, reserveCall, settleCall } from "./budget";
 import { callProvider, type ModelClient, type ModelRequest, type ModelResponse } from "./client";
@@ -54,17 +56,29 @@ export type AgentCall = Omit<ModelRequest, "maxOutputTokens"> & {
   onRetry?: (failed: ProviderError, to: Target) => void;
 };
 
-/** Assistant messages came from the model and may be signed, so they are not rewritten. */
-const redactMessages = (messages: ModelMessage[]) =>
-  messages.map((message) => (message.role === "assistant" ? message : redactDeep(message)));
+/**
+ * Assistant messages came from the model and may be signed, so only the project's own secrets are removed
+ * from them. A signed part that held one is dropped, as a changed one would be rejected.
+ */
+const redactMessages = (messages: ModelMessage[], scrub: Scrub) =>
+  messages.map((message): ModelMessage => {
+    if (message.role !== "assistant") return redactDeep(scrubDeep(message, scrub));
+    if (typeof message.content === "string") return { ...message, content: scrub(message.content) };
+    const content = message.content.flatMap((part) => {
+      const scrubbed = scrubDeep(part, scrub);
+      return part.type === "reasoning" && scrubbed !== part ? [] : [scrubbed];
+    });
+    return { ...message, content };
+  });
 
 /** The only way to reach a model: redacts, enforces budgets, records usage, retries once. */
 export async function callAgent(db: Db, call: AgentCall, client: ModelClient = callProvider) {
   const { projectId, userId, runId, slot, onRetry, ...rest } = call;
+  const { scrub } = await projectEnv(db, projectId);
   const request: ModelRequest = {
     ...rest,
-    instructions: rest.instructions && redact(rest.instructions),
-    messages: redactMessages(rest.messages),
+    instructions: rest.instructions && redact(scrub(rest.instructions)),
+    messages: redactMessages(rest.messages, scrub),
     maxOutputTokens: rest.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
   };
   // About four characters per token. Replaced by the provider's count after the call.

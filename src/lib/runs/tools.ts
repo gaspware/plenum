@@ -3,6 +3,7 @@ import { jsonSchema, tool, type ToolSet } from "ai";
 
 import type { Slot } from "@/lib/agents/models";
 import { fileWindow, headTail } from "@/lib/agents/truncate";
+import type { ProjectEnv } from "@/lib/variables";
 import { fileVersion, type Sandboxes } from "@/sandbox";
 import { withWriteLock } from "@/sandbox/lock";
 import { workspacePath } from "@/sandbox/paths";
@@ -82,11 +83,14 @@ export async function runTool(
   name: string,
   input: unknown,
   signal: AbortSignal,
+  secrets?: Pick<ProjectEnv, "env" | "scrub">,
 ): Promise<string> {
+  // Before any truncation, which could otherwise cut a secret in half and let part of it through.
+  const scrub = secrets?.scrub ?? ((value: string) => value);
   signal.throwIfAborted();
-  const exec = async (command: string[], okCodes = [0]) => {
-    const result = await withWriteLock(projectId, () => sandbox.exec(projectId, command, { signal }));
-    const output = `${result.stdout}${result.stderr}`;
+  const exec = async (command: string[], okCodes = [0], env?: string[]) => {
+    const result = await withWriteLock(projectId, () => sandbox.exec(projectId, command, { signal, env }));
+    const output = scrub(`${result.stdout}${result.stderr}`);
     if (result.timedOut) throw new Error(headTail(`The command timed out.\n${output}`));
     if (!okCodes.includes(result.exitCode)) throw new Error(headTail(`Exit code ${result.exitCode}\n${output}`));
     return headTail(output);
@@ -98,7 +102,7 @@ export async function runTool(
       return exec(["ls", "-Ap", "--", workspacePath(text(input, "path", "."))]);
     case "read":
       return headTail(
-        fileWindow(await read(text(input, "path")), number(input, "start"), number(input, "limit")),
+        fileWindow(scrub(await read(text(input, "path"))), number(input, "start"), number(input, "limit")),
         20_000,
       );
     case "search": {
@@ -129,7 +133,7 @@ export async function runTool(
       await sandbox.writeFile(projectId, text(input, "path"), text(input, "content"));
       return "Written.";
     case "shell":
-      return (await exec(["sh", "-c", text(input, "command")])) || "Done, with no output.";
+      return (await exec(["sh", "-c", text(input, "command")], [0], secrets?.env)) || "Done, with no output.";
     default:
       throw new Error(`Unknown tool: ${name}`);
   }

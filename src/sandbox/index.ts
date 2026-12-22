@@ -127,7 +127,7 @@ export class Sandboxes {
   async exec(
     projectId: string,
     command: string[],
-    options: { timeoutSeconds?: number; maxOutputBytes?: number; stdin?: Buffer; signal?: AbortSignal } = {},
+    options: { timeoutSeconds?: number; maxOutputBytes?: number; stdin?: Buffer; signal?: AbortSignal; env?: string[] } = {},
   ): Promise<ExecResult & { timedOut: boolean }> {
     const limit = this.config.commandTimeoutSeconds;
     const seconds = Math.min(options.timeoutSeconds ?? limit, limit);
@@ -145,7 +145,7 @@ export class Sandboxes {
     try {
       const result = await this.docker.exec(
         container,
-        { Cmd: ["timeout", "--signal=KILL", `${seconds}s`, ...run], WorkingDir: WORKSPACE },
+        { Cmd: ["timeout", "--signal=KILL", `${seconds}s`, ...run], WorkingDir: WORKSPACE, Env: options.env },
         {
           stdin: options.stdin,
           maxOutputBytes: options.maxOutputBytes ?? MAX_OUTPUT_BYTES,

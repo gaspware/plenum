@@ -10,6 +10,7 @@ import type { ModelClient } from "@/lib/agents/client";
 import { assembleInstructions, type InstructionSettings, type RepoFile } from "@/lib/agents/instructions";
 import type { Slot } from "@/lib/agents/models";
 import { redact, redactDeep } from "@/lib/agents/redact";
+import { projectEnv } from "@/lib/variables";
 import { getAgentSlots } from "@/lib/agents/slots";
 import { capSummary, headTail } from "@/lib/agents/truncate";
 
@@ -62,6 +63,11 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     const [project] = await db.select({ testCommand: projects.testCommand }).from(projects)
       .where(eq(projects.id, projectId));
     if (project?.testCommand) instructions += `\nThe project's test command is: ${project.testCommand}`;
+    const { names } = await projectEnv(db, projectId);
+    if (names.length) {
+      instructions += `\nShell commands have these environment variables set: ${names.join(", ")}. ` +
+        "Secret values appear to you as [secret NAME]. Use them by variable name, and never write them into files.";
+    }
   }
   const root = slot === "orchestrator";
 
@@ -94,13 +100,13 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
       }, context.client);
     } catch (error) {
       // Keep what was already shown, for example when the user presses Stop mid-answer.
-      if (streamed) await emit(db, conversationId, { type: "text", ...speaker, text: redact(streamed) });
+      if (streamed) await emit(db, conversationId, { type: "text", ...speaker, text: redact((await projectEnv(db, projectId)).scrub(streamed)) });
       throw error;
     } finally {
       setPartial(conversationId, null);
       await retried;
     }
-    if (response.text) await emit(db, conversationId, { type: "text", ...speaker, text: redact(response.text) });
+    if (response.text) await emit(db, conversationId, { type: "text", ...speaker, text: redact((await projectEnv(db, projectId)).scrub(response.text)) });
 
     // The model client answers calls it could not parse, so those need no result from us.
     const answered = new Set(response.messages.flatMap((m) =>
@@ -108,14 +114,15 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     const results: ToolResultPart[] = [];
     for (const { toolCallId, toolName, input } of response.toolCalls) {
       if (answered.has(toolCallId)) continue;
-      const shown = headTail(redact(JSON.stringify(input) ?? ""), 1_000);
+      const secrets = await projectEnv(db, projectId);
+      const shown = headTail(redact(secrets.scrub(JSON.stringify(input) ?? "")), 1_000);
       await emit(db, conversationId, { type: "tool", ...speaker, tool: toolName, input: shown });
       let ok = true;
       let output: string;
       try {
         if (toolName === "delegate" && root) output = await delegate(context, input);
         else if (tools[toolName]) {
-          output = await runTool(context.sandbox, projectId, toolName, input, signal);
+          output = await runTool(context.sandbox, projectId, toolName, input, signal, secrets);
         } else throw new Error(`You do not have the tool "${toolName}"`);
       } catch (error) {
         // Stop, budgets and provider failures end the run. Anything else goes back to the model.
@@ -125,7 +132,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         ok = false;
         output = error instanceof Error ? error.message : String(error);
       }
-      output = redact(output);
+      output = redact(secrets.scrub(output));
       await emit(db, conversationId, { type: "tool_result", ...speaker, ok, output: headTail(output, 2_000) });
       results.push({
         type: "tool-result", toolCallId, toolName,

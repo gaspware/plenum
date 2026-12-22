@@ -8,6 +8,7 @@ import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { redact } from "@/lib/agents/redact";
+import { projectEnv } from "@/lib/variables";
 import { recordAudit } from "@/lib/audit";
 import { Sandboxes } from "@/sandbox";
 
@@ -92,10 +93,11 @@ export async function startRun(
   const { db, sandbox = new Sandboxes(), client } = deps;
   const { projectId, userId, mode = "implement" } = input;
   if (active.has(projectId)) throw new RunActiveError();
-  const message = redact(input.message);
   const { controller, end } = claim(projectId);
   let context: RunContext;
+  let message: string;
   try {
+    message = redact((await projectEnv(db, projectId)).scrub(input.message));
     // No id starts a new conversation.
     const conversation =
       (input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined) ??
@@ -146,14 +148,15 @@ async function execute(context: RunContext, message: string, after?: RunDeps["af
     await appendHistory(db, conversationId, [{ role: "user", content: message }]);
     context.repoFile = await loadRepoFile(sandbox, projectId);
     const answer = await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
-    if (context.mode === "plan") await emit(db, conversationId, { type: "plan", content: redact(answer) });
+    if (context.mode === "plan") await emit(db, conversationId, { type: "plan", content: redact((await projectEnv(db, projectId)).scrub(answer)) });
     signal.throwIfAborted();
     await after?.(signal);
   } catch (error) {
     status = signal.aborted ? "stopped" : "failed";
     if (!signal.aborted) {
       const known = [BudgetError, MissingKeyError, ProviderError].some((type) => error instanceof type);
-      const reason = redact(error instanceof Error ? error.message : String(error));
+      const { scrub } = await projectEnv(db, projectId);
+      const reason = redact(scrub(error instanceof Error ? error.message : String(error)));
       await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}` });
     }
   }
