@@ -3,9 +3,10 @@
 import { useState } from "react";
 
 import type { GitStatus } from "@/lib/files/git";
+import { useCommands } from "@/lib/ui/commands";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { useStored, writeStored } from "@/lib/ui/stored";
-import { closeTab, moveTabs, NO_TABS, openTab, tabLabels, within, type Tabs } from "@/lib/ui/tabs";
+import { closeTab, moveTabs, NO_TABS, openTab, splitTabs, tabLabels, within, type Tabs } from "@/lib/ui/tabs";
 
 import { Editor, type Reveal } from "./editor";
 import { GitMark } from "./git-marks";
@@ -20,6 +21,7 @@ export function useTabs(projectId: string, scope: string) {
   const stored = useStored<Tabs>(key, NO_TABS);
   const [own, setOwn] = useState<Tabs & { key: string }>();
   const tabs = own?.key === key ? own : stored;
+  const side = tabs.side && tabs.side !== tabs.active && tabs.paths.includes(tabs.side) ? tabs.side : undefined;
   /** `key:path` of the editors that stay mounted, and of those with unsaved edits. */
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
@@ -31,9 +33,10 @@ export function useTabs(projectId: string, scope: string) {
   const dirty = (path: string) => unsaved.has(id(path));
 
   function change(next: Tabs) {
-    setSeen((all) => new Set([...all, id(tabs.active), id(next.active)]));
+    const shown = [tabs.active, side, next.active, next.side].filter((path) => path !== undefined);
+    setSeen((all) => new Set([...all, ...shown.map(id)]));
     setOwn({ ...next, key });
-    writeStored(key, { paths: next.paths, active: next.active });
+    writeStored(key, { paths: next.paths, active: next.active, side: next.side, right: next.right });
   }
 
   function setDirty(path: string, value: boolean) {
@@ -49,21 +52,23 @@ export function useTabs(projectId: string, scope: string) {
 
   return {
     ...tabs,
+    side,
+    split: () => change(splitTabs({ ...tabs, side })),
     dirty,
     anyDirty: tabs.paths.some(dirty),
-    mounted: tabs.paths.filter((path) => path === tabs.active || seen.has(id(path))),
+    mounted: tabs.paths.filter((path) => path === tabs.active || path === side || seen.has(id(path))),
     setDirty,
-    open: (path: string) => change(openTab(tabs, path)),
+    open: (path: string) => change(openTab({ ...tabs, side }, path)),
     reveal,
     openAt(path: string, place: Place) {
-      change(openTab(tabs, path));
+      change(openTab({ ...tabs, side }, path));
       setReveal((last) => ({ ...place, path, id: (last?.id ?? 0) + 1 }));
     },
     close(path: string) {
       if (dirty(path) && !window.confirm(`Discard your unsaved changes to ${path}?`)) return;
       setDirty(path, false);
       setSeen((all) => new Set([...all].filter((other) => other !== id(path))));
-      change(closeTab(tabs, path));
+      change(closeTab({ ...tabs, side }, path));
     },
     /** Whether the file, or a file in the folder, is open with unsaved edits. */
     unsavedIn: (target: string) => tabs.paths.some((path) => within(path, target) && dirty(path)),
@@ -73,10 +78,10 @@ export function useTabs(projectId: string, scope: string) {
       if (!gone.length) return;
       gone.forEach((path) => setDirty(path, false));
       setSeen((all) => new Set([...all].filter((other) => !gone.some((path) => other === id(path)))));
-      change(gone.reduce(closeTab, tabs));
+      change(gone.reduce(closeTab, { ...tabs, side }));
     },
     renamed(from: string, to: string) {
-      if (tabs.paths.some((path) => within(path, from))) change(moveTabs(tabs, from, to));
+      if (tabs.paths.some((path) => within(path, from))) change(moveTabs({ ...tabs, side }, from, to));
     },
     /** Forgets unsaved edits, when their editors are about to go away. */
     discard: () => setUnsaved(new Set()),
@@ -90,14 +95,31 @@ type Props = {
 };
 
 export function EditorTabs({ projectId, scope, tabs, onAsk, status }: Props) {
-  const { paths, active } = tabs;
+  const { paths, active, side } = tabs;
   const labels = tabLabels(paths);
   useShortcut("closeTab", () => active && tabs.close(active));
+  useShortcut("split", () => tabs.split());
+  const step = (by: number) => tabs.open(paths[(paths.indexOf(active) + by + paths.length) % paths.length]);
+  useCommands(() => [
+    ...(paths.length > 1 ? [
+      { title: side ? "Close the split" : "Split the editor", keys: SHORTCUTS.split.label, run: tabs.split },
+      { title: "Next file", run: () => step(1) },
+      { title: "Previous file", run: () => step(-1) },
+    ] : []),
+    ...(side ? [{ title: "Focus the other side", run: () => tabs.open(side) }] : []),
+    { title: "Close the file", keys: SHORTCUTS.closeTab.label, run: () => tabs.close(active) },
+  ]);
+  /** Which pane a mounted file is in; the others are hidden. */
+  const pane = (path: string) => {
+    if (path === active) return side && tabs.right ? "order-2" : "order-1";
+    if (path === side) return tabs.right ? "order-1" : "order-2";
+  };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
+    <div className="@container flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 items-end border-b">
       <div
-        role="tablist" aria-label="Open files" className="flex shrink-0 overflow-x-auto border-b"
+        role="tablist" aria-label="Open files" className="flex min-w-0 grow overflow-x-auto"
         onKeyDown={(e) => {
           const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
           if (!step) return;
@@ -112,7 +134,9 @@ export function EditorTabs({ projectId, scope, tabs, onAsk, status }: Props) {
             // Middle click closes, as in most editors.
             onMouseDown={(e) => e.button === 1 && e.preventDefault()}
             onAuxClick={(e) => e.button === 1 && tabs.close(path)}
-            className={`flex shrink-0 items-center border-t-2 ${path === active ? "border-t-foreground bg-muted" : "border-t-transparent"}`}
+            className={`flex shrink-0 items-center border-t-2 ${
+              path === active ? "border-t-foreground bg-muted" : path === side ? "border-t-muted-foreground" : "border-t-transparent"
+            }`}
           >
             <button
               type="button" role="tab" aria-selected={path === active} tabIndex={path === active ? 0 : -1}
@@ -133,16 +157,37 @@ export function EditorTabs({ projectId, scope, tabs, onAsk, status }: Props) {
           </div>
         ))}
       </div>
+      {paths.length > 1 && (
+        <button
+          type="button" aria-pressed={Boolean(side)} title={`${side ? "Close the split" : "Split"} (${SHORTCUTS.split.label})`}
+          onClick={tabs.split} className="aria-pressed:bg-muted min-h-0! shrink-0 rounded px-2 py-1 text-xs"
+        >
+          Split
+        </button>
+      )}
+      </div>
+      <div className={`flex min-h-0 flex-1 flex-col gap-2 ${side ? "@2xl:flex-row" : ""}`}>
       {tabs.mounted.map((path) => (
-        <div key={`${scope}:${path}`} className={path === active ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+        <div
+          key={`${scope}:${path}`}
+          role={pane(path) && side ? "group" : undefined}
+          aria-label={pane(path) && side ? `${pane(path) === "order-1" ? "Left" : "Right"} side` : undefined}
+          // Working in the other pane makes its file the active one.
+          onPointerDownCapture={() => path === side && tabs.open(path)}
+          onFocusCapture={() => path === side && tabs.open(path)}
+          className={pane(path) ? `flex min-h-0 min-w-0 flex-1 flex-col ${pane(path)} ${
+            side ? `border-t-2 pt-1 ${path === active ? "border-t-foreground" : "border-t-transparent"}` : ""
+          }` : "hidden"}
+        >
           <Editor
-            projectId={projectId} scope={scope} path={path} active={path === active} onAsk={onAsk}
+            projectId={projectId} scope={scope} path={path} active={Boolean(pane(path))} focused={path === active} onAsk={onAsk}
             reveal={tabs.reveal?.path === path ? tabs.reveal : undefined}
             onDirty={(value) => tabs.setDirty(path, value)}
             unsaved={paths.filter(tabs.dirty)} onOpen={tabs.openAt} status={status[path]}
           />
         </div>
       ))}
+      </div>
     </div>
   );
 }

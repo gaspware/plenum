@@ -6,10 +6,12 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { askOtherWindow, linkWindows } from "@/lib/files/window-link";
 import { FILES_CHANGED } from "@/lib/files/signals";
+import { useCommands } from "@/lib/ui/commands";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { useStored, writeStored } from "@/lib/ui/stored";
 import { cn } from "@/lib/utils";
 
+import { CommandPalette } from "../command-palette";
 import { EditorTabs, useTabs } from "../editor-tabs";
 import { useFileActions } from "../file-actions";
 import { useFiles } from "../files";
@@ -50,6 +52,7 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
 
   useShortcut("quickOpen", () => setQuickOpen(true));
   useShortcut("terminal", focusTerminal);
+  useCommands(() => [{ title: "Go to the terminal", keys: SHORTCUTS.terminal.label, run: focusTerminal }]);
 
   useEffect(() => linkWindows(projectId), [projectId]);
 
@@ -76,6 +79,7 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
         >
           {terminalShown ? "Hide terminal" : "Show terminal"}
         </Button>
+        <CommandPalette />
         <ShortcutsHelp />
         <ThemeToggle />
       </header>

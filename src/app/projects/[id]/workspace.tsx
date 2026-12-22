@@ -10,6 +10,7 @@ import { ASK_AI, OPEN_CONVERSATION } from "@/lib/files/signals";
 import { linkWindows } from "@/lib/files/window-link";
 import type { Task } from "@/lib/tasks";
 import { remember } from "@/lib/ui/lists";
+import { useCommands } from "@/lib/ui/commands";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { scoped } from "@/lib/ui/scope";
 import { readStored, useStored, writeStored } from "@/lib/ui/stored";
@@ -18,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { Changes } from "./changes";
 import { Chat } from "./chat";
 import { CiNotice, CiPanel, useCi } from "./ci";
+import { CommandPalette } from "./command-palette";
 import { EditorTabs, useTabs } from "./editor-tabs";
 import { useFileActions } from "./file-actions";
 import { useFiles } from "./files";
@@ -135,10 +137,15 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
   }));
 
   useShortcut("quickOpen", () => setQuickOpen(true));
-  useShortcut("terminal", () => {
+  function focusTerminal() {
     setMobile("terminal");
     requestAnimationFrame(() => terminalInput.current?.focus());
-  });
+  }
+  useShortcut("terminal", focusTerminal);
+  useCommands(() => [
+    { title: "Go to the terminal", keys: SHORTCUTS.terminal.label, run: focusTerminal },
+    { title: "Open the editor in its own window", run: popOut },
+  ]);
 
   useEffect(() => {
     const show = () => setMobile("chat");
@@ -173,6 +180,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
           {task ? task.branch : shared ? branch : "new branch"}
         </span>
         <span className="ml-auto" />
+        <CommandPalette />
         <ShortcutsHelp />
         <ThemeToggle />
         <a className="text-sm underline" href={`/projects/${projectId}/schedules`}>Schedules</a>

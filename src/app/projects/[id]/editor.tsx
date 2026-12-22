@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import type { OpenFile } from "@/lib/files";
 import type { FileStatus } from "@/lib/files/git";
 import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
+import { useCommands } from "@/lib/ui/commands";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { scoped } from "@/lib/ui/scope";
 
@@ -86,8 +87,10 @@ export type Reveal = { id: number; line: number; column: number; length: number 
 
 type Props = {
   projectId: string; scope: string; path: string;
-  /** False while another tab shows: no shortcuts, and reloads wait until it shows again. */
+  /** False while another tab shows: reloads wait until it shows again. */
   active: boolean;
+  /** Takes the shortcuts and commands; in a split view only one side does. */
+  focused: boolean;
   onDirty: (dirty: boolean) => void;
   /** Where a question goes; in the workspace it is the chat beside the editor. */
   onAsk?: (message: string) => Promise<boolean>;
@@ -99,7 +102,7 @@ type Props = {
   status?: FileStatus;
 };
 
-export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal, unsaved, onOpen, status }: Props) {
+export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk, reveal, unsaved, onOpen, status }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   /** The content on disk as far as this editor knows. */
@@ -131,7 +134,12 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal,
   const [committed, setCommitted] = useState<string>();
   const [diff, setDiff] = useState(false);
   const source = status?.mark === "M" ? path : status?.mark === "R" ? status.from : undefined;
-  useShortcut("save", () => shown.current && actions.current?.save());
+  useShortcut("save", () => focused && actions.current?.save());
+  useCommands(() => (focused ? [
+    { title: "Save the file", keys: SHORTCUTS.save.label, run: () => actions.current?.save() },
+    { title: "Copy the file's path", run: () => void copyPath() },
+    ...(committed === undefined ? [] : [{ title: diff ? "Hide the diff" : "Show the diff", run: () => setDiff(!diff) }]),
+  ] : []));
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
@@ -330,7 +338,7 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal,
       {SUPPORTED.test(path) && !notice && (
         <Intelligence
           projectId={projectId} scope={scope} path={path} view={view} loaded={loaded} configure={configure}
-          unsaved={unsaved} onOpen={onOpen}
+          unsaved={unsaved} onOpen={onOpen} focused={focused}
         />
       )}
       {conflict && (
