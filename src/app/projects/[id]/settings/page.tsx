@@ -70,6 +70,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
         ))}
       </ul>
       <a className="block text-sm underline" href="#memory">Memory ↓</a>
+      <a className="block text-sm underline" href={`/projects/${project.id}/schedules`}>Scheduled tasks →</a>
       <a className="block text-sm underline" href="/usage">Usage across projects and monthly cap →</a>
       <a className="block text-sm underline" href="#variables">Environment variables and secrets ↓</a>
       <a className="block text-sm underline" href="#mcp">MCP servers ↓</a>

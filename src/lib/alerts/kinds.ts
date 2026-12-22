@@ -16,6 +16,9 @@ export const ALERTS = {
   repair_pushed: { category: "finished", title: "CI repair pushed a fix" },
   repair_failed: { category: "failed", title: "CI repair failed" },
   repair_limit: { category: "needsYou", title: "CI repair needs you" },
+  schedule_pr: { category: "finished", title: "Scheduled run opened a pull request" },
+  schedule_changes: { category: "needsYou", title: "Scheduled run left changes to review" },
+  schedule_failed: { category: "failed", title: "Scheduled run failed" },
 } as const satisfies Record<string, { category: Category; title: string }>;
 
 export type Alert = keyof typeof ALERTS;

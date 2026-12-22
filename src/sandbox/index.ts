@@ -151,6 +151,11 @@ export class Sandboxes {
     });
   }
 
+  /** Deletes a sandbox and its files to free space. A later `ensure` creates an empty one. */
+  discard(projectId: string): Promise<void> {
+    return lifecycle(projectId, () => this.destroy(projectId));
+  }
+
   private async destroy(projectId: string): Promise<void> {
     const names = sandboxNames(projectId);
     await this.docker.call("DELETE", `/containers/${names.container}?force=true`, undefined, [404]);

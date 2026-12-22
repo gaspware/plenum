@@ -20,7 +20,9 @@ class Declined extends Error {}
 /** Clones a new checkout, or brings an existing one up to date with the pull request's branch. */
 async function checkOut(deps: PullDeps, project: Checkout, pull: PendingPull, fresh: boolean) {
   const { db, sandbox = new Sandboxes(), app = githubApp, git = runGit } = deps;
-  if (fresh) return prepareCheckout(db, project, deps.cloneDeps);
+  // Also clones again a checkout whose sandbox was removed.
+  await prepareCheckout(db, project, deps.cloneDeps);
+  if (fresh) return;
   const branch = pull.branch;
   // An issue mention runs on whatever its checkout holds.
   if (!branch) return;
