@@ -3,6 +3,7 @@
 import { useRef, useState, type RefObject } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useCommands } from "@/lib/ui/commands";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 
 import type { useTabs } from "./editor-tabs";
@@ -28,11 +29,18 @@ export function Sidebar({ projectId, scope, tabs, files, actions, onOpen, onReve
   const [view, setView] = useState<(typeof VIEWS)[number]>("files");
   const input: RefObject<HTMLInputElement | null> = useRef(null);
 
-  useShortcut("search", () => {
+  function search() {
     setView("search");
     onSearch();
     requestAnimationFrame(() => input.current?.select());
-  });
+  }
+  useShortcut("search", search);
+  useCommands(() => [
+    { title: "Find a file", keys: SHORTCUTS.quickOpen.label, run: onQuickOpen },
+    { title: "Search in files", keys: SHORTCUTS.search.label, run: search },
+    { title: "New file", run: () => actions.create("create") },
+    { title: "New folder", run: () => actions.create("mkdir") },
+  ]);
 
   return (
     <>

@@ -5,6 +5,8 @@ import { useEffect, useRef } from "react";
 /** `code` is the physical key, so Alt combinations work where Alt types another character. */
 export const SHORTCUTS = {
   save: { code: "KeyS", key: "s", mod: true, label: "Ctrl/⌘+S" },
+  commands: { code: "KeyP", key: "p", mod: true, shift: true, label: "Ctrl/⌘+Shift+P" },
+  split: { code: "Backslash", mod: true, label: "Ctrl/⌘+\\" },
   quickOpen: { code: "KeyP", key: "p", mod: true, label: "Ctrl/⌘+P" },
   stop: { code: "Period", key: ".", mod: true, label: "Ctrl/⌘+." },
   // Browsers keep Ctrl+W for themselves.

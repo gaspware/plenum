@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from "rea
 import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
 import type { Completion, Diagnostic, Location } from "@/lib/lsp/server";
+import { useCommands } from "@/lib/ui/commands";
 import { scoped } from "@/lib/ui/scope";
 import { useStored, writeStored } from "@/lib/ui/stored";
 
@@ -44,9 +45,11 @@ type Props = {
   /** Files with unsaved edits. */
   unsaved: string[];
   onOpen: (path: string, place: Place) => void;
+  /** Offers its commands. */
+  focused: boolean;
 };
 
-export function Intelligence({ projectId, scope, path, view, loaded, configure, unsaved, onOpen }: Props) {
+export function Intelligence({ projectId, scope, path, view, loaded, configure, unsaved, onOpen, focused }: Props) {
   const key = `plenum:lsp:${projectId}`;
   const enabled = useStored(key, false);
   const [busy, setBusy] = useState("");
@@ -246,6 +249,15 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
       setRenaming(undefined);
     };
   }, [enabled, loaded, projectId, scope, path, view, configure]);
+
+  useCommands(() => (focused ? [
+    { title: `TypeScript ${enabled ? "off" : "on"}`, run: () => writeStored(key, !enabled) },
+    ...(enabled ? [
+      { title: "Go to definition", keys: "F12", run: () => actions.current?.definition() },
+      { title: "Find references", keys: "Shift+F12", run: () => actions.current?.references() },
+      { title: "Rename symbol", keys: "F2", run: () => actions.current?.rename() },
+    ] : []),
+  ] : []));
 
   function submit(event: FormEvent) {
     event.preventDefault();

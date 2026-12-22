@@ -4,13 +4,21 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { findFiles } from "@/lib/ui/lists";
 
-type Props = { paths: string[]; onOpen: (path: string) => void; onClose: () => void };
+type Props = {
+  paths: string[]; onOpen: (path: string) => void; onClose: () => void;
+  /** For lists of other things than files. */
+  label?: string; placeholder?: string; empty?: string; hint?: (item: string) => string | undefined;
+};
 
-export function QuickOpen({ paths, onOpen, onClose }: Props) {
+export function QuickOpen({
+  paths, onOpen, onClose, hint,
+  label = "Quick open", placeholder = "File name", empty = "No files match.",
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const found = findFiles(paths, query);
+  // Other lists than files keep their own order until something is typed.
+  const found = hint && !query.trim() ? paths : findFiles(paths, query);
 
   useEffect(() => {
     const element = dialog.current;
@@ -38,11 +46,11 @@ export function QuickOpen({ paths, onOpen, onClose }: Props) {
 
   return (
     <dialog
-      ref={dialog} onClose={onClose} aria-label="Quick open"
+      ref={dialog} onClose={onClose} aria-label={label}
       className="bg-popover text-popover-foreground mx-auto mt-[10vh] w-[min(36rem,92vw)] rounded-lg border p-2 backdrop:bg-black/40"
     >
       <input
-        autoFocus aria-label="File name" placeholder="File name" value={query} onKeyDown={key}
+        autoFocus aria-label={placeholder} placeholder={placeholder} value={query} onKeyDown={key}
         onChange={(e) => { setQuery(e.target.value); setActive(0); }}
         autoComplete="off" spellCheck={false} className="w-full rounded-md border p-2"
       />
@@ -51,14 +59,15 @@ export function QuickOpen({ paths, onOpen, onClose }: Props) {
           <li key={path} role="option" aria-selected={i === active}>
             <button
               type="button" onClick={() => choose(path)}
-              className={`w-full truncate rounded px-2 py-1 text-left font-mono ${i === active ? "bg-muted" : ""}`}
+              className={`flex w-full justify-between gap-4 rounded px-2 py-1 text-left ${hint ? "" : "font-mono"} ${i === active ? "bg-muted" : ""}`}
             >
-              {path}
+              <span className="truncate">{path}</span>
+              {hint?.(path) && <span className="text-muted-foreground shrink-0 font-mono text-xs">{hint(path)}</span>}
             </button>
           </li>
         ))}
       </ul>
-      {!found.length && <p className="p-2 text-sm">No files match.</p>}
+      {!found.length && <p className="p-2 text-sm">{empty}</p>}
     </dialog>
   );
 }
