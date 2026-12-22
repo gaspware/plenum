@@ -6,6 +6,8 @@ RUN apt-get update \
   && dpkg --purge --force-depends libgl1-mesa-dri libllvm15 libz3-4 \
   && rm -rf /var/lib/apt/lists/*
 COPY fsop.mjs browser.mjs /usr/local/lib/plenum/
+# The editor's TypeScript code intelligence.
+RUN npm install --prefix /usr/local/lib/plenum/ts --no-audit --no-fund typescript@7.1.2 && npm cache clean --force
 # A new volume copies this ownership.
 RUN mkdir /workspace && chown node:node /workspace
 USER node

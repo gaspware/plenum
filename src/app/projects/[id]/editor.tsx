@@ -10,16 +10,19 @@ import { python } from "@codemirror/lang-python";
 import { yaml } from "@codemirror/lang-yaml";
 import { StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
-import { EditorState, Text, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, Text, type Extension } from "@codemirror/state";
 import { classHighlighter } from "@lezer/highlight";
 import { basicSetup, EditorView } from "codemirror";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { OpenFile } from "@/lib/files";
 import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { scoped } from "@/lib/ui/scope";
+
+import { Intelligence, SUPPORTED } from "./intelligence";
+import type { Place } from "./search";
 
 const LANGUAGES: [RegExp, () => Extension][] = [
   [/\.[cm]?js$|\.jsx$/i, () => javascript({ jsx: true })],
@@ -82,9 +85,12 @@ type Props = {
   /** Where a question goes; in the workspace it is the chat beside the editor. */
   onAsk?: (message: string) => Promise<boolean>;
   reveal?: Reveal;
+  /** Files with unsaved edits, and how to jump to another place. */
+  unsaved: string[];
+  onOpen: (path: string, place: Place) => void;
 };
 
-export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal }: Props) {
+export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal, unsaved, onOpen }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   /** The content on disk as far as this editor knows. */
@@ -104,6 +110,13 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal 
   const [selection, setSelection] = useState<Selection>();
   const [question, setQuestion] = useState("");
   const [copied, setCopied] = useState(false);
+  /** Counts editor states, so code intelligence can be added to each. */
+  const [loaded, setLoaded] = useState(0);
+  const [extra] = useState(() => new Compartment());
+  const configure = useCallback(
+    (target: EditorView, extensions: Extension) => target.dispatch({ effects: extra.reconfigure(extensions) }),
+    [extra],
+  );
   useShortcut("save", () => shown.current && actions.current?.save());
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
@@ -135,6 +148,7 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal 
         doc: content,
         extensions: [
           basicSetup,
+          extra.of([]),
           EditorState.lineSeparator.of(separator),
           language?.() ?? [],
           EditorView.contentAttributes.of({ "aria-label": path }),
@@ -161,6 +175,7 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal 
       setDirty(false);
       setSelection(undefined);
       goTo(view.current, jump);
+      setLoaded((n) => n + 1);
     }
 
     /** `discard` replaces unsaved edits; otherwise a newer version on disk only raises a warning. */
@@ -222,7 +237,7 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal 
       view.current?.destroy();
       view.current = saved.current = null;
     };
-  }, [projectId, scope, path]);
+  }, [projectId, scope, path, extra]);
 
   async function ask(event: FormEvent) {
     event.preventDefault();
@@ -264,6 +279,12 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal 
           Save
         </Button>
       </div>
+      {SUPPORTED.test(path) && !notice && (
+        <Intelligence
+          projectId={projectId} scope={scope} path={path} view={view} loaded={loaded} configure={configure}
+          unsaved={unsaved} onOpen={onOpen}
+        />
+      )}
       {conflict && (
         <div role="alert" className="border-destructive flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm">
           <span>This file changed in the sandbox since you opened it.</span>

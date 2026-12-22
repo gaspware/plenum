@@ -35,13 +35,16 @@ exit "$status"`;
  * Closing a terminal's stream stops nothing by itself. Every process a terminal started carries its
  * id in the environment: this kills those of \$2 (all terminals when empty) except the ids in \$1.
  */
-export const KILL_TERMINALS = `for dir in /proc/[0-9]*; do
-  id=$( { tr '\\0' '\\n' <"$dir/environ"; } 2>/dev/null | sed -n 's/^PLENUM_TERMINAL=//p')
+const KILL_MARKED = (marker: string) => `for dir in /proc/[0-9]*; do
+  id=$( { tr '\\0' '\\n' <"$dir/environ"; } 2>/dev/null | sed -n 's/^${marker}=//p')
   [ -n "$id" ] || continue
   [ -z "$2" ] || [ "$id" = "$2" ] || continue
   case " $1 " in *" $id "*) ;; *) kill -s KILL "\${dir#/proc/}" 2>/dev/null ;; esac
 done
 exit 0`;
+export const KILL_TERMINALS = KILL_MARKED("PLENUM_TERMINAL");
+/** Where the sandbox image keeps TypeScript for code intelligence, apart from any project's own. */
+export const LANGUAGE_SERVER = "/usr/local/lib/plenum/ts/node_modules/.bin/tsc";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Identifies a file's content, so a save can tell whether it changed since it was read. */
@@ -275,6 +278,24 @@ export class Sandboxes {
       if (result.exitCode === 3) throw new ConflictError(result.stderr.toString());
       if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not change the file");
     });
+  }
+
+  /** Starts the TypeScript language server on a stream, or returns null when the image lacks it. */
+  async languageServer(projectId: string, id: string) {
+    const found = await this.exec(projectId, ["test", "-x", LANGUAGE_SERVER]);
+    if (found.exitCode !== 0) return null;
+    return this.docker.stream(sandboxNames(projectId).container, [
+      "sh", "-c", 'PLENUM_LSP="$1" exec "$2" --lsp --stdio', "sh", id, LANGUAGE_SERVER,
+    ]);
+  }
+
+  /** Closing its stream does not end a language server, so this does. */
+  async stopLanguageServers(projectId: string) {
+    await this.docker.exec(
+      sandboxNames(projectId).container,
+      { Cmd: ["sh", "-c", KILL_MARKED("PLENUM_LSP"), "sh", "", ""] },
+      { maxOutputBytes: 1024, signal: AbortSignal.timeout(15_000) },
+    );
   }
 
   async readFile(projectId: string, file: string): Promise<Buffer> {
