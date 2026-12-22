@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
@@ -19,13 +19,40 @@ const TerminalScreen = dynamic(() => import("./terminal-screen"), {
 
 export type TerminalHandle = { focus: () => void };
 
-type Props = { projectId: string; scope: string; inputRef: RefObject<TerminalHandle | null> };
+type Props = {
+  projectId: string;
+  scope: string;
+  inputRef: RefObject<TerminalHandle | null>;
+  /** Shows the Claude Code container's terminals instead of the sandbox's. */
+  claude?: boolean;
+  /** Replaces the heading. */
+  heading?: ReactNode;
+};
 
 type List = { terminals: { id: string }[]; running: boolean };
 
-export function Terminal({ projectId, scope, inputRef }: Props) {
+/** The terminal panel, with a switch to Claude Code where the server has it. */
+export function TerminalPanel({ claudeEnabled, ...props }: Omit<Props, "claude" | "heading"> & { claudeEnabled: boolean }) {
+  const [claude, setClaude] = useState(false);
+  const heading = claudeEnabled && (
+    <div className="flex shrink-0 gap-1" role="group" aria-label="Terminal kind">
+      {[false, true].map((kind) => (
+        <Button
+          key={String(kind)} type="button" size="sm" variant={claude === kind ? "secondary" : "ghost"}
+          aria-pressed={claude === kind} onClick={() => setClaude(kind)}
+        >
+          {kind ? "Claude Code" : "Terminal"}
+        </Button>
+      ))}
+    </div>
+  );
+  // A new key: each kind has its own sessions.
+  return <Terminal key={String(claude)} {...props} claude={claude} heading={heading || undefined} />;
+}
+
+export function Terminal({ projectId, scope, inputRef, claude, heading }: Props) {
   const base = `/api/projects/${projectId}/terminals`;
-  const listUrl = scoped(base, scope);
+  const listUrl = scoped(claude ? `${base}?claude=1` : base, scope);
   const section = useRef<HTMLElement>(null);
   const screen = useRef<ScreenHandle>(null);
   const wantFocus = useRef(false);
@@ -83,7 +110,7 @@ export function Terminal({ projectId, scope, inputRef }: Props) {
       void (async () => {
         const [found, info] = await Promise.all([
           list(),
-          fetch(scoped(`/api/projects/${projectId}/terminal`, scope)).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          claude ? null : fetch(scoped(`/api/projects/${projectId}/terminal`, scope)).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         ]);
         setTestCommand(info?.testCommand ?? null);
         setVariables(info?.variables ?? null);
@@ -98,7 +125,7 @@ export function Terminal({ projectId, scope, inputRef }: Props) {
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [projectId, scope, list, open]);
+  }, [projectId, scope, claude, list, open]);
 
   // Runs start and end with file changes, so this follows them without polling.
   useEffect(() => {
@@ -140,7 +167,7 @@ export function Terminal({ projectId, scope, inputRef }: Props) {
   return (
     <section ref={section} aria-label="Terminal" className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h2 className="font-semibold" title={SHORTCUTS.terminal.label}>Terminal</h2>
+        {heading ?? <h2 className="font-semibold" title={SHORTCUTS.terminal.label}>Terminal</h2>}
         <div className="mr-auto flex min-w-0 items-center gap-1 overflow-x-auto">
           {terminals?.map((id, i) => (
             <span key={id} className={`flex shrink-0 items-center rounded-md border ${id === active ? "bg-muted" : ""}`}>
@@ -176,7 +203,7 @@ export function Terminal({ projectId, scope, inputRef }: Props) {
             {variables ? `${variables} variable${variables === 1 ? "" : "s"}` : "Add variables"}
           </a>
         )}
-        <Button
+        {!claude && <Button
           type="button" variant="outline" disabled={!testCommand || !active}
           title={testCommand ?? "Set a test command in Settings"}
           onClick={() => {
@@ -186,7 +213,7 @@ export function Terminal({ projectId, scope, inputRef }: Props) {
           }}
         >
           Run tests
-        </Button>
+        </Button>}
       </div>
       {agentRunning && active && (
         <p className="text-muted-foreground text-xs">An agent is working. Undoing its run also undoes what you change here now.</p>

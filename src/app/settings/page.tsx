@@ -9,6 +9,8 @@ import { PROBLEMS, PROVIDER_INFO } from "@/lib/agents/providers";
 import { getCredential } from "@/lib/agents/keys";
 import { getCurrentUser } from "@/lib/auth/current-user";
 
+import { claudeConfig } from "@/sandbox/config";
+
 import { Alerts } from "./alerts";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +21,7 @@ const SOURCES = { yours: "Your key", instance: "Server key" };
 export default async function AccountSettings({ searchParams }: PageProps<"/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const { check, saved, removed, error, alerts } = await searchParams;
+  const { check, saved, removed, error, alerts, claude } = await searchParams;
   const providers = await discoverModels(getDb(), user.id, { refresh: check !== undefined });
   const total = countModels(providers);
   const endpoint = await getCredential(getDb(), user.id, "openai-compatible");
@@ -110,6 +112,20 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
           {/* A plain link, so the providers are asked again. */}
           <a href="/settings?check">Check again</a>
         </Button>
+        {claudeConfig().enabled && (
+          <Card className="space-y-3">
+            <h2 className="font-semibold">Claude Code</h2>
+            {claude === "signed-out" && <p role="status" className="text-sm">The saved login was deleted.</p>}
+            {claude === "failed" && <p role="alert" className="text-destructive text-sm">Could not delete the login. Try again.</p>}
+            <p className="text-muted-foreground text-sm">
+              You sign in inside a task, under Claude Code next to the terminal. The login stays on this server until you delete it
+              here, which also closes your running Claude Code sessions.
+            </p>
+            <form method="post" action="/api/settings/claude">
+              <Button type="submit" variant="outline">Sign out of Claude Code</Button>
+            </form>
+          </Card>
+        )}
         <Alerts userId={user.id} result={typeof alerts === "string" ? alerts : undefined} />
       </Page>
     </>

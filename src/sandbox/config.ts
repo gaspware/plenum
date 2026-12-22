@@ -17,4 +17,17 @@ export function sandboxConfig(env: Record<string, string | undefined> = process.
   };
 }
 
+/** Claude Code is off unless the operator builds it into the sandbox image with CLAUDE_CODE=1. */
+export function claudeConfig(env: Record<string, string | undefined> = process.env) {
+  const enabled = env.CLAUDE_CODE === "1";
+  return {
+    enabled,
+    chat: enabled && env.CLAUDE_CODE_CHAT === "1",
+    memoryBytes: Math.round(positive(env.CLAUDE_CODE_MEMORY_MB, 4096) * 1024 * 1024),
+    maxRunning: Math.max(1, Math.floor(positive(env.CLAUDE_CODE_MAX_RUNNING, 1))),
+  };
+}
+
+export type ClaudeConfig = ReturnType<typeof claudeConfig>;
+
 export type SandboxConfig = ReturnType<typeof sandboxConfig>;

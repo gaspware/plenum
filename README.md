@@ -90,6 +90,16 @@ Sign-in stays closed until the allowlist is set. The first allowlisted user to s
 - **CI repair:** a failed check, workflow run or status on a commit that Plenum's agent pushed starts a repair run, up to the project's attempt limit. Failures on other commits start nothing. It needs the Checks, Commit statuses and Actions read permissions.
 - **Mentions:** `@<app-slug>` in an issue, pull request or review comment starts a run only if the author can sign in to Plenum and has write access to the repository. Mentions in quotes and code are ignored. On a pull request, the run works on its branch, which becomes the project's working branch; pull requests from forks and uncommitted changes are declined. A mention on an issue switches back to the project's own branch.
 
+## Claude Code
+
+Off by default. With `CLAUDE_CODE=1` the sandbox image includes the published Claude Code package, unmodified, and each task gets a **Claude Code** terminal beside the shell. By turning it on you accept Anthropic's [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) and the [conditions for offering Claude Code](https://code.claude.com/docs/en/legal-and-compliance). Rebuild the images after changing it.
+
+- Each user signs in with their own account. The login is kept in a volume per user, outside database backups, and deleted from **Settings**.
+- It runs in a container of its own, so Plenum's agents cannot read the login. Code from the repository that Claude Code runs can, so use it on repositories you trust.
+- Plenum's budgets, usage page and approvals do not apply to it.
+- `CLAUDE_CODE_CHAT=1` also adds a chat view on it (`claude -p`), which sends only what you type and asks before Claude Code changes files or runs commands. It ignores the repository's own Claude Code settings, hooks and MCP servers. Anthropic's policy does not clearly allow this view; turn it on at your own risk. A restart of the app starts its conversations over.
+- The container has `CLAUDE_CODE_MEMORY_MB` (4096) of memory. At most `CLAUDE_CODE_MAX_RUNNING` (1) run at once; opening another stops the least recently used.
+
 ## Sandboxes
 
 Each project runs in its own container, on its own network and workspace volume.

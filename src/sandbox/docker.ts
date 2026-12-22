@@ -131,9 +131,10 @@ export class Docker {
   }
 
   /** Runs a command and returns its stdin and stdout as one stream. */
-  async stream(container: string, command: string[]): Promise<Duplex> {
+  async stream(container: string, command: string[], env?: string[]): Promise<Duplex> {
     const { Id } = await this.call<{ Id: string }>("POST", `/containers/${container}/exec`, {
       Cmd: command,
+      Env: env,
       AttachStdin: true,
       AttachStdout: true,
       AttachStderr: true,

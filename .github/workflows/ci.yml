@@ -26,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       POSTGRES_PASSWORD: ci
+      # So the image has Claude Code and its container is tested.
+      CLAUDE_CODE: "1"
       DATABASE_URL: postgres://plenum:ci@postgres:5432/plenum
     steps:
       - uses: actions/checkout@v5
@@ -42,6 +44,6 @@ jobs:
       - name: Sandbox isolation
         run: |
           sudo sandbox/firewall.sh
-          SANDBOX_IT=1 DOCKER_HOST=tcp://127.0.0.1:2375 npx vitest run src/sandbox/isolation.test.ts src/sandbox/clone.test.ts src/sandbox/terminal.test.ts src/sandbox/search.test.ts src/sandbox/lsp.test.ts
+          SANDBOX_IT=1 DOCKER_HOST=tcp://127.0.0.1:2375 npx vitest run src/sandbox/isolation.test.ts src/sandbox/clone.test.ts src/sandbox/terminal.test.ts src/sandbox/search.test.ts src/sandbox/lsp.test.ts src/sandbox/claude.docker.test.ts
       - if: failure()
         run: docker compose logs --tail 100

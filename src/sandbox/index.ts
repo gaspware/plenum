@@ -35,7 +35,7 @@ exit "$status"`;
  * Closing a terminal's stream stops nothing by itself. Every process a terminal started carries its
  * id in the environment: this kills those of \$2 (all terminals when empty) except the ids in \$1.
  */
-const KILL_MARKED = (marker: string) => `for dir in /proc/[0-9]*; do
+export const KILL_MARKED = (marker: string) => `for dir in /proc/[0-9]*; do
   id=$( { tr '\\0' '\\n' <"$dir/environ"; } 2>/dev/null | sed -n 's/^${marker}=//p')
   [ -n "$id" ] || continue
   [ -z "$2" ] || [ "$id" = "$2" ] || continue
@@ -80,10 +80,41 @@ export function sandboxNames(projectId: string) {
   };
 }
 
+export const volumeMount = (Source: string, Target: string) => ({ Type: "volume", Source, Target });
+
+/** The limits of every container that runs a task's code. No restart policy: after a reboot the firewall must be in place first. */
+export const hostConfig = (network: string, Mounts: ReturnType<typeof volumeMount>[], memory: number, nanoCpus: number) => ({
+  NetworkMode: network,
+  Mounts,
+  Init: true,
+  Memory: memory,
+  MemorySwap: memory,
+  NanoCpus: nanoCpus,
+  PidsLimit: 512,
+  CapDrop: ["ALL"],
+  SecurityOpt: ["no-new-privileges"],
+  // Public resolvers: the host's resolver is often on a blocked private address.
+  Dns: ["1.1.1.1", "8.8.8.8"],
+  Sysctls: { "net.ipv6.conf.all.disable_ipv6": "1" },
+});
+
+/** The Claude Code container that shares a checkout's files. See ./claude. */
+export function claudeNames(checkout: string) {
+  const { volume } = sandboxNames(checkout);
+  const id = checkout.toLowerCase();
+  return {
+    container: `plenum-claude-${id}`,
+    network: `plenum-cnet-${id}`,
+    workspaceVolume: volume,
+    // Starts with plnm, which sandbox/firewall.sh matches.
+    bridge: `plnmc${id.replaceAll("-", "").slice(0, 10)}`,
+  };
+}
+
 // Ids are never reused. Stops a late request from bringing a deleted project's sandbox back.
-const removed = new Set<string>();
+export const removed = new Set<string>();
 /** Keeps `ensure` and `remove` apart without waiting for commands that hold the write lock. */
-const lifecycle = <T>(projectId: string, task: () => Promise<T>) => withWriteLock(`lifecycle:${projectId}`, task);
+export const lifecycle = <T>(projectId: string, task: () => Promise<T>) => withWriteLock(`lifecycle:${projectId}`, task);
 
 export class Sandboxes {
   private docker: Docker;
@@ -162,21 +193,7 @@ export class Sandboxes {
         User: "node",
         WorkingDir: WORKSPACE,
         Labels,
-        // No restart policy: after a reboot the firewall must be in place before a sandbox runs.
-        HostConfig: {
-          NetworkMode: names.network,
-          Mounts: [{ Type: "volume", Source: names.volume, Target: WORKSPACE }],
-          Init: true,
-          Memory: this.config.memoryBytes,
-          MemorySwap: this.config.memoryBytes,
-          NanoCpus: this.config.nanoCpus,
-          PidsLimit: 512,
-          CapDrop: ["ALL"],
-          SecurityOpt: ["no-new-privileges"],
-          // Public resolvers: the host's resolver is often on a blocked private address.
-          Dns: ["1.1.1.1", "8.8.8.8"],
-          Sysctls: { "net.ipv6.conf.all.disable_ipv6": "1" },
-        },
+        HostConfig: hostConfig(names.network, [volumeMount(names.volume, WORKSPACE)], this.config.memoryBytes, this.config.nanoCpus),
       },
       [409],
     );
@@ -204,6 +221,10 @@ export class Sandboxes {
 
   private async destroy(projectId: string): Promise<void> {
     const names = sandboxNames(projectId);
+    // It mounts the workspace volume, so it goes first.
+    const claude = claudeNames(projectId);
+    await this.docker.call("DELETE", `/containers/${claude.container}?force=true`, undefined, [404]);
+    await this.docker.call("DELETE", `/networks/${claude.network}`, undefined, [404]);
     await this.docker.call("DELETE", `/containers/${names.container}?force=true`, undefined, [404]);
     await this.docker.call("DELETE", `/networks/${names.network}`, undefined, [404]);
     await this.docker.call("DELETE", `/volumes/${names.volume}`, undefined, [404]);
