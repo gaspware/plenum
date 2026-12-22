@@ -13,14 +13,15 @@ export async function recoverRuns(db: Db = getDb(), sandbox: Pick<Sandboxes, "st
   const interrupted = await db.update(runs).set({ status: "stopped" }).where(eq(runs.status, "running")).returning();
   await db.update(ciFailures).set({ status: "stopped", reason: "The app restarted." })
     .where(eq(ciFailures.status, "repairing"));
-  for (const { projectId, conversationId } of interrupted) {
+  for (const { projectId, workspaceId, conversationId } of interrupted) {
+    const workspace = workspaceId ?? projectId;
     if (conversationId) {
       await emit(db, conversationId, { type: "notice", text: "The run was interrupted by an app restart." });
       await emit(db, conversationId, { type: "status", status: "stopped" });
     }
-    await holdQueued(db, projectId);
+    await holdQueued(db, projectId, workspace);
     alertInBackground(db, { projectId, conversationId, alert: "interrupted" });
     // Not awaited: an unreachable Docker must not delay startup.
-    void sandbox.stop(projectId).catch((e: Error) => console.error("Could not stop the sandbox:", e.message));
+    void sandbox.stop(workspace).catch((e: Error) => console.error("Could not stop the sandbox:", e.message));
   }
 }

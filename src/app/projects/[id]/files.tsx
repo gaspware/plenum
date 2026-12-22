@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { FILES_CHANGED } from "@/lib/files/signals";
 import { problem } from "@/lib/ui/problem";
+import { scoped } from "@/lib/ui/scope";
 
 type Node = Map<string, Node | null>;
 
@@ -25,13 +26,14 @@ function buildTree(paths: string[]) {
 
 type Listing = { paths: string[]; truncated: boolean };
 
-export function useFiles(projectId: string) {
+export function useFiles(projectId: string, scope: string, ready: boolean) {
   const [listing, setListing] = useState<Listing>();
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!ready) return;
     const load = async () => {
-      const response = await fetch(`/api/projects/${projectId}/files`).catch(() => null);
+      const response = await fetch(scoped(`/api/projects/${projectId}/files`, scope)).catch(() => null);
       if (!response?.ok) return setError(await problem(response, "Could not list the files"));
       setListing(await response.json());
       setError("");
@@ -39,7 +41,15 @@ export function useFiles(projectId: string) {
     void load();
     window.addEventListener(FILES_CHANGED, load);
     return () => window.removeEventListener(FILES_CHANGED, load);
-  }, [projectId]);
+  }, [projectId, scope, ready]);
+
+  // Another checkout's files must not show while its own list loads.
+  const [shown, setShown] = useState(`${scope}:${ready}`);
+  if (shown !== `${scope}:${ready}`) {
+    setShown(`${scope}:${ready}`);
+    setListing(undefined);
+    setError("");
+  }
 
   return { listing, error };
 }

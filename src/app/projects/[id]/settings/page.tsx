@@ -83,7 +83,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
         </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" name="autoRepair" defaultChecked={project.autoRepair} />
-          Repair failing CI automatically (commits and pushes to {project.workingBranch})
+          Repair failing CI automatically (commits and pushes to the failing branch)
         </label>
         {slots.map((slot) => (
           <fieldset key={slot.slot} className="grid gap-2 sm:grid-cols-3">

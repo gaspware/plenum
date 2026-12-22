@@ -13,7 +13,7 @@ import { grantedProject, openGrant, readTicket, safePath, sealGrant } from "./ti
 type Target = { projectId: string; port: number };
 export type Deps = {
   config: () => ReturnType<typeof previewConfig>;
-  /** The project and port this cookie may reach, or null. */
+  /** The checkout and port this cookie may reach, or null. */
   resolve: (cookie: string) => Promise<Target | null>;
   connect: (projectId: string, port: number) => Promise<Duplex>;
 };
@@ -40,7 +40,7 @@ const defaults: Deps = {
   resolve: cached(async (cookie) => {
     const grant = openGrant(cookie);
     const project = grant && (await grantedProject(getDb(), grant));
-    return project?.previewPort ? { projectId: project.id, port: project.previewPort } : null;
+    return project?.previewPort ? { projectId: project.workspace, port: project.previewPort } : null;
   }),
   connect: (projectId, port) => new Sandboxes().tunnel(projectId, port),
 };
@@ -93,9 +93,10 @@ export function createPreviewServer(deps: Deps = defaults) {
     };
     const cookies = [
       `${name}=${sealGrant(ticket)}${attributes}`,
-      `${name}_project=${ticket.projectId}${attributes}; Max-Age=31536000`,
+      `${name}_project=${ticket.workspace ?? ticket.projectId}${attributes}; Max-Age=31536000`,
     ];
-    if (previous && previous !== ticket.projectId) {
+    const shown = ticket.workspace ?? ticket.projectId;
+    if (previous && previous !== shown) {
       // Another project's app ran on this origin. Never "cookies": that clears the parent domain's too.
       headers["clear-site-data"] = '"cache", "storage"';
       for (const part of req.headers.cookie?.split(";") ?? []) {

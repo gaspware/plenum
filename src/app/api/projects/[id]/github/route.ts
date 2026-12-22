@@ -6,11 +6,11 @@ import { githubApp, GitHubConfigError, GitHubRequestError } from "@/lib/github-a
 import { branchStatus, openPullRequest, pushBranch, updateBranch } from "@/lib/publish";
 import { startFromIssue } from "@/lib/issues/start";
 import { isRunActive, RunActiveError } from "@/lib/runs/engine";
-import { ownProject } from "@/lib/runs/own-project";
+import { ownCheckout } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/github">) {
-  const own = await ownProject((await params).id);
+  const own = await ownCheckout((await params).id, request);
   if (!own) return new Response("Not found", { status: 404 });
   const { db, user, project } = own;
   const body = await request.json().catch(() => null);
@@ -28,7 +28,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   if (action === "pull-request" && (!title || title.length > 256 || description.length > 60_000)) {
     return new Response("Invalid title or description", { status: 400 });
   }
-  if ((action === "update" || action === "push") && isRunActive(project.id)) {
+  if ((action === "update" || action === "push") && isRunActive(project.workspace)) {
     return new Response("Wait for the run to finish, or stop it.", { status: 409 });
   }
 

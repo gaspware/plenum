@@ -8,6 +8,7 @@ import { FILES_CHANGED } from "@/lib/files/signals";
 import type { UndoState } from "@/lib/runs/checkpoints";
 import type { StoredEvent } from "@/lib/runs/events";
 import { problem } from "@/lib/ui/problem";
+import { scoped } from "@/lib/ui/scope";
 
 type Changes = Extract<StoredEvent, { type: "changes" }>;
 type State = UndoState & { busy?: boolean };
@@ -15,7 +16,7 @@ type State = UndoState & { busy?: boolean };
 const SHOWN = 5;
 
 /** Which runs can be undone or restored. Reloads whenever files may have changed. */
-export function useUndo(projectId: string, running: boolean) {
+export function useUndo(projectId: string, scope: string, running: boolean) {
   const [state, setState] = useState<State>();
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
@@ -33,7 +34,7 @@ export function useUndo(projectId: string, running: boolean) {
     if (running) return;
     let closed = false;
     let retry: ReturnType<typeof setTimeout>;
-    void fetch(`/api/projects/${projectId}/undo`)
+    void fetch(scoped(`/api/projects/${projectId}/undo`, scope))
       .then(async (response) => {
         if (!response.ok || closed) return;
         const next = (await response.json()) as State;
@@ -46,7 +47,7 @@ export function useUndo(projectId: string, running: boolean) {
       closed = true;
       clearTimeout(retry);
     };
-  }, [projectId, running, version, reload]);
+  }, [projectId, scope, running, version, reload]);
 
   return { state: running ? undefined : state, reload };
 }
@@ -63,9 +64,9 @@ function Counts({ added, removed }: { added: number | null; removed: number | nu
   );
 }
 
-type Props = { projectId: string; event: Changes; state?: State; reload: () => void; onReview: () => void };
+type Props = { projectId: string; scope: string; event: Changes; state?: State; reload: () => void; onReview: () => void };
 
-export function RunChanges({ projectId, event, state, reload, onReview }: Props) {
+export function RunChanges({ projectId, scope, event, state, reload, onReview }: Props) {
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -84,7 +85,7 @@ export function RunChanges({ projectId, event, state, reload, onReview }: Props)
   async function apply(force: boolean) {
     setBusy(true);
     setError("");
-    const response = await fetch(`/api/projects/${projectId}/undo`, {
+    const response = await fetch(scoped(`/api/projects/${projectId}/undo`, scope), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ runId, redo, force }),

@@ -1,5 +1,5 @@
 import { openFile } from "@/lib/files";
-import { ownProject } from "@/lib/runs/own-project";
+import { ownCheckout } from "@/lib/runs/own-project";
 import { ConflictError, fileVersion, Sandboxes } from "@/sandbox";
 
 type Context = RouteContext<"/api/projects/[id]/file">;
@@ -10,14 +10,14 @@ const failed = (error: unknown) =>
   });
 
 export async function GET(request: Request, { params }: Context) {
-  const own = await ownProject((await params).id);
+  const own = await ownCheckout((await params).id, request);
   if (!own) return new Response("Not found", { status: 404 });
   const path = new URL(request.url).searchParams.get("path");
   if (!path) return new Response("Missing path", { status: 400 });
   const sandbox = new Sandboxes();
   try {
-    await sandbox.ensure(own.project.id);
-    return Response.json(await openFile(sandbox, own.project.id, path));
+    await sandbox.ensure(own.project.workspace);
+    return Response.json(await openFile(sandbox, own.project.workspace, path));
   } catch (error) {
     return failed(error);
   }
@@ -25,7 +25,7 @@ export async function GET(request: Request, { params }: Context) {
 
 /** Without `version`, overwrites whatever is there. */
 export async function PUT(request: Request, { params }: Context) {
-  const own = await ownProject((await params).id);
+  const own = await ownCheckout((await params).id, request);
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   const { path, content, version } = body ?? {};
@@ -34,8 +34,8 @@ export async function PUT(request: Request, { params }: Context) {
   }
   const sandbox = new Sandboxes();
   try {
-    await sandbox.ensure(own.project.id);
-    await sandbox.writeFile(own.project.id, path, content, typeof version === "string" ? version : undefined);
+    await sandbox.ensure(own.project.workspace);
+    await sandbox.writeFile(own.project.workspace, path, content, typeof version === "string" ? version : undefined);
     return Response.json({ version: fileVersion(Buffer.from(content)) });
   } catch (error) {
     return failed(error);

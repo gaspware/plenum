@@ -90,7 +90,7 @@ describe("runs", () => {
     await (await startRun({ db, sandbox, client: first.client }, { ...ids, message: "go" })).done;
     expect((await events()).find((e) => e.type === "memory")).toMatchObject({ text: "Tests: npm test" });
     const next = script(say("done"));
-    await (await startRun({ db, sandbox, client: next.client }, { ...ids, message: "again", mode: "plan" })).done;
+    await (await startRun({ db, sandbox, client: next.client }, { ...ids, message: "again", mode: "plan", workspaceId: null })).done;
     expect(next.requests[0].instructions).toContain("command: Tests: npm test");
     expect(Object.keys(next.requests[0].tools!)).toEqual(["delegate"]);
   });
@@ -211,7 +211,7 @@ describe("runs", () => {
 
   it("allows one active run, stops it, and starts again", async () => {
     const run = await startRun({ db, sandbox, client: hang }, { ...ids, message: "go" });
-    await expect(startRun({ db, sandbox }, { ...ids, message: "too" })).rejects.toThrow(RunActiveError);
+    await expect(startRun({ db, sandbox }, { ...ids, message: "too", workspaceId: null })).rejects.toThrow(RunActiveError);
     await vi.waitFor(async () => expect((await db.select().from(schema.modelUsage)).length).toBe(1));
     expect(stopRun(ids.projectId)).toBe(true);
     await run.done;
@@ -219,7 +219,7 @@ describe("runs", () => {
     expect(await events()).toContainEqual(expect.objectContaining({ type: "text", text: "working" }));
 
     const next = script(say("Back."));
-    await (await startRun({ db, sandbox, client: next.client }, { ...ids, message: "again" })).done;
+    await (await startRun({ db, sandbox, client: next.client }, { ...ids, message: "again", workspaceId: null })).done;
     expect((await status()).sort()).toEqual(["done", "stopped"]);
   });
 
@@ -371,7 +371,9 @@ describe("messages sent during a run", () => {
 
   it("does not steer another conversation's run", async () => {
     const run = await begin(hang);
-    const other = await enqueue({ db, sandbox }, ids.projectId, sent());
+    // Both in the project's first checkout, so the second has to wait.
+    const [shared] = await db.insert(schema.conversations).values({ projectId: ids.projectId, title: "t" }).returning();
+    const other = await enqueue({ db, sandbox }, ids.projectId, { ...sent(), conversationId: shared.id });
     expect(other).not.toBe(run.conversationId);
     expect((await listQueued(db, other))[0].kind).toBe("next");
     stopRun(ids.projectId);

@@ -4,7 +4,7 @@ import { getDb } from "@/db";
 import { countModels, discoverModels } from "@/lib/agents/discovery";
 import { findOwnProject } from "@/lib/agents/project";
 import { getCurrentUser } from "@/lib/auth/current-user";
-import { listConversations } from "@/lib/runs/conversations";
+import { listTasks } from "@/lib/tasks";
 
 import { Workspace } from "./workspace";
 
@@ -22,13 +22,13 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const db = getDb();
   const project = await findOwnProject(db, (await params).id, user.id);
   if (!project) notFound();
-  const conversations = await listConversations(db, project.id);
+  const tasks = await listTasks(db, project);
   const hasModels = countModels(await discoverModels(db, user.id)) > 0;
   const { conversation } = await searchParams;
   return (
     <Workspace
       key={project.id} projectId={project.id} repository={project.repository} branch={project.workingBranch}
-      conversations={conversations} hasModels={hasModels} linked={typeof conversation === "string" ? conversation : undefined}
+      initialTasks={tasks} hasModels={hasModels} linked={typeof conversation === "string" ? conversation : undefined}
     />
   );
 }

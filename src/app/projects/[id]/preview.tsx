@@ -8,6 +8,7 @@ import type { PreviewState } from "@/lib/preview/process";
 import { problem } from "@/lib/ui/problem";
 import { useStored, writeStored } from "@/lib/ui/stored";
 import { cn } from "@/lib/utils";
+import { scoped } from "@/lib/ui/scope";
 
 type Status = { problem?: string; origin?: string; state?: PreviewState; log?: string; command?: string; port?: number };
 
@@ -19,8 +20,8 @@ const DEVICES = [
 
 const input = "bg-background min-w-0 rounded-md border px-2 py-1 text-sm";
 
-export function Preview({ projectId, active }: { projectId: string; active: boolean }) {
-  const url = `/api/projects/${projectId}/preview`;
+export function Preview({ projectId, scope, active }: { projectId: string; scope: string; active: boolean }) {
+  const url = scoped(`/api/projects/${projectId}/preview`, scope);
   const [status, setStatus] = useState<Status>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -132,7 +133,7 @@ export function Preview({ projectId, active }: { projectId: string; active: bool
             ))}
           </div>
           <Button asChild variant="ghost" size="icon" className="size-8">
-            <a href={`${url}/open?path=${encodeURIComponent(path)}`} target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab"><ExternalLink /></a>
+            <a href={scoped(`/api/projects/${projectId}/preview/open?path=${encodeURIComponent(path)}`, scope)} target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab"><ExternalLink /></a>
           </Button>
           <Button type="button" variant={showLog ? "secondary" : "ghost"} size="icon" className="size-8" aria-label="Server log" title="Server log" aria-pressed={showLog} onClick={() => setShowLog(!showLog)}><ScrollText /></Button>
           <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="Stop the app" title="Stop the app" disabled={busy} onClick={() => act({ action: "stop" })}><Square /></Button>
@@ -164,7 +165,7 @@ export function Preview({ projectId, active }: { projectId: string; active: bool
         <div className="bg-muted/40 flex min-h-0 flex-1 justify-center overflow-auto rounded-md border">
           <iframe
             key={frame.key} ref={iframe} title="App preview" style={{ width }} className="h-full max-w-full shrink-0 bg-white"
-            src={`${url}/open?path=${encodeURIComponent(frame.from)}`}
+            src={scoped(`/api/projects/${projectId}/preview/open?path=${encodeURIComponent(frame.from)}`, scope)}
             // Another origin, so same-origin here means the app's own. No top navigation.
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
             allow="clipboard-write"

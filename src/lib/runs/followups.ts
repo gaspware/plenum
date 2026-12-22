@@ -1,8 +1,8 @@
 /** The stored messages a user sent while their project was busy. Starting them is in queue.ts. */
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { queuedMessages } from "@/db/schema";
+import { conversations, queuedMessages } from "@/db/schema";
 
 import { setQueue } from "./events";
 
@@ -31,8 +31,18 @@ export async function addQueued(db: Db, row: typeof queuedMessages.$inferInsert)
 export const countQueued = (db: Db, projectId: string) =>
   db.$count(queuedMessages, eq(queuedMessages.projectId, projectId));
 
-export const hasWaiting = async (db: Db, projectId: string) =>
-  (await db.$count(queuedMessages, and(eq(queuedMessages.projectId, projectId), eq(queuedMessages.held, false)))) > 0;
+/** The conversations that share a checkout. */
+const inWorkspace = (db: Db, projectId: string, workspace: string) =>
+  db.select({ id: conversations.id }).from(conversations).where(and(
+    eq(conversations.projectId, projectId),
+    sql`coalesce(${conversations.workspaceId}, ${conversations.projectId}) = ${workspace}`,
+  ));
+
+export const hasWaiting = async (db: Db, projectId: string, workspace: string) =>
+  (await db.$count(queuedMessages, and(
+    inArray(queuedMessages.conversationId, inWorkspace(db, projectId, workspace)),
+    eq(queuedMessages.held, false),
+  ))) > 0;
 
 /** Removes and returns a message, so that only one caller gets to use it. */
 export async function takeQueued(db: Db, projectId: string, id: string) {
@@ -43,12 +53,15 @@ export async function takeQueued(db: Db, projectId: string, id: string) {
   return row;
 }
 
-export async function nextQueued(db: Db, projectId: string) {
-  const [row] = await db.select().from(queuedMessages)
+/** Every message of the project that is free to start, with the checkout it needs. */
+export const listReady = (db: Db, projectId: string) =>
+  db.select({
+    id: queuedMessages.id,
+    workspace: sql<string>`coalesce(${conversations.workspaceId}, ${conversations.projectId})`,
+  }).from(queuedMessages)
+    .innerJoin(conversations, eq(conversations.id, queuedMessages.conversationId))
     .where(and(eq(queuedMessages.projectId, projectId), eq(queuedMessages.held, false)))
-    .orderBy(...oldestFirst).limit(1);
-  return row;
-}
+    .orderBy(...oldestFirst);
 
 /** Claims the instructions waiting for a conversation's running run. */
 export async function takeSteering(db: Db, conversationId: string) {
@@ -62,8 +75,10 @@ export async function takeSteering(db: Db, conversationId: string) {
 }
 
 /** After a run that stopped, failed or ended in a plan, nothing starts until the user says so. */
-export async function holdQueued(db: Db, projectId: string) {
-  const rows = await db.update(queuedMessages).set({ held: true })
-    .where(and(eq(queuedMessages.projectId, projectId), eq(queuedMessages.held, false))).returning();
+export async function holdQueued(db: Db, projectId: string, workspace: string) {
+  const rows = await db.update(queuedMessages).set({ held: true }).where(and(
+    inArray(queuedMessages.conversationId, inWorkspace(db, projectId, workspace)),
+    eq(queuedMessages.held, false),
+  )).returning();
   for (const conversationId of new Set(rows.map((r) => r.conversationId))) await publishQueue(db, conversationId);
 }

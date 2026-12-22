@@ -17,7 +17,9 @@ export type PublishDeps = {
   sandbox: ChangesSandbox;
   git?: typeof runGit;
 };
-type Project = { id: string; userId: string; repository: string; baseBranch: string; workingBranch: string };
+type Project = {
+  id: string; workspace?: string; userId: string; repository: string; baseBranch: string; workingBranch: string;
+};
 
 const url = (project: Project) => `https://github.com/${project.repository}.git`;
 
@@ -58,7 +60,7 @@ async function withToken(
 }
 
 const output = async (deps: PublishDeps, project: Project, ...args: string[]) =>
-  (await run(deps.sandbox, project.id, [...GIT, ...args])).stdout.toString().trim();
+  (await run(deps.sandbox, project.workspace ?? project.id, [...GIT, ...args])).stdout.toString().trim();
 
 const baseRef = (project: Project) => `refs/remotes/origin/${project.baseBranch}`;
 
@@ -68,7 +70,7 @@ async function fetchBase(deps: PublishDeps, project: Project, repository: Reposi
   const commit = await withToken(
     deps,
     deps.app.createCloneToken(repository.installationId, repository.id),
-    { projectId: project.id, script: FETCH_SCRIPT, args: [url(project), head, project.baseBranch] },
+    { projectId: project.workspace ?? project.id, script: FETCH_SCRIPT, args: [url(project), head, project.baseBranch] },
   );
   await output(deps, project, "update-ref", baseRef(project), commit);
 }
@@ -95,12 +97,12 @@ export function updateBranch(deps: PublishDeps, project: Project, author: Author
         throw new ChangesError("There are uncommitted changes. Confirm the update.");
       }
       await fetchBase(deps, project, repository);
-      const merge = await deps.sandbox.exec(project.id, [
+      const merge = await deps.sandbox.exec(project.workspace ?? project.id, [
         ...asAuthor(author), ...GIT, "merge", "--quiet", "--no-edit", "--autostash", baseRef(project),
       ]);
       if (merge.exitCode !== 0) {
         // Restores the autostash too. Fails harmlessly when the merge never started.
-        await deps.sandbox.exec(project.id, [...GIT, "merge", "--abort"]);
+        await deps.sandbox.exec(project.workspace ?? project.id, [...GIT, "merge", "--abort"]);
         const reason = merge.stdout.toString().trim() || merge.stderr.toString().trim();
         throw new ChangesError(`Could not update from ${project.baseBranch}; nothing changed.\n${reason}`);
       }
@@ -121,7 +123,7 @@ export function pushBranch(deps: PublishDeps, project: Project, attempt = 0) {
       await withToken(
         deps,
         deps.app.createPushToken(repository.installationId, repository.id),
-        { projectId: project.id, script: PUSH_SCRIPT, args: [url(project), head, project.workingBranch] },
+        { projectId: project.workspace ?? project.id, script: PUSH_SCRIPT, args: [url(project), head, project.workingBranch] },
       );
       return { commit: head.slice(0, 7) };
     });

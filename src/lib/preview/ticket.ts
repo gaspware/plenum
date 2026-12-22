@@ -8,10 +8,12 @@ import { hasAccess } from "@/lib/auth/access";
 import { findSessionUser } from "@/lib/auth/session";
 import { allowedLogins } from "@/lib/config";
 import { decrypt, encrypt } from "@/lib/crypto";
+import { checkoutOf } from "@/lib/workspaces";
 
 const TICKET_SECONDS = 60;
 
-export type Grant = { session: string; projectId: string };
+/** `workspace` is the checkout to show; the project's first when left out. */
+export type Grant = { session: string; projectId: string; workspace?: string };
 
 export function createTicket(grant: Grant, path: string, now = Date.now()) {
   return encrypt(JSON.stringify({ ...grant, path, expires: now + TICKET_SECONDS * 1000 }), "preview-ticket");
@@ -26,7 +28,7 @@ export function readTicket(ticket: string, now = Date.now()) {
   }
 }
 
-export const sealGrant = ({ session, projectId }: Grant) => encrypt(JSON.stringify({ session, projectId }), "preview-cookie");
+export const sealGrant = ({ session, projectId, workspace }: Grant) => encrypt(JSON.stringify({ session, projectId, workspace }), "preview-cookie");
 
 export function openGrant(cookie: string): Grant | null {
   try {
@@ -45,5 +47,6 @@ export function safePath(path: string | null) {
 export async function grantedProject(db: Db, grant: Grant) {
   const user = await findSessionUser(db, grant.session);
   if (!user || !(await hasAccess(db, user, allowedLogins()))) return null;
-  return findOwnProject(db, grant.projectId, user.id);
+  const project = await findOwnProject(db, grant.projectId, user.id);
+  return project && checkoutOf(db, project, grant.workspace).catch(() => null);
 }

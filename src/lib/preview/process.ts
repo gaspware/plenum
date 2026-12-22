@@ -26,9 +26,12 @@ export const validPort = (port: unknown): port is number =>
   typeof port === "number" && Number.isInteger(port) && port >= 1024 && port <= 65535;
 
 export async function startPreview(
-  db: Db, sandbox: Workspace, projectId: string, command: string, port: number, env: string[] = [],
+  db: Db, sandbox: Workspace, project: { id: string; workspace?: string },
+  command: string, port: number, env: string[] = [],
 ) {
-  await db.update(projects).set({ previewCommand: command, previewPort: port }).where(eq(projects.id, projectId));
+  // The command and port belong to the project; the app runs in the checkout.
+  await db.update(projects).set({ previewCommand: command, previewPort: port }).where(eq(projects.id, project.id));
+  const projectId = project.workspace ?? project.id;
   await sandbox.ensure(projectId);
   // The project's variables come last, so they win over these defaults.
   const result = await sandbox.exec(projectId, ["sh", "-c", START, command], {

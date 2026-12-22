@@ -1,8 +1,12 @@
 import { ownProject } from "@/lib/runs/own-project";
-import { stopRun } from "@/lib/runs/engine";
+import { findConversation, stopRun } from "@/lib/runs/engine";
 
-export async function POST(_request: Request, { params }: RouteContext<"/api/projects/[id]/stop">) {
+/** Stops the run in the conversation's checkout. */
+export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/stop">) {
   const own = await ownProject((await params).id);
   if (!own) return new Response("Not found", { status: 404 });
-  return Response.json({ stopped: stopRun(own.project.id) });
+  const id = new URL(request.url).searchParams.get("conversation");
+  const conversation = id ? await findConversation(own.db, own.project.id, id) : null;
+  if (id && !conversation) return new Response("Not found", { status: 404 });
+  return Response.json({ stopped: stopRun(conversation?.workspaceId ?? own.project.id) });
 }
