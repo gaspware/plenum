@@ -14,6 +14,7 @@ import { saveModelKey } from "@/lib/agents/keys";
 import type { ModelClient } from "@/lib/agents/client";
 import type { IssueClient } from "@/lib/github-app";
 import type { GitHubClient } from "@/lib/github";
+import { ownBranch } from "@/lib/changes";
 import { holdProject } from "@/lib/runs/engine";
 import { startNext } from "@/lib/runs/queue";
 import type { Workspace } from "@/lib/runs/tools";
@@ -72,6 +73,7 @@ beforeAll(async () => {
   [{ id: userId }] = await db.insert(schema.users).values({ githubId: 7, login: "ada", role: "owner" }).returning();
   [{ id: projectId }] = await db.insert(schema.projects)
     .values({ userId, repository: "ada/app", baseBranch: "main", workingBranch: "plenum/x" }).returning();
+  await db.update(schema.projects).set({ workingBranch: ownBranch(projectId) });
   await saveModelKey(db, userId, "anthropic", "sk-ant-test-key");
 });
 
@@ -146,13 +148,13 @@ describe("a mention on a pull request", () => {
   beforeEach(async () => {
     repo = mkdtempSync(join(tmpdir(), "plenum-"));
     const commit = () => git("-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "c");
-    git("init", "-q", "-b", "plenum/x");
+    git("init", "-q", "-b", ownBranch(projectId));
     commit();
     git("switch", "-q", "-c", "other");
     commit();
     remote = git("rev-parse", "HEAD");
-    git("switch", "-q", "plenum/x");
-    await db.update(schema.projects).set({ workingBranch: "plenum/x" });
+    git("switch", "-q", ownBranch(projectId));
+    await db.update(schema.projects).set({ workingBranch: ownBranch(projectId) });
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
@@ -163,6 +165,13 @@ describe("a mention on a pull request", () => {
     expect(git("rev-parse", "HEAD")).toBe(remote);
     expect(await workingBranch()).toBe("feature");
     expect(comments[0].body).toContain("On it");
+  });
+
+  it("goes back to the project's branch for an issue", async () => {
+    await (await handleMention("issue_comment", onPull(), pullDeps()))!.run!.done;
+    await (await handleMention("issue_comment", payload(), pullDeps()))!.run!.done;
+    expect(git("branch", "--show-current")).toBe(ownBranch(projectId));
+    expect(await workingBranch()).toBe(ownBranch(projectId));
   });
 
   it("declines a fork", async () => {
@@ -176,8 +185,8 @@ describe("a mention on a pull request", () => {
     writeFileSync(join(repo, "draft.txt"), "mine");
     const result = await handleMention("issue_comment", onPull(), pullDeps());
     expect(result!.run).toBeNull();
-    expect(git("branch", "--show-current")).toBe("plenum/x");
-    expect(await workingBranch()).toBe("plenum/x");
+    expect(git("branch", "--show-current")).toBe(ownBranch(projectId));
+    expect(await workingBranch()).toBe(ownBranch(projectId));
     expect(comments.map((c) => c.body)).toEqual([expect.stringContaining("uncommitted changes")]);
   });
 });

@@ -76,8 +76,8 @@ export async function handleMention(
     const message =
       `${issueContext(repository.full_name, context)}\n\n` +
       `${comment.user.login} mentioned you${where}\n${headTail(body, 4_000)}\n\nDo what this comment asks.`;
-    const conversationId = await queueRun(db, project.id, issueTitle(context), message, pull && {
-      installationId: installation.id, repositoryId: repository.id, number, branch: pull.branch, replyTo,
+    const conversationId = await queueRun(db, project.id, issueTitle(context), message, {
+      installationId: installation.id, repositoryId: repository.id, number, branch: pull?.branch, replyTo,
     });
     const run = await startNext(project.id, deps);
     // A message that was declined has had its answer. The run does not depend on the acknowledgement.

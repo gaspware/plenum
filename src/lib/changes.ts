@@ -11,6 +11,9 @@ type Project = { id: string; workingBranch: string };
 /** A refusal whose message is safe to show to the user. */
 export class ChangesError extends Error {}
 
+/** The branch Plenum created for the project. */
+export const ownBranch = (projectId: string) => `plenum/${projectId.slice(0, 8)}`;
+
 /** The repository is writable by agents, so none of its hooks or helper programs run here. */
 export const GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgsign=false"];
 
