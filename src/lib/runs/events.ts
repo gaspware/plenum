@@ -11,7 +11,8 @@ import type { FileChange } from "./checkpoints";
 export type Speaker = { agent: string; slot: Slot; model: string };
 
 export type RunEvent =
-  | { type: "user"; text: string; mode?: "plan" | "implement"; images?: ImageInfo[] }
+  /** `steered`: added while the run was already going. */
+  | { type: "user"; text: string; mode?: "plan" | "implement"; images?: ImageInfo[]; steered?: boolean }
   /** The result of a plan-mode run, for the user to edit and approve. */
   | { type: "plan"; content: string }
   | ({ type: "text"; text: string } & Speaker)
@@ -28,7 +29,12 @@ export type StoredEvent = RunEvent & { id: number };
 /** Unsaved text of the message being streamed. `null` clears it. */
 export type Partial = (Speaker & { text: string }) | null;
 
-export type Message = { event: StoredEvent } | { partial: Partial };
+/** A message waiting for a run. See followups.ts. */
+export type QueuedItem = {
+  id: string; kind: "steer" | "next"; text: string; mode: "plan" | "implement"; imageIds: string[]; held: boolean;
+};
+
+export type Message = { event: StoredEvent } | { partial: Partial } | { queue: QueuedItem[] };
 
 type Channel = { listeners: Set<(message: Message) => void>; partial: Partial };
 
@@ -46,6 +52,10 @@ export function setPartial(conversationId: string, partial: Partial) {
   const target = channel(conversationId);
   target.partial = partial;
   for (const listener of target.listeners) listener({ partial });
+}
+
+export function setQueue(conversationId: string, queue: QueuedItem[]) {
+  for (const listener of channel(conversationId).listeners) listener({ queue });
 }
 
 export async function emit(db: Db, conversationId: string, event: RunEvent) {

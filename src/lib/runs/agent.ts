@@ -35,6 +35,11 @@ export type RunContext = {
   mcp?: McpRun;
   /** Attached to the message that started this run. */
   images?: Attachment[];
+  /** Collects what the user has added to the run since the last call. */
+  steer: () => Promise<void>;
+  /** Everything added so far, and how much of it the orchestrator has in its history. */
+  steered: ModelMessage[];
+  delivered: number;
 };
 
 const INSTRUCTIONS: Record<Slot, string> = {
@@ -63,7 +68,9 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
   const role = (mode === "plan" && PLAN_ROLES[slot]) || INSTRUCTIONS[slot];
   let instructions = assembleInstructions(role, slot, context.settings, context.repoFile);
   const external = context.mcp?.tools(slot, mode) ?? {};
-  const tools = { ...toolSet(slot, mode, Boolean(context.images)), ...external };
+  // Images can arrive mid-run, which changes what delegate accepts.
+  const toolsNow = () => ({ ...toolSet(slot, mode, Boolean(context.images)), ...external });
+  let tools = toolsNow();
   // It only delegates, so it needs to know what its sub-agents can reach. Names are enough for that.
   const reachable = slot === "orchestrator" ? context.mcp?.names(mode) : undefined;
   if (reachable?.length) instructions += `\nSub-agents can also use these external tools: ${reachable.join(", ")}.`;
@@ -84,9 +91,22 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     }
   }
   const root = slot === "orchestrator";
+  // A sub-agent's task was written with the earlier instructions in mind.
+  let seen = root ? context.delivered : context.steered.length;
 
   for (;;) {
     signal.throwIfAborted();
+    await context.steer();
+    const added = context.steered.slice(seen);
+    if (added.length) {
+      seen = context.steered.length;
+      messages = [...messages, ...added];
+      if (root) {
+        await appendHistory(db, conversationId, added);
+        context.delivered = seen;
+      }
+    }
+    tools = toolsNow();
     const agent = (await getAgentSlots(db, projectId, userId)).find((s) => s.slot === slot)!;
     const speaker: Speaker = { agent: agent.name, slot, model: `${agent.provider}/${agent.model}` };
     let streamed = "";
@@ -160,7 +180,11 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     if (results.length) step.push(redactDeep({ role: "tool" as const, content: results }));
     messages = [...messages, ...step];
     if (root) await appendHistory(db, conversationId, step);
-    if (response.toolCalls.length === 0) return response.text;
+    if (response.toolCalls.length === 0) {
+      // Instructions that arrived during the final answer are still part of this run.
+      if (root) await context.steer();
+      if (!root || context.steered.length === seen) return response.text;
+    }
   }
 }
 

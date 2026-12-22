@@ -1,5 +1,6 @@
 import { findConversation } from "@/lib/runs/engine";
 import { subscribe, type Message } from "@/lib/runs/events";
+import { publishQueue } from "@/lib/runs/followups";
 import { ownProject } from "@/lib/runs/own-project";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/proje
         write("event" in message ? `id: ${message.event.id}\n${data}` : data);
       };
       const unsubscribe = await subscribe(own.db, conversation.id, after, send);
+      await publishQueue(own.db, conversation.id);
       const heartbeat = setInterval(() => write(": ping\n\n"), 25_000);
       close = () => {
         open = false;

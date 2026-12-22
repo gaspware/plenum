@@ -21,6 +21,7 @@ import { Sandboxes } from "@/sandbox";
 import { runAgent, type RunContext } from "./agent";
 import { closeCheckpoint, takeCheckpoint } from "./checkpoints";
 import { emit } from "./events";
+import { hasWaiting, holdQueued, takeSteering } from "./followups";
 import { appendHistory, compactHistory, loadHistory } from "./history";
 import type { Mode, Workspace } from "./tools";
 
@@ -121,6 +122,7 @@ export async function startRun(
     context = {
       db, sandbox, client, projectId, userId, mode, settings: project.instructions,
       runId: run.id, conversationId: conversation.id, signal: controller.signal,
+      steer: () => steer(context), steered: [], delivered: 0,
     };
     const attached = [
       ...(await findImages(db, conversation.id, input.imageIds ?? [])),
@@ -182,13 +184,38 @@ async function execute(context: RunContext, message: string, { after, quiet }: R
     }
   }
   await context.mcp?.close();
+  // Kept for the next run if this one ended before the orchestrator read them.
+  const unread = context.steered.slice(context.delivered);
+  if (unread.length) await appendHistory(db, conversationId, unread);
   if (checkpoint) await recordChanges(context, checkpoint);
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
+  // A plan waits for approval, so nothing should run over it.
+  if (status !== "done" || context.mode === "plan") await holdQueued(db, projectId);
+  // The next message starts by itself; its end is the one worth an alert.
+  else if (await hasWaiting(db, projectId)) return;
   // Whoever stopped a run already knows.
   if (quiet || status === "stopped") return;
   const alert = status === "failed" ? "failed" : context.mode === "plan" ? "plan" : "finished";
   alertInBackground(db, { projectId, conversationId, alert });
+}
+
+/** Moves waiting instructions into the running run. */
+async function steer(context: RunContext) {
+  const { db, sandbox, projectId, conversationId, mode } = context;
+  for (const { text, imageIds } of await takeSteering(db, conversationId)) {
+    const images = await findImages(db, conversationId, imageIds);
+    if (images.length) context.images = [...(context.images ?? []), ...images].slice(-MAX_IMAGES);
+    await emit(db, conversationId, {
+      type: "user", text, mode, steered: true, images: images.length ? images.map(imageInfo) : undefined,
+    });
+    const content = `The user added this while you were working. Follow it from here on:\n\n${text}` +
+      await mentionNote(sandbox, projectId, text);
+    context.steered.push({
+      role: "user",
+      content: images.length ? [{ type: "text", text: content }, ...images.map(imageReference)] : content,
+    });
+  }
 }
 
 /** Points the agent at the files named with `@`. Paths only: it reads as much of them as it needs. */

@@ -15,6 +15,8 @@ import { RunActiveError, startRun, stopRun } from "./engine";
 import { subscribe, type Message } from "./events";
 import { appendHistory, COMPACT_AT_CHARS, loadHistory } from "./history";
 import { recoverRuns } from "./recover";
+import { listQueued } from "./followups";
+import { enqueue, sendQueued, startNext } from "./queue";
 import type { Workspace } from "./tools";
 
 let db: Db;
@@ -262,5 +264,107 @@ describe("runs", () => {
     const history = await loadHistory(db, conversation.id);
     expect(history[0].content).toContain("short summary");
     expect(JSON.stringify(history).length).toBeLessThan(1000);
+  });
+});
+
+describe("messages sent during a run", () => {
+  const sent = (extra: Partial<Parameters<typeof enqueue>[2]> = {}) =>
+    ({ message: "use tabs", mode: "implement" as const, kind: "steer" as const, images: [], imageIds: [], ...extra });
+  const begin = (client: ModelClient) => startRun({ db, sandbox, client }, { ...ids, message: "start" });
+  const waiting = async (conversationId: string) => (await listQueued(db, conversationId)).map((q) => [q.text, q.held]);
+  const contents = (request: ModelRequest) => JSON.stringify(request.messages);
+
+  /** Calls `during` while the first model call is being answered. */
+  function interrupting(during: () => Promise<unknown>, ...steps: ModelResponse[]) {
+    const scripted = script(...steps);
+    let called = false;
+    const client: ModelClient = async (...args) => {
+      if (!called) {
+        called = true;
+        await during();
+      }
+      return scripted.client(...args);
+    };
+    return { client, requests: scripted.requests };
+  }
+
+  it("reads an instruction at the next step, without starting another run", async () => {
+    let conversationId = "";
+    const model = interrupting(
+      () => enqueue({ db, sandbox }, ids.projectId, sent({ conversationId })),
+      say("", ["delegate", { agent: "scout", task: "look" }]), say("scouted"), say("done"),
+    );
+    const run = await begin(model.client);
+    conversationId = run.conversationId;
+    await run.done;
+
+    // The first call was already on its way; the sub-agent's and the next one have the instruction.
+    expect(contents(model.requests[0])).not.toContain("use tabs");
+    expect(contents(model.requests[1])).toContain("use tabs");
+    expect(contents(model.requests[2])).toContain("use tabs");
+    expect(JSON.stringify(await loadHistory(db, conversationId))).toContain("use tabs");
+    expect((await events()).filter((e) => e.steered)).toHaveLength(1);
+    expect(await status()).toEqual(["done"]);
+    expect(await waiting(conversationId)).toEqual([]);
+  });
+
+  it("keeps going when an instruction arrives during the final answer", async () => {
+    const model = interrupting(async () => {
+      const [{ id }] = await db.select().from(schema.conversations);
+      await enqueue({ db, sandbox }, ids.projectId, sent({ conversationId: id }));
+    }, say("finished"), say("now with tabs"));
+    await (await begin(model.client)).done;
+    expect(model.requests).toHaveLength(2);
+    expect(contents(model.requests[1])).toContain("use tabs");
+  });
+
+  it("starts a queued message after the run, in order", async () => {
+    let conversationId = "";
+    const model = interrupting(
+      () => enqueue({ db, sandbox }, ids.projectId, sent({ conversationId, kind: "next" })),
+      say("first"), say("second"),
+    );
+    const run = await begin(model.client);
+    conversationId = run.conversationId;
+    await run.done;
+    expect(model.requests).toHaveLength(1);
+    expect(await waiting(conversationId)).toEqual([["use tabs", false]]);
+
+    await startNext(ids.projectId, { db, sandbox, client: model.client });
+    await vi.waitFor(async () => expect(await status()).toEqual(["done", "done"]));
+    expect(contents(model.requests[1])).toContain("use tabs");
+    expect(await waiting(conversationId)).toEqual([]);
+  });
+
+  it("holds waiting messages after Stop until the user sends one", async () => {
+    const run = await begin(hang);
+    const { conversationId } = run;
+    await enqueue({ db, sandbox }, ids.projectId, sent({ conversationId, kind: "next" }));
+    stopRun(ids.projectId);
+    await run.done;
+    expect(await waiting(conversationId)).toEqual([["use tabs", true]]);
+    expect(await startNext(ids.projectId, { db, sandbox })).toBeNull();
+
+    const [{ id }] = await listQueued(db, conversationId);
+    const model = script(say("ok"));
+    expect(await sendQueued({ db, sandbox, client: model.client }, ids.projectId, id)).toBe(true);
+    await vi.waitFor(async () => expect((await status()).sort()).toEqual(["done", "stopped"]));
+    expect(await sendQueued({ db, sandbox }, ids.projectId, id)).toBe(false);
+  });
+
+  it("starts at once when the project is free", async () => {
+    const model = script(say("ok"));
+    const conversationId = await enqueue({ db, sandbox, client: model.client }, ids.projectId, sent());
+    await vi.waitFor(async () => expect(await status()).toEqual(["done"]));
+    expect(await waiting(conversationId)).toEqual([]);
+  });
+
+  it("does not steer another conversation's run", async () => {
+    const run = await begin(hang);
+    const other = await enqueue({ db, sandbox }, ids.projectId, sent());
+    expect(other).not.toBe(run.conversationId);
+    expect((await listQueued(db, other))[0].kind).toBe("next");
+    stopRun(ids.projectId);
+    await run.done;
   });
 });
