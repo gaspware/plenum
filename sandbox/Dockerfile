@@ -8,8 +8,11 @@ RUN apt-get update \
 COPY fsop.mjs browser.mjs /usr/local/lib/plenum/
 # The editor's code intelligence for TypeScript and Python.
 RUN npm install --prefix /usr/local/lib/plenum/ts --no-audit --no-fund typescript@7.1.2 pyright@1.1.414 && npm cache clean --force
+# Claude Code, only when the operator asks for it. The published package, unmodified.
+ARG CLAUDE_CODE
+RUN if [ "$CLAUDE_CODE" = "1" ]; then npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.356 && npm cache clean --force; fi
 # A new volume copies this ownership.
-RUN mkdir /workspace && chown node:node /workspace
+RUN mkdir /workspace /home/node/.claude && chown node:node /workspace /home/node/.claude
 USER node
 WORKDIR /workspace
 CMD ["sleep", "infinity"]
