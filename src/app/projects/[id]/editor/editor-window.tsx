@@ -11,7 +11,8 @@ import { useStored, writeStored } from "@/lib/ui/stored";
 import { cn } from "@/lib/utils";
 
 import { EditorTabs, useTabs } from "../editor-tabs";
-import { FileTree, useFiles } from "../files";
+import { useFileActions } from "../file-actions";
+import { FileTree, NewButtons, useFiles } from "../files";
 import { QuickOpen } from "../quick-open";
 import { ResizeHandle } from "../resize-handle";
 import { ShortcutsHelp } from "../shortcuts-help";
@@ -42,6 +43,8 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
     setNarrow("terminal");
     requestAnimationFrame(() => terminalInput.current?.focus());
   }
+
+  const fileActions = useFileActions({ projectId, scope, tabs, onOpen: open });
 
   useShortcut("quickOpen", () => setQuickOpen(true));
   useShortcut("terminal", focusTerminal);
@@ -86,10 +89,13 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
       </nav>
       <div style={sizes} className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <section aria-label="Files" className={cn(panel("files"), "flex-1 gap-2 p-2 lg:flex lg:w-(--tree) lg:flex-none")}>
-          <Button type="button" variant="outline" size="sm" title={SHORTCUTS.quickOpen.label} onClick={() => setQuickOpen(true)}>
-            Quick open
-          </Button>
-          <FileTree listing={listing} error={error} selected={tabs.active} onOpen={open} />
+          <div className="grid grid-cols-2 gap-1">
+            <Button type="button" variant="outline" size="sm" className="col-span-2" title={SHORTCUTS.quickOpen.label} onClick={() => setQuickOpen(true)}>
+              Quick open
+            </Button>
+            <NewButtons create={fileActions.create} />
+          </div>
+          <FileTree listing={listing} error={error} selected={tabs.active} onOpen={open} onMenu={fileActions.onMenu} />
         </section>
         <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
           onResize={(size) => writeStored("plenum:size:tree", size)} />
@@ -116,6 +122,7 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
           </div>
         </div>
       </div>
+      {fileActions.elements}
       {quickOpen && <QuickOpen paths={listing?.paths ?? []} onOpen={open} onClose={() => setQuickOpen(false)} />}
     </main>
   );

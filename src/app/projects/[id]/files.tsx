@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 
+import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
 
 type Node = Map<string, Node | null>;
 
-function buildTree(paths: string[]) {
+function buildTree(paths: string[], folders: string[]) {
   const root: Node = new Map();
-  for (const path of paths) {
+  // A trailing slash makes every part of an empty folder's path a folder.
+  for (const path of [...paths, ...folders.map((folder) => `${folder}/`)]) {
     const parts = path.split("/");
     let node = root;
     for (const part of parts.slice(0, -1)) {
@@ -19,12 +21,12 @@ function buildTree(paths: string[]) {
       node = next;
     }
     const name = parts[parts.length - 1];
-    if (!node.has(name)) node.set(name, null);
+    if (name && !node.has(name)) node.set(name, null);
   }
   return root;
 }
 
-type Listing = { paths: string[]; truncated: boolean };
+type Listing = { paths: string[]; folders: string[]; truncated: boolean };
 
 export function useFiles(projectId: string, scope: string, ready: boolean) {
   const [listing, setListing] = useState<Listing>();
@@ -54,38 +56,102 @@ export function useFiles(projectId: string, scope: string, ready: boolean) {
   return { listing, error };
 }
 
-type FileTreeProps = { listing?: Listing; error: string; selected?: string; onOpen: (path: string) => void };
+/** A file or folder in the tree; the empty path is the workspace itself. */
+export type Entry = { path: string; folder: boolean };
 
-export function FileTree({ listing, error, selected, onOpen }: FileTreeProps) {
-  const tree = useMemo(() => buildTree(listing?.paths ?? []), [listing]);
+type FileTreeProps = {
+  listing?: Listing; error: string; selected?: string; onOpen: (path: string) => void;
+  /** Asks for the actions on an entry, at a place on screen. */
+  onMenu?: (entry: Entry, x: number, y: number) => void;
+};
+
+export function FileTree({ listing, error, selected, onOpen, onMenu }: FileTreeProps) {
+  const tree = useMemo(() => buildTree(listing?.paths ?? [], listing?.folders ?? []), [listing]);
   return (
-    <nav className="min-h-0 flex-1 overflow-auto text-sm">
+    <nav
+      className="min-h-0 flex-1 overflow-auto text-sm"
+      // Right click on empty space acts on the workspace itself.
+      onContextMenu={onMenu && ((e) => {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        onMenu({ path: "", folder: true }, e.clientX, e.clientY);
+      })}
+    >
       {error && <p role="alert" className="text-destructive">{error}</p>}
       {!listing && !error && <p>Loading files…</p>}
       {listing?.truncated && <p className="italic">Too many files; the list is cut off.</p>}
-      <Tree node={tree} prefix="" selected={selected} onOpen={onOpen} />
+      <Tree node={tree} prefix="" selected={selected} onOpen={onOpen} onMenu={onMenu} />
     </nav>
   );
 }
 
-type TreeProps = { node: Node; prefix: string; selected?: string; onOpen: (path: string) => void };
+export function NewButtons({ create }: { create: (kind: "create" | "mkdir") => void }) {
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" onClick={() => create("create")} title="New file">+ File</Button>
+      <Button type="button" variant="outline" size="sm" onClick={() => create("mkdir")} title="New folder">+ Folder</Button>
+    </>
+  );
+}
 
-function Tree({ node, prefix, selected, onOpen }: TreeProps) {
+type TreeProps = Pick<FileTreeProps, "selected" | "onOpen" | "onMenu"> & { node: Node; prefix: string };
+
+/** Right click, the menu key and F2 on the entry, or its button. */
+function menuProps(entry: Entry, onMenu: FileTreeProps["onMenu"]) {
+  if (!onMenu) return {};
+  const at = (element: Element, x?: number, y?: number) => {
+    const box = element.getBoundingClientRect();
+    onMenu(entry, x || box.left + 16, y || box.bottom);
+  };
+  return {
+    onContextMenu: (e: MouseEvent) => {
+      e.preventDefault();
+      at(e.currentTarget, e.clientX, e.clientY);
+    },
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key !== "F2") return;
+      e.preventDefault();
+      at(e.currentTarget);
+    },
+  };
+}
+
+function MenuButton({ entry, onMenu }: { entry: Entry; onMenu: FileTreeProps["onMenu"] }) {
+  if (!onMenu) return null;
+  return (
+    <button
+      type="button" aria-label={`Actions for ${entry.path}`} aria-haspopup="menu"
+      onClick={(e) => {
+        const box = e.currentTarget.getBoundingClientRect();
+        onMenu(entry, box.left, box.bottom);
+      }}
+      className="text-muted-foreground hover:text-foreground min-h-0! shrink-0 px-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+    >
+      ⋯
+    </button>
+  );
+}
+
+function Tree({ node, prefix, selected, onOpen, onMenu }: TreeProps) {
   const entries = [...node].sort(([a, x], [b, y]) => Number(!x) - Number(!y) || a.localeCompare(b));
   return (
     <ul className={prefix ? "pl-3" : undefined}>
       {entries.map(([name, child]) => (
         <li key={name}>
           {child ? (
-            <Folder name={name} node={child} prefix={`${prefix}${name}/`} selected={selected} onOpen={onOpen} />
+            <Folder name={name} node={child} prefix={`${prefix}${name}/`} selected={selected} onOpen={onOpen} onMenu={onMenu} />
           ) : (
-            <button
-              type="button" onClick={() => onOpen(prefix + name)}
-              aria-current={selected === prefix + name || undefined}
-              className="aria-current:bg-muted w-full truncate rounded px-1 text-left hover:underline"
-            >
-              {name}
-            </button>
+            <div className="group flex items-center">
+              <button
+                type="button" onClick={() => onOpen(prefix + name)}
+                aria-current={selected === prefix + name || undefined}
+                className="aria-current:bg-muted min-w-0 grow truncate rounded px-1 text-left hover:underline"
+                {...menuProps({ path: prefix + name, folder: false }, onMenu)}
+              >
+                {name}
+              </button>
+              <MenuButton entry={{ path: prefix + name, folder: false }} onMenu={onMenu} />
+            </div>
           )}
         </li>
       ))}
@@ -96,9 +162,15 @@ function Tree({ node, prefix, selected, onOpen }: TreeProps) {
 /** Renders its children only once opened, so large repositories stay responsive. */
 function Folder({ name, ...props }: TreeProps & { name: string }) {
   const [opened, setOpened] = useState(false);
+  const entry = { path: props.prefix.slice(0, -1), folder: true };
   return (
     <details onToggle={(e) => e.currentTarget.open && setOpened(true)}>
-      <summary className="cursor-pointer truncate px-1">{name}/</summary>
+      <summary className="group cursor-pointer px-1" {...menuProps(entry, props.onMenu)}>
+        <span className="inline-flex w-[calc(100%-1.25rem)] items-center align-top">
+          <span className="min-w-0 grow truncate">{name}/</span>
+          <MenuButton entry={entry} onMenu={props.onMenu} />
+        </span>
+      </summary>
       {opened && <Tree {...props} />}
     </details>
   );

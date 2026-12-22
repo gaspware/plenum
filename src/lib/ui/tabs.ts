@@ -18,6 +18,15 @@ export function closeTab({ paths, active }: Tabs, path: string): Tabs {
   return { paths: left, active: active === path ? (left[at] ?? left[at - 1] ?? "") : active };
 }
 
+/** Whether `path` is `target` or lies in that folder. */
+export const within = (path: string, target: string) => path === target || path.startsWith(`${target}/`);
+
+/** Follows a renamed file or folder. */
+export function moveTabs({ paths, active }: Tabs, from: string, to: string): Tabs {
+  const moved = (path: string) => (within(path, from) ? to + path.slice(from.length) : path);
+  return { paths: [...new Set(paths.map(moved))], active: active && moved(active) };
+}
+
 /** File names, with the folder added where two tabs share a name. */
 export function tabLabels(paths: string[]) {
   const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);

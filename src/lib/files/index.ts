@@ -15,11 +15,23 @@ export async function listFiles(sandbox: Files, projectId: string) {
   const entries = result.stdout.toString().split("\0").slice(0, -1);
   const deleted = new Set(entries.filter((e) => e.startsWith("R ")).map((e) => e.slice(2)));
   const paths = new Set(entries.map((e) => e.slice(2)));
+  const hidden = (folders: string[]) => folders.some((d) => HIDDEN_DIRS.has(d));
+  const empty = await sandbox.exec(projectId, ["sh", "-c", EMPTY_FOLDERS]);
   return {
-    paths: [...paths].filter((p) => !deleted.has(p) && !p.split("/").slice(0, -1).some((d) => HIDDEN_DIRS.has(d))),
+    paths: [...paths].filter((p) => !deleted.has(p) && !hidden(p.split("/").slice(0, -1))),
+    // Git does not track folders, so those without files are listed apart.
+    folders: empty.stdout.toString().split("\0").slice(0, -1).map((p) => p.replace(/^\.\//, ""))
+      .filter((p) => !hidden(p.split("/"))),
     truncated: result.truncated,
   };
 }
+
+/** Empty folders that git does not ignore. */
+export const EMPTY_FOLDERS = `find . \\( -name .git -o -name node_modules -o -name .venv \\) -prune -o -mindepth 1 -type d -empty -print0 |
+  { list=$(mktemp); cat >"$list"
+    ignored=$(git check-ignore -z --stdin <"$list" | tr '\\0' '\\n')
+    tr '\\0' '\\n' <"$list" | if [ -n "$ignored" ]; then grep -vxF -e "$ignored"; else cat; fi | tr '\\n' '\\0'
+    rm -f "$list"; }`;
 
 export type OpenFile = { content: string; version: string } | { notice: string };
 
