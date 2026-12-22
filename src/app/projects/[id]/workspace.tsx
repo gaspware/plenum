@@ -7,16 +7,18 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { onAlertClick } from "@/lib/alerts/browser";
 import { ASK_AI, OPEN_CONVERSATION } from "@/lib/files/signals";
+import { linkWindows } from "@/lib/files/window-link";
 import type { Task } from "@/lib/tasks";
 import { remember } from "@/lib/ui/lists";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
+import { scoped } from "@/lib/ui/scope";
 import { readStored, useStored, writeStored } from "@/lib/ui/stored";
 import { cn } from "@/lib/utils";
 
 import { Changes } from "./changes";
 import { Chat } from "./chat";
 import { CiNotice, CiPanel, useCi } from "./ci";
-import { Editor } from "./editor";
+import { EditorTabs, useTabs } from "./editor-tabs";
 import { FileTree, useFiles } from "./files";
 import { Preview } from "./preview";
 import { Publish } from "./publish";
@@ -52,13 +54,13 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
   const ready = shared || Boolean(conversationId);
   const [mobile, setMobile] = useState<(typeof MOBILE)[number]>("chat");
   const [view, setView] = useState<(typeof VIEWS)[number]>("editor");
-  const [path, setPath] = useState<string>();
-  const [dirty, setDirty] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [planTarget, setPlanTarget] = useState<HTMLElement | null>(null);
   const [hasPlan, setHasPlan] = useState(false);
   const terminalInput = useRef<HTMLInputElement>(null);
   const { listing, error } = useFiles(projectId, scope, ready);
+  const tabs = useTabs(projectId, scope);
+  useEffect(() => linkWindows(projectId, scope), [projectId, scope]);
   const ci = useCi(projectId);
 
   const recentKey = `plenum:recent:${projectId}`;
@@ -68,11 +70,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
   const terminalHeight = useStored("plenum:size:terminal", 224);
 
   function open(next: string) {
-    if (next !== path) {
-      if (dirty && !window.confirm("Discard your unsaved changes?")) return;
-      setDirty(false);
-      setPath(next);
-    }
+    tabs.open(next);
     writeStored(recentKey, remember(readStored<string[]>(recentKey, []), next, MAX_RECENT));
     setView("editor");
     setMobile("editor");
@@ -84,12 +82,21 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
     const next = tasks.find((t) => t.id === id);
     const nextShared = next ? next.shared : tasks.length === 0;
     if (!(shared && nextShared)) {
-      if (dirty && !window.confirm("Discard your unsaved changes?")) return;
-      setDirty(false);
-      setPath(undefined);
+      if (tabs.anyDirty && !window.confirm("Discard your unsaved changes?")) return;
+      tabs.discard();
     }
     setConversationId(id);
     setHasPlan(false);
+  }
+
+  /** Opens the editor window, or brings the open one forward without reloading it. */
+  function popOut() {
+    if (tabs.anyDirty && !window.confirm("Unsaved changes stay in this window. Pop out anyway?")) return;
+    const url = scoped(`/projects/${projectId}/editor`, scope);
+    const popup = window.open("", `plenum-editor:${projectId}:${scope}`, "popup,width=1200,height=800");
+    if (!popup) return window.alert("Your browser blocked the window. Allow pop-ups for Plenum.");
+    if (popup.location.href === "about:blank") popup.location.href = url;
+    popup.focus();
   }
 
   function started(id: string, title: string) {
@@ -164,8 +171,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
         projectId={projectId} tasks={tasks} selected={conversationId} onSelect={select}
         onDeleted={() => {
           setConversationId(undefined);
-          setDirty(false);
-          setPath(undefined);
+          tabs.discard();
           void reload();
         }}
       />
@@ -192,7 +198,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
           <Button type="button" variant="outline" size="sm" title={SHORTCUTS.quickOpen.label} onClick={() => setQuickOpen(true)}>
             Quick open
           </Button>
-          {ready ? <FileTree listing={listing} error={error} selected={path} onOpen={open} /> : <NoCheckout />}
+          {ready ? <FileTree listing={listing} error={error} selected={tabs.active} onOpen={open} /> : <NoCheckout />}
         </section>
         <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
           onResize={(size) => writeStored("plenum:size:tree", size)} />
@@ -218,17 +224,27 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
               ))}
             </div>
             <div className={cn("min-h-0 flex-1 flex-col gap-2 p-2", view === "editor" ? "flex" : "hidden")}>
-              {recent.length > 0 && (
-                <select
-                  aria-label="Recent files" value="" onChange={(e) => open(e.target.value)}
-                  className="bg-background max-w-full self-start rounded-md border p-1 text-sm"
-                >
-                  <option value="" disabled>Recent files</option>
-                  {recent.filter((p) => !listing || listing.paths.includes(p)).map((p) => <option key={p}>{p}</option>)}
-                </select>
-              )}
-              {path ? (
-                <Editor key={`${scope}:${path}`} scope={scope} projectId={projectId} path={path} onDirty={setDirty} />
+              <div className="flex gap-2">
+                {recent.length > 0 && (
+                  <select
+                    aria-label="Recent files" value="" onChange={(e) => open(e.target.value)}
+                    className="bg-background min-w-0 rounded-md border p-1 text-sm"
+                  >
+                    <option value="" disabled>Recent files</option>
+                    {recent.filter((p) => !listing || listing.paths.includes(p)).map((p) => <option key={p}>{p}</option>)}
+                  </select>
+                )}
+                {ready && (
+                  <Button
+                    type="button" variant="outline" size="sm" className="ml-auto hidden lg:inline-flex"
+                    title="Open the editor in its own window" onClick={popOut}
+                  >
+                    Pop out
+                  </Button>
+                )}
+              </div>
+              {ready && tabs.paths.length > 0 ? (
+                <EditorTabs key={scope} projectId={projectId} scope={scope} tabs={tabs} />
               ) : !ready ? <NoCheckout /> : (
                 <p className="text-muted-foreground text-sm">
                   Pick a file from Files, or press {SHORTCUTS.quickOpen.label} to search.

@@ -8,6 +8,7 @@ import { SHORTCUTS } from "@/lib/ui/shortcuts";
 const ROWS = [
   ["Find a file", SHORTCUTS.quickOpen.label],
   ["Save the file", SHORTCUTS.save.label],
+  ["Close the file", SHORTCUTS.closeTab.label],
   ["Send the message", "Ctrl/⌘+Enter"],
   ["Stop the run", SHORTCUTS.stop.label],
   ["Plan mode on or off", SHORTCUTS.planMode.label],

@@ -7,6 +7,8 @@ export const SHORTCUTS = {
   save: { code: "KeyS", key: "s", mod: true, label: "Ctrl/⌘+S" },
   quickOpen: { code: "KeyP", key: "p", mod: true, label: "Ctrl/⌘+P" },
   stop: { code: "Period", key: ".", mod: true, label: "Ctrl/⌘+." },
+  // Browsers keep Ctrl+W for themselves.
+  closeTab: { code: "KeyW", alt: true, label: "Alt+W" },
   planMode: { code: "KeyP", alt: true, label: "Alt+P" },
   terminal: { code: "Backquote", ctrl: true, label: "Ctrl+`" },
 } as const;
