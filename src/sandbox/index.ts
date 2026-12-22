@@ -36,6 +36,11 @@ export function sandboxNames(projectId: string) {
   };
 }
 
+// Ids are never reused. Stops a late request from bringing a deleted project's sandbox back.
+const removed = new Set<string>();
+/** Keeps `ensure` and `remove` apart without waiting for commands that hold the write lock. */
+const lifecycle = <T>(projectId: string, task: () => Promise<T>) => withWriteLock(`lifecycle:${projectId}`, task);
+
 export class Sandboxes {
   private docker: Docker;
 
@@ -44,7 +49,14 @@ export class Sandboxes {
   }
 
   /** Creates whatever is missing and starts the container. */
-  async ensure(projectId: string): Promise<void> {
+  ensure(projectId: string): Promise<void> {
+    return lifecycle(projectId, () => {
+      if (removed.has(projectId)) throw new Error("The project was deleted.");
+      return this.create(projectId);
+    });
+  }
+
+  private async create(projectId: string): Promise<void> {
     const names = sandboxNames(projectId);
     const Labels = { "plenum.project": projectId };
     await this.docker.call("POST", "/volumes/create", { Name: names.volume, Labels });
@@ -97,7 +109,14 @@ export class Sandboxes {
   }
 
   /** Deletes the container, network, and workspace volume. */
-  async remove(projectId: string): Promise<void> {
+  remove(projectId: string): Promise<void> {
+    return lifecycle(projectId, async () => {
+      await this.destroy(projectId);
+      removed.add(projectId);
+    });
+  }
+
+  private async destroy(projectId: string): Promise<void> {
     const names = sandboxNames(projectId);
     await this.docker.call("DELETE", `/containers/${names.container}?force=true`, undefined, [404]);
     await this.docker.call("DELETE", `/networks/${names.network}`, undefined, [404]);

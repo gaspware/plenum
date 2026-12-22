@@ -8,8 +8,12 @@ import type { Message, Partial, StoredEvent } from "@/lib/runs/events";
 
 import { PlanApproval } from "./plan";
 
-export function Chat({ projectId, initialConversationId }: { projectId: string; initialConversationId?: string }) {
-  const [conversationId, setConversationId] = useState(initialConversationId);
+type Conversation = { id: string; title: string };
+
+export function Chat({ projectId, initialConversations }: { projectId: string; initialConversations: Conversation[] }) {
+  const [conversations, setConversations] = useState(initialConversations);
+  // Undefined: a new conversation, created by its first message.
+  const [conversationId, setConversationId] = useState<string | undefined>(initialConversations[0]?.id);
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [partial, setPartial] = useState<Partial>(null);
   const [draft, setDraft] = useState("");
@@ -42,6 +46,14 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
     if (changed) window.dispatchEvent(new Event(FILES_CHANGED));
   }, [changed]);
 
+  function show(id?: string) {
+    setConversationId(id);
+    setEvents([]);
+    setPartial(null);
+    setPlanMode(undefined);
+    setError("");
+  }
+
   async function send(event: FormEvent) {
     event.preventDefault();
     if (await start(draft, planMode ? "plan" : "implement")) setDraft("");
@@ -58,7 +70,9 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
       setError((await response?.text()) || "Could not start the run.");
       return false;
     }
-    setConversationId((await response.json()).conversationId);
+    const { conversationId: id } = (await response.json()) as { conversationId: string };
+    setConversations((all) => (all.some((c) => c.id === id) ? all : [{ id, title: message.slice(0, 80) }, ...all]));
+    setConversationId(id);
     return true;
   }
 
@@ -74,6 +88,20 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
 
   return (
     <>
+      <div className="flex items-center gap-2">
+        <select
+          aria-label="Conversation" value={conversationId ?? ""} onChange={(e) => show(e.target.value || undefined)}
+          className="min-w-0 grow rounded-md border p-2 text-sm"
+        >
+          <option value="">New conversation</option>
+          {conversations.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+        </select>
+        {conversationId && (
+          <a className="text-sm underline" href={`/api/projects/${projectId}/export?conversation=${conversationId}`}>
+            Export
+          </a>
+        )}
+      </div>
       <ol className="flex-1 space-y-3" aria-live="polite">
         {events.map((e) => <Entry key={e.id} event={e} />)}
         {partial && (

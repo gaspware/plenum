@@ -152,3 +152,20 @@ export const modelUsage = pgTable(
   },
   (t) => [index().on(t.projectId), index().on(t.runId)],
 );
+
+export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair"]);
+
+/** Kept after its project is deleted, so the project is not a foreign key. */
+export const auditEvents = pgTable(
+  "audit_events",
+  {
+    id: bigserial({ mode: "number" }).primaryKey(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    projectId: uuid().notNull(),
+    repository: text().notNull(),
+    type: auditType().notNull(),
+    detail: text().notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.userId, t.id)],
+);

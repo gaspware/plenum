@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { findOwnProject } from "@/lib/agents/project";
 import { getCurrentUser } from "@/lib/auth/current-user";
-import { findConversation } from "@/lib/runs/engine";
+import { listConversations } from "@/lib/runs/conversations";
 
 import { Changes } from "./changes";
 import { Chat } from "./chat";
@@ -20,7 +20,7 @@ export default async function Workspace({ params }: PageProps<"/projects/[id]">)
   const db = getDb();
   const project = await findOwnProject(db, (await params).id, user.id);
   if (!project) notFound();
-  const conversation = await findConversation(db, project.id);
+  const conversations = await listConversations(db, project.id);
   return (
     <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-6">
       <header className="flex flex-wrap items-baseline gap-4">
@@ -34,7 +34,7 @@ export default async function Workspace({ params }: PageProps<"/projects/[id]">)
       <div className="grid flex-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <FileBrowser projectId={project.id} />
         <div className="flex min-w-0 flex-col gap-4">
-          <Chat projectId={project.id} initialConversationId={conversation?.id} />
+          <Chat projectId={project.id} initialConversations={conversations} />
         </div>
       </div>
       <Terminal projectId={project.id} />
