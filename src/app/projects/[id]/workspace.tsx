@@ -1,0 +1,172 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+
+import { ThemeToggle } from "@/components/theme-toggle";
+import { Button } from "@/components/ui/button";
+import { ASK_AI } from "@/lib/files/signals";
+import { remember } from "@/lib/ui/lists";
+import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
+import { readStored, useStored, writeStored } from "@/lib/ui/stored";
+import { cn } from "@/lib/utils";
+
+import { Changes } from "./changes";
+import { Chat } from "./chat";
+import { Editor } from "./editor";
+import { FileTree, useFiles } from "./files";
+import { Publish } from "./publish";
+import { QuickOpen } from "./quick-open";
+import { ResizeHandle } from "./resize-handle";
+import { Terminal } from "./terminal";
+
+/** What a narrow screen shows, one at a time. */
+const MOBILE = ["files", "editor", "terminal", "chat"] as const;
+/** The tabs of the editor area. */
+const VIEWS = ["editor", "plan", "changes", "github"] as const;
+const MAX_RECENT = 10;
+
+type Props = { projectId: string; repository: string; branch: string; conversations: { id: string; title: string }[] };
+
+export function Workspace({ projectId, repository, branch, conversations }: Props) {
+  const [mobile, setMobile] = useState<(typeof MOBILE)[number]>("chat");
+  const [view, setView] = useState<(typeof VIEWS)[number]>("editor");
+  const [path, setPath] = useState<string>();
+  const [dirty, setDirty] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [planTarget, setPlanTarget] = useState<HTMLElement | null>(null);
+  const [hasPlan, setHasPlan] = useState(false);
+  const terminalInput = useRef<HTMLInputElement>(null);
+  const { listing, error } = useFiles(projectId);
+
+  const recentKey = `plenum:recent:${projectId}`;
+  const recent = useStored<string[]>(recentKey, []);
+  const treeWidth = useStored("plenum:size:tree", 224);
+  const chatWidth = useStored("plenum:size:chat", 384);
+  const terminalHeight = useStored("plenum:size:terminal", 224);
+
+  function open(next: string) {
+    if (next !== path) {
+      if (dirty && !window.confirm("Discard your unsaved changes?")) return;
+      setDirty(false);
+      setPath(next);
+    }
+    writeStored(recentKey, remember(readStored<string[]>(recentKey, []), next, MAX_RECENT));
+    setView("editor");
+    setMobile("editor");
+  }
+
+  useShortcut("quickOpen", () => setQuickOpen(true));
+  useShortcut("terminal", () => {
+    setMobile("terminal");
+    requestAnimationFrame(() => terminalInput.current?.focus());
+  });
+
+  useEffect(() => {
+    const show = () => setMobile("chat");
+    window.addEventListener(ASK_AI, show);
+    return () => window.removeEventListener(ASK_AI, show);
+  }, []);
+
+  const showPlan = useCallback(() => {
+    setView("plan");
+    setMobile("editor");
+  }, []);
+
+  const panel = (shown: boolean) => cn("min-h-0 min-w-0 flex-col lg:flex", shown ? "flex" : "hidden");
+  const sizes = {
+    "--tree": `${treeWidth}px`,
+    "--chat": `${chatWidth}px`,
+    "--terminal": `${terminalHeight}px`,
+  } as CSSProperties;
+
+  return (
+    <main className="flex h-dvh w-full flex-col overflow-hidden">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-2">
+        <h1 className="min-w-0 truncate font-semibold">{repository}</h1>
+        <span className="text-muted-foreground truncate text-sm">{branch}</span>
+        <span className="ml-auto" />
+        <ThemeToggle />
+        <a className="text-sm underline" href={`/projects/${projectId}/settings`}>Settings</a>
+        <Link className="text-sm underline" href="/">Projects</Link>
+      </header>
+      <nav aria-label="Panels" className="grid grid-cols-4 border-b lg:hidden">
+        {MOBILE.map((name) => (
+          <button
+            key={name} type="button" aria-current={mobile === name || undefined} onClick={() => setMobile(name)}
+            className="aria-current:border-foreground border-b-2 border-transparent py-2 text-sm capitalize"
+          >
+            {name}
+          </button>
+        ))}
+      </nav>
+      <div
+        style={sizes}
+        className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(8rem,var(--tree))_auto_minmax(0,1fr)_auto_minmax(14rem,var(--chat))] lg:grid-rows-[minmax(0,1fr)]"
+      >
+        <section aria-label="Files" className={cn(panel(mobile === "files"), "flex-1 gap-2 p-2")}>
+          <Button type="button" variant="outline" size="sm" title={SHORTCUTS.quickOpen.label} onClick={() => setQuickOpen(true)}>
+            Quick open
+          </Button>
+          <FileTree listing={listing} error={error} selected={path} onOpen={open} />
+        </section>
+        <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
+          onResize={(size) => writeStored("plenum:size:tree", size)} />
+        <div className={cn(panel(mobile === "editor" || mobile === "terminal"), "flex-1")}>
+          <section aria-label="Editor" className={cn(panel(mobile === "editor"), "flex-1")}>
+            <div role="tablist" className="flex gap-1 border-b px-2">
+              {VIEWS.map((name) => (
+                <button
+                  key={name} type="button" role="tab" aria-selected={view === name} onClick={() => setView(name)}
+                  className="aria-selected:border-foreground border-b-2 border-transparent px-2 py-1 text-sm capitalize"
+                >
+                  {name === "github" ? "GitHub" : name}{name === "plan" && hasPlan && " •"}
+                </button>
+              ))}
+            </div>
+            <div className={cn("min-h-0 flex-1 flex-col gap-2 p-2", view === "editor" ? "flex" : "hidden")}>
+              {recent.length > 0 && (
+                <select
+                  aria-label="Recent files" value="" onChange={(e) => open(e.target.value)}
+                  className="bg-background max-w-full self-start rounded-md border p-1 text-sm"
+                >
+                  <option value="" disabled>Recent files</option>
+                  {recent.filter((p) => !listing || listing.paths.includes(p)).map((p) => <option key={p}>{p}</option>)}
+                </select>
+              )}
+              {path ? (
+                <Editor key={path} projectId={projectId} path={path} onDirty={setDirty} />
+              ) : (
+                <p className="text-muted-foreground text-sm">Select a file to open it.</p>
+              )}
+            </div>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "plan" && "hidden")}>
+              <div ref={setPlanTarget} />
+              {!hasPlan && <p className="text-muted-foreground text-sm">No plan is waiting for approval.</p>}
+            </div>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "changes" && "hidden")}>
+              <Changes projectId={projectId} active={view === "changes"} />
+            </div>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "github" && "hidden")}>
+              <Publish projectId={projectId} active={view === "github"} />
+            </div>
+          </section>
+          <ResizeHandle label="Terminal height" axis="y" direction={-1} size={terminalHeight} min={96} max={640}
+            onResize={(size) => writeStored("plenum:size:terminal", size)} />
+          <div className={cn(panel(mobile === "terminal"), "flex-1 p-2 lg:h-(--terminal) lg:flex-none")}>
+            <Terminal projectId={projectId} inputRef={terminalInput} />
+          </div>
+        </div>
+        <ResizeHandle label="Chat width" axis="x" direction={-1} size={chatWidth} min={224} max={720}
+          onResize={(size) => writeStored("plenum:size:chat", size)} />
+        <section aria-label="Chat" className={cn(panel(mobile === "chat"), "flex-1 gap-2 p-2")}>
+          <Chat
+            projectId={projectId} initialConversations={conversations}
+            planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan}
+          />
+        </section>
+      </div>
+      {quickOpen && <QuickOpen paths={listing?.paths ?? []} onOpen={open} onClose={() => setQuickOpen(false)} />}
+    </main>
+  );
+}

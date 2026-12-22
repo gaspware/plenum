@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 
 type Status = { behind: number; dirty: boolean; baseBranch: string; pullRequest: string | null };
 
-export function Publish({ projectId }: { projectId: string }) {
+export function Publish({ projectId, active }: { projectId: string; active: boolean }) {
   const [status, setStatus] = useState<Status>();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -32,6 +32,25 @@ export function Publish({ projectId }: { projectId: string }) {
     await action();
     setBusy(false);
   }
+
+  // Loads each time the tab is opened.
+  useEffect(() => {
+    if (!active) return;
+    let closed = false;
+    void fetch(`/api/projects/${projectId}/github`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "status" }),
+    })
+      .then(async (response) => {
+        if (closed) return;
+        if (!response.ok) return setNotice((await response.text()) || "Request failed.");
+        setStatus(await response.json());
+        setNotice("");
+      })
+      .catch(() => setNotice("Request failed."));
+    return () => { closed = true; };
+  }, [active, projectId]);
 
   const update = () => act(async () => {
     // Ask again: the tree may have changed since the panel loaded.
@@ -62,8 +81,7 @@ export function Publish({ projectId }: { projectId: string }) {
   };
 
   return (
-    <details onToggle={(e) => { if (e.currentTarget.open) void act(load); }} className="space-y-2">
-      <summary className="cursor-pointer font-medium">GitHub</summary>
+    <div className="space-y-2">
       <div className="flex gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
         <Button type="button" disabled={busy} onClick={() => void push()}>Push</Button>
@@ -93,6 +111,6 @@ export function Publish({ projectId }: { projectId: string }) {
           <Button type="submit" disabled={busy} className="self-start">Create pull request</Button>
         </form>
       )}
-    </details>
+    </div>
   );
 }
