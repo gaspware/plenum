@@ -1,13 +1,12 @@
 /**
- * TypeScript code intelligence: a language server inside the sandbox, spoken to from here. The
- * browser asks single questions and sends the text it asks about, so any window can use the one
- * server. Everything the server says comes from repository code and is treated as untrusted data.
+ * Code intelligence: language servers inside the sandbox, spoken to from here. The browser asks
+ * single questions and sends the text it asks about, so any window can use them. Everything the server says comes from repository code and is treated as untrusted data.
  */
 import { randomUUID } from "node:crypto";
 import type { Duplex } from "node:stream";
 
 import { every } from "@/lib/schedule/ticker";
-import type { Sandboxes } from "@/sandbox";
+import type { LanguageServer, Sandboxes } from "@/sandbox";
 import * as sandboxUse from "@/sandbox/limit";
 import { withWriteLock } from "@/sandbox/lock";
 import { WORKSPACE, workspacePath } from "@/sandbox/paths";
@@ -17,7 +16,7 @@ import { frame, reader } from "./wire";
 
 export type LspSandbox = Pick<Sandboxes, "ensure" | "exec" | "readFile" | "writeFile" | "languageServer" | "stopLanguageServers">;
 
-/** One server at a time: each can take half a gigabyte of its sandbox. */
+/** One server of each kind at a time: TypeScript can take half a gigabyte of its sandbox. */
 const IDLE_MS = 10 * 60_000;
 const ANSWER_MS = 20_000;
 /** How often the workspace is looked through for changes made outside the editor. */
@@ -27,7 +26,10 @@ const MAX_ITEMS = 200;
 export const LANGUAGES: Record<string, string> = {
   ts: "typescript", mts: "typescript", cts: "typescript", tsx: "typescriptreact",
   js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascriptreact",
+  py: "python", pyi: "python",
 };
+const languageOf = (path: string) => LANGUAGES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()];
+const serverOf = (path: string): LanguageServer => (languageOf(path) === "python" ? "python" : "typescript");
 
 export class MissingServerError extends Error {
   constructor() {
@@ -37,6 +39,7 @@ export class MissingServerError extends Error {
 }
 
 type Session = {
+  server: LanguageServer;
   id: string;
   checkout: string;
   sandbox: LspSandbox;
@@ -44,7 +47,7 @@ type Session = {
   next: number;
   waiting: Map<number, (message: Record<string, unknown>) => void>;
   /** The text the server holds for each document the editor sent. */
-  open: Map<string, { text: string; version: number }>;
+  open: Map<string, { text: string; version: number; stale?: boolean }>;
   /** Modification times of the source files, to notice outside changes. */
   files?: Map<string, string>;
   lookedAt: number;
@@ -52,8 +55,9 @@ type Session = {
   closed: boolean;
 };
 
-const shared = globalThis as { plenumLsp?: { current?: Session; queue: Promise<unknown> } };
-const state = (shared.plenumLsp ??= { queue: Promise.resolve() });
+type Running = Partial<Record<LanguageServer, Session>>;
+const shared = globalThis as { plenumLanguageServers?: { running: Running; queue: Promise<unknown> } };
+const state = (shared.plenumLanguageServers ??= { running: {}, queue: Promise.resolve() });
 
 /** One request at a time: starting, stopping and the document state must not interleave. */
 function serial<T>(task: () => Promise<T>): Promise<T> {
@@ -100,35 +104,44 @@ function request(session: Session, method: string, params: object) {
 function end(session: Session) {
   if (session.closed) return;
   session.closed = true;
-  if (state.current === session) state.current = undefined;
+  if (state.running[session.server] === session) delete state.running[session.server];
   for (const answer of [...session.waiting.values()]) answer({ error: { message: "The language server stopped." } });
 }
 
 async function stop(session: Session) {
   end(session);
-  await session.sandbox.stopLanguageServers(session.checkout)
+  await session.sandbox.stopLanguageServers(session.checkout, session.server)
     .catch((error: Error) => console.error("Could not stop the language server:", error.message));
   session.stream.destroy();
 }
 
-async function start(sandbox: LspSandbox, checkout: string) {
-  if (state.current) await stop(state.current);
+/** The project's virtual environment, where its packages are. */
+const FIND_PYTHON = `for p in .venv/bin/python venv/bin/python; do [ -x "$p" ] && { echo "$PWD/$p"; break; }; done; true`;
+
+async function start(sandbox: LspSandbox, checkout: string, server: LanguageServer) {
+  const old = state.running[server];
+  if (old) await stop(old);
   await sandbox.ensure(checkout);
   // Servers left by an earlier run of the app.
-  await sandbox.stopLanguageServers(checkout).catch(() => {});
+  await sandbox.stopLanguageServers(checkout, server).catch(() => {});
   const id = randomUUID();
-  const stream = await sandbox.languageServer(checkout, id);
+  const stream = await sandbox.languageServer(checkout, id, server);
   if (!stream) throw new MissingServerError();
   const session: Session = {
-    id, checkout, sandbox, stream, next: 0, waiting: new Map(), open: new Map(), lookedAt: 0, usedAt: Date.now(), closed: false,
+    server, id, checkout, sandbox, stream, next: 0, waiting: new Map(), open: new Map(), lookedAt: 0, usedAt: Date.now(), closed: false,
   };
+  const python = server === "python"
+    ? (await sandbox.exec(checkout, ["sh", "-c", FIND_PYTHON])).stdout.toString().trim()
+    : "";
+  const setting = (section?: string) => (section === "python" && python ? { pythonPath: python } : null);
   const receive = reader(
     (message) => {
       if (typeof message.method !== "string") return session.waiting.get(message.id as number)?.(message);
       // The server's own requests (registrations, settings) need an answer, not an action.
       if (message.id !== undefined) {
-        const items = (message.params as { items?: unknown[] } | undefined)?.items;
-        send(session, { id: message.id, result: message.method === "workspace/configuration" ? (items ?? []).map(() => null) : null });
+        const items = (message.params as { items?: { section?: string }[] } | undefined)?.items;
+        const result = message.method === "workspace/configuration" ? (items ?? []).map((item) => setting(item.section)) : null;
+        send(session, { id: message.id, result });
       }
     },
     () => void stop(session),
@@ -139,7 +152,9 @@ async function start(sandbox: LspSandbox, checkout: string) {
   await request(session, "initialize", {
     processId: null,
     rootUri: `file://${WORKSPACE}`,
+    workspaceFolders: [{ uri: `file://${WORKSPACE}`, name: "workspace" }],
     capabilities: {
+      workspace: { configuration: true, didChangeWatchedFiles: { dynamicRegistration: true } },
       textDocument: {
         hover: { contentFormat: ["plaintext"] },
         completion: { completionItem: { snippetSupport: false, documentationFormat: ["plaintext"] } },
@@ -148,17 +163,19 @@ async function start(sandbox: LspSandbox, checkout: string) {
     },
   });
   notify(session, "initialized", {});
-  state.current = session;
+  state.running[server] = session;
   every("language-server-idle", 60_000, async () => {
-    const idle = state.current;
-    if (idle && Date.now() - idle.usedAt >= IDLE_MS) await serial(() => stop(idle));
+    for (const idle of Object.values(state.running)) {
+      if (Date.now() - idle.usedAt >= IDLE_MS) await serial(() => stop(idle));
+    }
   });
   return session;
 }
 
 /** Sources, their settings and installed package lists. */
-const LIST = `find . \\( -name .git -o -name node_modules -o -name .next \\) -prune -o -type f \\( \
--name '*.[cm]ts' -o -name '*.[cm]js' -o -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' -o -name '*.json' \\) \
+const LIST = `find . \\( -name .git -o -name node_modules -o -name .next -o -name .venv -o -name venv -o -name __pycache__ \\) -prune -o -type f \\( \
+-name '*.[cm]ts' -o -name '*.[cm]js' -o -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' -o -name '*.json' \
+-o -name '*.py' -o -name '*.pyi' -o -name '*.toml' \\) \
 -printf '%P\\0%T@\\0' | head -z -n 40000`;
 
 /**
@@ -182,6 +199,8 @@ async function lookForChanges(session: Session) {
   ];
   if (!changes.length) return;
   for (const { path } of changes) close(session, path);
+  // Pyright keeps a file's old errors until that file changes too.
+  if (session.server === "python") for (const known of session.open.values()) known.stale = true;
   notify(session, "workspace/didChangeWatchedFiles", { changes: changes.map(({ path, type }) => ({ uri: uri(path), type })) });
 }
 
@@ -191,14 +210,18 @@ function close(session: Session, path: string) {
 
 function sync(session: Session, path: string, text: string) {
   const known = session.open.get(path);
-  if (known?.text === text) return;
+  if (known?.text === text && !known.stale) return;
   const version = (known?.version ?? 0) + 1;
   session.open.set(path, { text, version });
   if (known) {
     notify(session, "textDocument/didChange", { textDocument: { uri: uri(path), version }, contentChanges: [{ text }] });
   } else {
-    const languageId = LANGUAGES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()];
-    notify(session, "textDocument/didOpen", { textDocument: { uri: uri(path), languageId, version, text } });
+    notify(session, "textDocument/didOpen", { textDocument: { uri: uri(path), languageId: languageOf(path), version, text } });
+    // As above: opening alone can show errors from before a change on disk.
+    if (session.server === "python") {
+      session.open.set(path, { text, version: version + 1 });
+      notify(session, "textDocument/didChange", { textDocument: { uri: uri(path), version: version + 1 }, contentChanges: [{ text }] });
+    }
   }
 }
 
@@ -268,7 +291,7 @@ async function rename(session: Session, question: Question, at: object) {
   if (!entries.length) throw new Error("This cannot be renamed.");
   const files = entries.map(([target, edits]) => {
     const path = pathOf(target);
-    if (!path || path.split("/").includes("node_modules")) {
+    if (!path || path.split("/").some((part) => ["node_modules", ".venv", "venv", "site-packages"].includes(part))) {
       throw new Error("This is also used in a dependency or outside the project, so it was not renamed.");
     }
     return { path, edits: edits.map((e): TextEdit => ({ start: position(e.range.start), end: position(e.range.end), newText: String(e.newText) })) };
@@ -292,8 +315,9 @@ async function rename(session: Session, question: Question, at: object) {
 export function ask(sandbox: LspSandbox, checkout: string, question: Question) {
   return serial(async () => {
     const path = workspacePath(question.path);
-    let session = state.current;
-    if (!session || session.checkout !== checkout) session = await start(sandbox, checkout);
+    const server = serverOf(path);
+    let session = state.running[server];
+    if (!session || session.checkout !== checkout) session = await start(sandbox, checkout, server);
     session.usedAt = Date.now();
     sandboxUse.touch(checkout);
     // Typing may reuse a recent look; everything else must see what is on disk now.
@@ -353,7 +377,11 @@ export function ask(sandbox: LspSandbox, checkout: string, question: Question) {
 /** The editor closed a file: its unsaved text no longer counts. */
 export const forget = (checkout: string, path: string) =>
   serial(async () => {
-    if (state.current?.checkout === checkout) close(state.current, workspacePath(path));
+    const session = state.running[serverOf(path)];
+    if (session?.checkout === checkout) close(session, workspacePath(path));
   });
 
-export const stopLanguageServer = () => serial(async () => void (state.current && (await stop(state.current))));
+export const stopLanguageServers = () =>
+  serial(async () => {
+    for (const session of Object.values(state.running)) await stop(session);
+  });

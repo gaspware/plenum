@@ -1,6 +1,6 @@
 "use client";
 
-/** Code intelligence for one open TypeScript or JavaScript file; see src/lib/lsp/server.ts. */
+/** Code intelligence for one open TypeScript, JavaScript or Python file; see src/lib/lsp/server.ts. */
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { forceLinting, linter, lintGutter, type Diagnostic as Mark } from "@codemirror/lint";
 import { Prec, StateEffect, type Extension, type Text } from "@codemirror/state";
@@ -18,7 +18,7 @@ import { useStored, writeStored } from "@/lib/ui/stored";
 
 import type { Place } from "./search";
 
-export const SUPPORTED = /\.([cm]?[jt]s|[jt]sx)$/i;
+export const SUPPORTED = /\.([cm]?[jt]s|[jt]sx|pyi?)$/i;
 
 /** The protocol's completion kinds, as the icons CodeMirror has. */
 const ICONS: Record<number, string> = {
@@ -51,7 +51,10 @@ type Props = {
 };
 
 export function Intelligence({ projectId, scope, path, view, loaded, configure, unsaved, onOpen, focused }: Props) {
-  const key = `plenum:lsp:${projectId}`;
+  // Each language is switched on by itself, as each server takes memory of its own.
+  const python = /\.pyi?$/i.test(path);
+  const language = python ? "Python" : "TypeScript";
+  const key = `plenum:lsp${python ? "-py" : ""}:${projectId}`;
   const enabled = useStored(key, false);
   const [busy, setBusy] = useState("");
   /** What an action came to, and what is wrong with the server; background answers only clear the latter. */
@@ -133,7 +136,7 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
 
     const problems = linter(
       async (target) => {
-        if (!ready) setBusy("Starting TypeScript…");
+        if (!ready) setBusy(`Starting ${language}…`);
         const result = await ask<{ diagnostics: Diagnostic[] }>("diagnostics", target, 0);
         if (!closed) setBusy("");
         const { doc } = target.state;
@@ -260,10 +263,10 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
       setReferences(undefined);
       setRenaming(undefined);
     };
-  }, [enabled, loaded, projectId, scope, path, view, configure]);
+  }, [enabled, loaded, projectId, scope, path, view, configure, language]);
 
   useCommands(() => (focused ? [
-    { title: `TypeScript ${enabled ? "off" : "on"}`, run: () => writeStored(key, !enabled) },
+    { title: `${language} ${enabled ? "off" : "on"}`, run: () => writeStored(key, !enabled) },
     ...(enabled ? [
       { title: "Go to definition", keys: "F12", run: () => actions.current?.definition() },
       { title: "Find references", keys: "Shift+F12", run: () => actions.current?.references() },
@@ -281,10 +284,10 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
       <div className="flex flex-wrap items-center gap-1 sm:gap-2">
         <Button
           type="button" size="sm" variant={enabled ? "secondary" : "outline"} aria-pressed={enabled} className="max-sm:px-1.5"
-          title="Code intelligence for TypeScript and JavaScript: errors, completion and navigation. Uses up to 500 MB in the sandbox."
+          title={`Code intelligence for ${python ? "Python" : "TypeScript and JavaScript"}: errors, completion and navigation. Uses up to ${python ? "a few hundred" : "500"} MB in the sandbox.`}
           onClick={() => writeStored(key, !enabled)}
         >
-          TypeScript {enabled ? "on" : "off"}
+          {language} {enabled ? "on" : "off"}
         </Button>
         {enabled && (
           <>
