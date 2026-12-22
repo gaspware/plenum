@@ -27,6 +27,7 @@
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.3",
     "ai": "^7.1.17",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

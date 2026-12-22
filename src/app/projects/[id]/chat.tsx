@@ -1,16 +1,29 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
 import type { Message, Partial, StoredEvent } from "@/lib/runs/events";
+import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 
 import { PlanApproval } from "./plan";
 
 type Conversation = { id: string; title: string };
 
-export function Chat({ projectId, initialConversations }: { projectId: string; initialConversations: Conversation[] }) {
+const ENDED = { done: "Run finished.", failed: "Run failed.", stopped: "Run stopped." };
+
+type Props = {
+  projectId: string;
+  initialConversations: Conversation[];
+  /** Where the editor area's Plan tab wants the plan. */
+  planTarget: HTMLElement | null;
+  onPlanChange: (open: boolean) => void;
+  onShowPlan: () => void;
+};
+
+export function Chat({ projectId, initialConversations, planTarget, onPlanChange, onShowPlan }: Props) {
   const [conversations, setConversations] = useState(initialConversations);
   // Undefined: a new conversation, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(initialConversations[0]?.id);
@@ -18,6 +31,12 @@ export function Chat({ projectId, initialConversations }: { projectId: string; i
   const [partial, setPartial] = useState<Partial>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  /** False while a stored conversation is being replayed, so old runs raise no notice. */
+  const live = useRef(!initialConversations.length);
+  const list = useRef<HTMLOListElement>(null);
+  /** Follow new messages unless the user has scrolled up. */
+  const follow = useRef(true);
   const running = events.findLast((e) => e.type === "status")?.status === "running";
   const [chosenPlanMode, setPlanMode] = useState<boolean>();
   const lastUser = events.findLast((e) => e.type === "user");
@@ -31,9 +50,13 @@ export function Chat({ projectId, initialConversations }: { projectId: string; i
     const source = new EventSource(`/api/projects/${projectId}/events?conversation=${conversationId}`);
     source.onmessage = ({ data }) => {
       const message = JSON.parse(data) as Message;
-      if ("partial" in message) setPartial(message.partial);
-      else {
+      if ("partial" in message) {
+        // The server sends the streamed text only after the stored events.
+        live.current = true;
+        setPartial(message.partial);
+      } else {
         const { event } = message;
+        if (live.current && event.type === "status") setNotice(event.status === "running" ? "" : ENDED[event.status]);
         setEvents((all) => (all.some((e) => e.id === event.id) ? all : [...all, event]));
       }
     };
@@ -46,12 +69,26 @@ export function Chat({ projectId, initialConversations }: { projectId: string; i
     if (changed) window.dispatchEvent(new Event(FILES_CHANGED));
   }, [changed]);
 
+  const hasPlan = Boolean(openPlan);
+  useEffect(() => onPlanChange(hasPlan), [hasPlan, onPlanChange]);
+
+  useEffect(() => {
+    if (follow.current) list.current?.scrollTo(0, list.current.scrollHeight);
+  }, [events, partial]);
+
+  const stop = () => void fetch(`/api/projects/${projectId}/stop`, { method: "POST" });
+  useShortcut("stop", () => running && stop());
+  useShortcut("planMode", () => setPlanMode(!planMode));
+
   function show(id?: string) {
     setConversationId(id);
     setEvents([]);
     setPartial(null);
     setPlanMode(undefined);
     setError("");
+    setNotice("");
+    live.current = !id;
+    follow.current = true;
   }
 
   async function send(event: FormEvent) {
@@ -102,7 +139,10 @@ export function Chat({ projectId, initialConversations }: { projectId: string; i
           </a>
         )}
       </div>
-      <ol className="flex-1 space-y-3" aria-live="polite">
+      <ol
+        ref={list} className="min-h-0 flex-1 space-y-3 overflow-auto" aria-live="polite"
+        onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
+      >
         {events.map((e) => <Entry key={e.id} event={e} />)}
         {partial && (
           <li>
@@ -112,29 +152,37 @@ export function Chat({ projectId, initialConversations }: { projectId: string; i
         )}
       </ol>
       {openPlan && (
+        <Button type="button" variant="outline" onClick={onShowPlan}>Review plan</Button>
+      )}
+      {openPlan && planTarget && createPortal(
         <PlanApproval
           key={openPlan.id}
           content={openPlan.content}
           onApprove={async (content) => {
             if (await start(`Implement this approved plan:\n\n${content}`, "implement")) setPlanMode(false);
           }}
-        />
+        />,
+        planTarget,
+      )}
+      {notice && createPortal(
+        <div role="status" className="bg-popover fixed top-3 right-3 z-50 flex items-center gap-3 rounded-md border px-3 py-2 text-sm shadow-lg">
+          {notice}
+          <Button type="button" size="sm" variant="ghost" onClick={() => setNotice("")}>Dismiss</Button>
+        </div>,
+        document.body,
       )}
       {error && <p role="alert" className="text-destructive">{error}</p>}
-      <form onSubmit={send} className="flex items-end gap-2">
+      <form onSubmit={send} className="flex flex-wrap items-center justify-end gap-2">
         <textarea
           aria-label="Message" value={draft} onChange={(e) => setDraft(e.target.value)} required rows={3}
-          className="grow rounded-md border p-2"
+          className="w-full rounded-md border p-2"
         />
-        <label className="flex items-center gap-1 text-sm">
+        <label className="mr-auto flex items-center gap-1 text-sm" title={SHORTCUTS.planMode.label}>
           <input type="checkbox" checked={planMode} onChange={(e) => setPlanMode(e.target.checked)} />
           Plan mode
         </label>
         {running ? (
-          <Button
-            type="button" variant="outline"
-            onClick={() => void fetch(`/api/projects/${projectId}/stop`, { method: "POST" })}
-          >
+          <Button type="button" variant="outline" title={SHORTCUTS.stop.label} onClick={stop}>
             Stop
           </Button>
         ) : (

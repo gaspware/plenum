@@ -8,15 +8,17 @@ import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
 import { yaml } from "@codemirror/lang-yaml";
-import { StreamLanguage } from "@codemirror/language";
+import { StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { EditorState, Text, type Extension } from "@codemirror/state";
+import { classHighlighter } from "@lezer/highlight";
 import { basicSetup, EditorView } from "codemirror";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { OpenFile } from "@/lib/files";
 import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
+import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 
 const LANGUAGES: [RegExp, () => Extension][] = [
   [/\.[cm]?js$|\.jsx$/i, () => javascript({ jsx: true })],
@@ -31,6 +33,19 @@ const LANGUAGES: [RegExp, () => Extension][] = [
   [/\.(sh|bash|zsh)$/i, () => StreamLanguage.define(shell)],
   [/\.go$/i, go],
 ];
+
+/** Colors come from globals.css, so the editor follows the theme without being rebuilt. */
+const THEME = EditorView.theme({
+  "&": { height: "100%", fontSize: "13px" },
+  "& .cm-scroller": { overflow: "auto" },
+  "& .cm-gutters": { backgroundColor: "var(--muted)", color: "var(--muted-foreground)", border: "none" },
+  "& .cm-cursor": { borderLeftColor: "var(--foreground)" },
+  "& .cm-activeLine, & .cm-activeLineGutter": { backgroundColor: "color-mix(in oklab, var(--foreground) 6%, transparent)" },
+  "& .cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
+    backgroundColor: "color-mix(in oklab, var(--foreground) 18%, transparent)",
+  },
+  "& .cm-panels, & .cm-tooltip": { backgroundColor: "var(--popover)", color: "var(--popover-foreground)" },
+});
 
 const MAX_ASK = 45_000;
 
@@ -52,6 +67,8 @@ export function Editor({ projectId, path, onDirty }: Props) {
   const [error, setError] = useState("");
   const [selection, setSelection] = useState<Selection>();
   const [question, setQuestion] = useState("");
+  const [copied, setCopied] = useState(false);
+  useShortcut("save", () => actions.current?.save());
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
@@ -73,7 +90,8 @@ export function Editor({ projectId, path, onDirty }: Props) {
           EditorState.lineSeparator.of(separator),
           language?.() ?? [],
           EditorView.contentAttributes.of({ "aria-label": path }),
-          EditorView.theme({ "&": { maxHeight: "65vh", fontSize: "13px" } }),
+          THEME,
+          syntaxHighlighting(classHighlighter),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) setDirty(isDirty());
             if (!update.selectionSet && !update.docChanged) return;
@@ -166,12 +184,25 @@ export function Editor({ projectId, path, onDirty }: Props) {
     setQuestion("");
   }
 
+  async function copyPath() {
+    try {
+      await navigator.clipboard.writeText(path);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("Could not copy the path.");
+    }
+  }
+
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex items-center gap-2 text-sm">
         <span className="truncate font-mono">{path}{dirty && " •"}</span>
+        <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => void copyPath()}>
+          {copied ? "Copied" : "Copy path"}
+        </Button>
         <Button
-          type="button" size="sm" variant="outline" className="ml-auto"
+          type="button" size="sm" variant="outline" title={SHORTCUTS.save.label}
           disabled={!dirty} onClick={() => actions.current?.save()}
         >
           Save
@@ -190,13 +221,13 @@ export function Editor({ projectId, path, onDirty }: Props) {
       )}
       {error && <p role="alert" className="text-destructive text-sm">{error}</p>}
       {notice && <p className="text-muted-foreground text-sm">{notice}</p>}
-      <div ref={host} className="overflow-hidden rounded-md border empty:hidden" />
+      <div ref={host} className="min-h-0 flex-1 overflow-hidden rounded-md border empty:hidden" />
       {selection && (
         <form onSubmit={ask} className="flex gap-2">
           <input
             aria-label="Question about the selection" placeholder="Question (optional)"
             value={question} onChange={(e) => setQuestion(e.target.value)}
-            className="grow rounded-md border px-2 text-sm"
+            className="min-w-0 grow rounded-md border px-2 text-sm"
           />
           <Button type="submit" size="sm">Ask AI about lines {selection.from}-{selection.to}</Button>
         </form>

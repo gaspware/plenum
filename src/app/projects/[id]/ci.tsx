@@ -1,13 +1,18 @@
-import { and, desc, eq, ne } from "drizzle-orm";
+"use client";
 
-import { getDb } from "@/db";
-import { ciFailures } from "@/db/schema";
+import { useEffect, useState } from "react";
 
-const LABELS: Record<Exclude<typeof ciFailures.$inferSelect.status, "passed">, string> = {
+import { Button } from "@/components/ui/button";
+import { repairNotice, type Failure } from "@/lib/ci/notices";
+
+const POLL_MS = 10_000;
+
+const LABELS: Record<Failure["status"], string> = {
   external: "not a Plenum commit",
   pending: "repair waiting",
   repairing: "repairing",
   pushed: "fix pushed, waiting for CI",
+  passed: "passed",
   stopped: "repair stopped",
   failed: "repair failed",
   off: "automatic repair is off",
@@ -15,20 +20,68 @@ const LABELS: Record<Exclude<typeof ciFailures.$inferSelect.status, "passed">, s
   skipped: "not repaired",
 };
 
-/** The latest CI failures on the working branch that no later check has closed. */
-export async function CiFailures({ projectId }: { projectId: string }) {
-  const failures = await getDb().select().from(ciFailures)
-    .where(and(eq(ciFailures.projectId, projectId), ne(ciFailures.status, "passed")))
-    .orderBy(desc(ciFailures.createdAt)).limit(5);
-  if (failures.length === 0) return null;
+/** Polled, because a webhook can start a repair at any time. */
+export function useCi(projectId: string) {
+  const [failures, setFailures] = useState<Failure[]>([]);
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    let before: Failure[] | null = null;
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      const response = await fetch(`/api/projects/${projectId}/ci`).catch(() => null);
+      const after = response?.ok ? ((await response.json().catch(() => null)) as Failure[] | null) : null;
+      if (closed) return;
+      if (after) {
+        const text = repairNotice(before, after);
+        if (text) setNotice(text);
+        before = after;
+        setFailures(after);
+      }
+      timer = setTimeout(poll, POLL_MS);
+    }
+    void poll();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
+  }, [projectId]);
+
+  return { failures, notice, dismiss: () => setNotice("") };
+}
+
+export function CiPanel({ projectId, failures }: { projectId: string; failures: Failure[] }) {
+  if (failures.length === 0) return <p className="text-muted-foreground text-sm">No open CI failures.</p>;
   return (
-    <ul aria-label="CI failures" className="text-sm">
+    <ul aria-label="CI failures" className="space-y-2 text-sm">
       {failures.map((f) => (
-        <li key={f.id}>
-          {f.check} failed on <code>{f.sha.slice(0, 7)}</code>: {LABELS[f.status as keyof typeof LABELS]}
-          {f.reason && ` (${f.reason})`}
+        <li key={f.id} className="flex flex-wrap items-center gap-2">
+          <span>
+            {f.check} failed on <code>{f.sha.slice(0, 7)}</code>: {LABELS[f.status]}
+            {f.reason && ` (${f.reason})`}
+          </span>
+          {f.status === "repairing" && (
+            <Button
+              type="button" size="sm" variant="outline"
+              onClick={() => void fetch(`/api/projects/${projectId}/stop`, { method: "POST" })}
+            >
+              Stop
+            </Button>
+          )}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Below the chat's run notice, so that neither hides the other. */
+export function CiNotice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
+  if (!text) return null;
+  return (
+    <div role="status" className="bg-popover fixed top-16 right-3 z-50 flex items-center gap-3 rounded-md border px-3 py-2 text-sm shadow-lg">
+      {text}
+      <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>Dismiss</Button>
+    </div>
   );
 }
