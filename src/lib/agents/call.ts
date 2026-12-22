@@ -6,7 +6,7 @@ import { scrubDeep, type Scrub } from "@/lib/variables/scrub";
 
 import { releaseCall, reserveCall, settleCall } from "./budget";
 import { callProvider, type ModelClient, type ModelRequest, type ModelResponse } from "./client";
-import { getModelKey } from "./keys";
+import { getCredential, type Credential } from "./keys";
 import type { Slot, Target } from "./models";
 import { redact, redactDeep } from "./redact";
 import { getAgentSlots } from "./slots";
@@ -86,7 +86,7 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
     JSON.stringify([request.instructions, request.messages, request.tools]).length / 4,
   );
 
-  async function attempt(target: Target, apiKey: string): Promise<ModelResponse & { target: Target }> {
+  async function attempt(target: Target, { apiKey, baseUrl }: Credential): Promise<ModelResponse & { target: Target }> {
     request.abortSignal?.throwIfAborted();
     const id = await reserveCall(db, {
       ...target, projectId, runId, slot, inputTokens: inputEstimate, outputTokens: request.maxOutputTokens,
@@ -95,6 +95,7 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
     try {
       const response = await client(target, apiKey, {
         ...request,
+        baseURL: baseUrl,
         onText: (delta) => {
           streamed = true;
           request.onText?.(delta);
@@ -114,19 +115,19 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
   const slots = await getAgentSlots(db, projectId, userId);
   const agent = slots.find((s) => s.slot === slot)!;
   const primary: Target = { provider: agent.provider, model: agent.model };
-  const apiKey = await getModelKey(db, userId, primary.provider);
-  if (!apiKey) throw new MissingKeyError(agent.name, primary.provider);
+  const credential = await getCredential(db, userId, primary.provider);
+  if (!credential) throw new MissingKeyError(agent.name, primary.provider);
 
   try {
-    return await attempt(primary, apiKey);
+    return await attempt(primary, credential);
   } catch (error) {
     if (!(error instanceof ProviderError)) throw error;
     for (const { provider, model } of slots) {
       if (provider === primary.provider && model === primary.model) continue;
-      const otherKey = await getModelKey(db, userId, provider);
-      if (!otherKey) continue;
+      const other = await getCredential(db, userId, provider);
+      if (!other) continue;
       onRetry?.(error, { provider, model });
-      return await attempt({ provider, model }, otherKey);
+      return await attempt({ provider, model }, other);
     }
     throw error;
   }

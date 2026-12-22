@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { countModels, discoverModels } from "@/lib/agents/discovery";
 import { PROBLEMS, PROVIDER_INFO } from "@/lib/agents/providers";
+import { getCredential } from "@/lib/agents/keys";
 import { getCurrentUser } from "@/lib/auth/current-user";
 
 export const dynamic = "force-dynamic";
@@ -16,15 +17,21 @@ const SOURCES = { yours: "Your key", instance: "Server key" };
 export default async function AccountSettings({ searchParams }: PageProps<"/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const { check, saved, removed } = await searchParams;
+  const { check, saved, removed, error } = await searchParams;
   const providers = await discoverModels(getDb(), user.id, { refresh: check !== undefined });
   const total = countModels(providers);
+  const endpoint = await getCredential(getDb(), user.id, "openai-compatible");
   return (
     <>
       <AppHeader current="/settings" login={user.login} />
       <Page title="Settings" intro="Plenum needs one working model key. Keys are stored encrypted and never shown again.">
         {saved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Key saved.</p>}
         {removed !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Key removed.</p>}
+        {error !== undefined && (
+          <Alert>
+            {error === "blocked" ? PROBLEMS.blocked : "Enter an http or https base URL that resolves, without a password or query."}
+          </Alert>
+        )}
         {total === 0 ? (
           <Alert>
             <strong>No models available.</strong> Add a key for one of the providers below before running an agent.
@@ -39,12 +46,14 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-semibold">{PROVIDER_INFO[provider].label}</h2>
               {source && <span className="bg-secondary rounded-full px-2 py-0.5 text-xs">{SOURCES[source]}</span>}
-              <a
-                href={PROVIDER_INFO[provider].keyUrl} target="_blank" rel="noreferrer"
-                className="text-muted-foreground ml-auto text-sm underline"
-              >
-                Get a key
-              </a>
+              {PROVIDER_INFO[provider].keyUrl && (
+                <a
+                  href={PROVIDER_INFO[provider].keyUrl} target="_blank" rel="noreferrer"
+                  className="text-muted-foreground ml-auto text-sm underline"
+                >
+                  Get a key
+                </a>
+              )}
             </div>
             {result.ok ? (
               <details className="text-sm">
@@ -60,8 +69,24 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             )}
             <form method="post" action="/api/settings/keys" className="flex flex-wrap items-end gap-2">
               <input type="hidden" name="provider" value={provider} />
+              {provider === "openai-compatible" && (
+                <>
+                  <label className="w-full text-sm">
+                    Base URL
+                    <input
+                      type="url" name="baseUrl" defaultValue={endpoint?.baseUrl}
+                      placeholder="https://api.example.com/v1" className={field}
+                    />
+                  </label>
+                  <label className="w-full text-sm">
+                    Model names (only if the API cannot list them, one per line)
+                    <textarea name="models" rows={2} defaultValue={endpoint?.models?.join("\n")} className={field} />
+                  </label>
+                </>
+              )}
               <label className="min-w-48 grow text-sm">
-                {source === "yours" ? "Replace your key" : "API key"}
+                {provider === "openai-compatible" ? "API key (optional, blank keeps the saved one)"
+                  : source === "yours" ? "Replace your key" : "API key"}
                 <input type="password" name="key" autoComplete="off" className={field} />
               </label>
               <Button type="submit">Save</Button>
