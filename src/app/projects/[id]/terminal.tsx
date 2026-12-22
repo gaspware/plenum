@@ -9,18 +9,19 @@ import { remember } from "@/lib/ui/lists";
 import { problem } from "@/lib/ui/problem";
 import { SHORTCUTS } from "@/lib/ui/shortcuts";
 import { readStored, writeStored } from "@/lib/ui/stored";
+import { scoped } from "@/lib/ui/scope";
 
 /** What the page keeps on screen; older output scrolls out. */
 const DISPLAY_CAP = 200_000;
 const MAX_HISTORY = 100;
 
-type Props = { projectId: string; inputRef: RefObject<HTMLInputElement | null> };
+type Props = { projectId: string; scope: string; inputRef: RefObject<HTMLInputElement | null> };
 
-export function Terminal({ projectId, inputRef }: Props) {
+export function Terminal({ projectId, scope, inputRef }: Props) {
   const historyKey = `plenum:history:${projectId}`;
   /** How far back the arrow keys are (-1: the line being typed), and that line. */
   const recall = useRef({ at: -1, typed: "" });
-  const url = `/api/projects/${projectId}/terminal`;
+  const url = scoped(`/api/projects/${projectId}/terminal`, scope);
   const [testCommand, setTestCommand] = useState<string | null>(null);
   const [variables, setVariables] = useState<number | null>(null);
   const [command, setCommand] = useState("");

@@ -7,6 +7,7 @@ import { FILES_CHANGED } from "@/lib/files/signals";
 import { sideBySide, type Side } from "@/lib/ui/diff";
 import { problem } from "@/lib/ui/problem";
 import { useStored, writeStored } from "@/lib/ui/stored";
+import { scoped } from "@/lib/ui/scope";
 
 type Diff = { diff: string; truncated: boolean };
 
@@ -50,7 +51,7 @@ function SplitDiff({ diff }: { diff: string }) {
   );
 }
 
-export function Changes({ projectId, active }: { projectId: string; active: boolean }) {
+export function Changes({ projectId, scope, active }: { projectId: string; scope: string; active: boolean }) {
   const split = useStored("plenum:diff-split", false);
   const [changes, setChanges] = useState<Diff>();
   const [message, setMessage] = useState("");
@@ -58,7 +59,7 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
   const [busy, setBusy] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [stale, setStale] = useState(0);
-  const url = `/api/projects/${projectId}/changes`;
+  const url = scoped(`/api/projects/${projectId}/changes`, scope);
 
   async function request(init?: RequestInit) {
     const response = await fetch(url, init).catch(() => null);

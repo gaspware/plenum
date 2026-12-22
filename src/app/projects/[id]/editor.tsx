@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import type { OpenFile } from "@/lib/files";
 import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
+import { scoped } from "@/lib/ui/scope";
 
 const LANGUAGES: [RegExp, () => Extension][] = [
   [/\.[cm]?js$|\.jsx$/i, () => javascript({ jsx: true })],
@@ -51,9 +52,9 @@ const MAX_ASK = 45_000;
 
 type Selection = { from: number; to: number; text: string };
 
-type Props = { projectId: string; path: string; onDirty: (dirty: boolean) => void };
+type Props = { projectId: string; scope: string; path: string; onDirty: (dirty: boolean) => void };
 
-export function Editor({ projectId, path, onDirty }: Props) {
+export function Editor({ projectId, scope, path, onDirty }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   /** The content on disk as far as this editor knows. */
@@ -74,7 +75,7 @@ export function Editor({ projectId, path, onDirty }: Props) {
 
   useEffect(() => {
     let closed = false;
-    const url = `/api/projects/${projectId}/file`;
+    const url = scoped(`/api/projects/${projectId}/file`, scope);
     const isDirty = () => Boolean(view.current && saved.current && !view.current.state.doc.eq(saved.current.doc));
     const run = (task: () => Promise<void>) => {
       queue.current = queue.current.then(task).catch(() => setError("Could not reach the server."));
@@ -117,7 +118,7 @@ export function Editor({ projectId, path, onDirty }: Props) {
     /** `discard` replaces unsaved edits; otherwise a newer version on disk only raises a warning. */
     const load = (discard: boolean) =>
       run(async () => {
-        const response = await fetch(`${url}?path=${encodeURIComponent(path)}`);
+        const response = await fetch(scoped(`/api/projects/${projectId}/file?path=${encodeURIComponent(path)}`, scope));
         if (closed) return;
         if (!response.ok) return setError(await response.text());
         const file = (await response.json()) as OpenFile;
@@ -168,7 +169,7 @@ export function Editor({ projectId, path, onDirty }: Props) {
       view.current?.destroy();
       view.current = saved.current = null;
     };
-  }, [projectId, path]);
+  }, [projectId, scope, path]);
 
   function ask(event: FormEvent) {
     event.preventDefault();

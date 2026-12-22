@@ -5,10 +5,14 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { OPEN_CONVERSATION } from "@/lib/files/signals";
 import { problem } from "@/lib/ui/problem";
+import { scoped } from "@/lib/ui/scope";
 
 type Status = { behind: number; dirty: boolean; baseBranch: string; pullRequest: string | null };
 
-export function Publish({ projectId, active }: { projectId: string; active: boolean }) {
+type Props = { projectId: string; scope: string; active: boolean; ready: boolean };
+
+/** Without a checkout (`ready` false), only starting from an issue is offered. */
+export function Publish({ projectId, scope, active, ready }: Props) {
   const [status, setStatus] = useState<Status>();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -20,7 +24,7 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
   const [plan, setPlan] = useState(false);
 
   async function send<T>(payload: object): Promise<T | null> {
-    const response = await fetch(`/api/projects/${projectId}/github`, {
+    const response = await fetch(scoped(`/api/projects/${projectId}/github`, scope), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
@@ -42,9 +46,9 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
 
   // Loads each time the tab is opened.
   useEffect(() => {
-    if (!active) return;
+    if (!active || !ready) return;
     let closed = false;
-    void fetch(`/api/projects/${projectId}/github`, {
+    void fetch(scoped(`/api/projects/${projectId}/github`, scope), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action: "status" }),
@@ -57,7 +61,7 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
       })
       .catch(async () => setNotice(await problem(null, "")));
     return () => { closed = true; };
-  }, [active, projectId]);
+  }, [active, ready, projectId, scope]);
 
   const update = () => act(async () => {
     // Ask again: the tree may have changed since the panel loaded.
@@ -114,39 +118,44 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
         </label>
         <Button type="submit" variant="outline" disabled={busy}>{doing === "start" ? "Starting…" : "Start task"}</Button>
       </form>
-      <h2 className="pt-3 text-sm font-semibold">Publish your work</h2>
-      <p className="text-muted-foreground text-sm">Commit in the Changes tab, push, then create a pull request.</p>
-      <div className="flex gap-2">
-        <Button type="button" variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
-        <Button type="button" disabled={busy} onClick={() => void push()}>{doing === "push" ? "Pushing…" : "Push"}</Button>
-      </div>
-      {notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
-      {!status && !notice && <p className="text-muted-foreground text-sm">Loading branch status…</p>}
-      {status && status.behind > 0 && (
-        <p className="flex items-center gap-2 text-sm">
-          {status.behind} {status.behind === 1 ? "commit" : "commits"} behind {status.baseBranch}.
-          <Button type="button" variant="outline" disabled={busy} onClick={() => void update()}>Update</Button>
-        </p>
-      )}
-      {status?.pullRequest && (
-        <a className="text-sm underline" href={status.pullRequest} target="_blank" rel="noreferrer">
-          View pull request
-        </a>
-      )}
-      {status && !status.pullRequest && (
-        <form onSubmit={open} className="flex flex-col gap-2">
-          <input
-            aria-label="Pull request title" placeholder="Pull request title" required maxLength={256}
-            value={title} onChange={(e) => setTitle(e.target.value)} className="rounded-md border p-2"
-          />
-          <textarea
-            aria-label="Pull request description" placeholder="Description (optional)" rows={3}
-            value={body} onChange={(e) => setBody(e.target.value)} className="rounded-md border p-2"
-          />
-          <Button type="submit" disabled={busy} className="self-start">
-            {doing === "pr" ? "Creating…" : "Create pull request"}
-          </Button>
-        </form>
+      {!ready && notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
+      {ready && (
+        <>
+          <h2 className="pt-3 text-sm font-semibold">Publish your work</h2>
+          <p className="text-muted-foreground text-sm">Commit in the Changes tab, push, then create a pull request.</p>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
+            <Button type="button" disabled={busy} onClick={() => void push()}>{doing === "push" ? "Pushing…" : "Push"}</Button>
+          </div>
+          {notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
+          {!status && !notice && <p className="text-muted-foreground text-sm">Loading branch status…</p>}
+          {status && status.behind > 0 && (
+            <p className="flex items-center gap-2 text-sm">
+              {status.behind} {status.behind === 1 ? "commit" : "commits"} behind {status.baseBranch}.
+              <Button type="button" variant="outline" disabled={busy} onClick={() => void update()}>Update</Button>
+            </p>
+          )}
+          {status?.pullRequest && (
+            <a className="text-sm underline" href={status.pullRequest} target="_blank" rel="noreferrer">
+              View pull request
+            </a>
+          )}
+          {status && !status.pullRequest && (
+            <form onSubmit={open} className="flex flex-col gap-2">
+              <input
+                aria-label="Pull request title" placeholder="Pull request title" required maxLength={256}
+                value={title} onChange={(e) => setTitle(e.target.value)} className="rounded-md border p-2"
+              />
+              <textarea
+                aria-label="Pull request description" placeholder="Description (optional)" rows={3}
+                value={body} onChange={(e) => setBody(e.target.value)} className="rounded-md border p-2"
+              />
+              <Button type="submit" disabled={busy} className="self-start">
+                {doing === "pr" ? "Creating…" : "Create pull request"}
+              </Button>
+            </form>
+          )}
+        </>
       )}
     </div>
   );

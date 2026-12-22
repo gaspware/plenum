@@ -6,13 +6,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
-import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
-import { onAlertClick } from "@/lib/alerts/browser";
+import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
 import type { Message, Partial, QueuedItem, StoredEvent } from "@/lib/runs/events";
 import { toolLabel } from "@/lib/ui/chat";
 import { problem } from "@/lib/ui/problem";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { useStored, writeStored } from "@/lib/ui/stored";
+import { scoped } from "@/lib/ui/scope";
 
 import { AttachButton, AttachmentTray, Thumbnail, useAttachments, useVision } from "./attachments";
 import { AlertPrompt } from "./alert-prompt";
@@ -22,8 +22,6 @@ import { MessageText, type FileLinks } from "./message";
 import { PlanApproval } from "./plan";
 import { Queue } from "./queue";
 import { RunChanges, useUndo } from "./run-changes";
-
-type Conversation = { id: string; title: string };
 
 const ENDED = { done: "Run finished.", failed: "Run failed.", stopped: "Run stopped." };
 
@@ -36,9 +34,12 @@ const EXAMPLES = [
 
 type Props = {
   projectId: string;
-  initialConversations: Conversation[];
-  /** From a link to one conversation; the newest otherwise. */
-  linked?: string;
+  /** Undefined: a new task, created by its first message. The chat is remounted when it changes. */
+  conversationId?: string;
+  /** The checkout the task works in. */
+  scope: string;
+  /** A message of this chat went to a conversation, maybe a new one. */
+  onStarted: (id: string, title: string) => void;
   hasModels: boolean;
   /** Where the editor area's Plan tab wants the plan. */
   planTarget: HTMLElement | null;
@@ -50,17 +51,12 @@ type Props = {
   onOpenFile: (path: string) => void;
 };
 
-export function Chat({ projectId, initialConversations, linked, hasModels, planTarget, onPlanChange, onShowPlan, onShowChanges, files, onOpenFile }: Props) {
-  const [conversations, setConversations] = useState(initialConversations);
-  // Undefined: a new conversation, created by its first message.
-  const [conversationId, setConversationId] = useState<string | undefined>(
-    initialConversations.find((c) => c.id === linked)?.id ?? initialConversations[0]?.id,
-  );
+export function Chat({ projectId, conversationId, scope, onStarted, hasModels, planTarget, onPlanChange, onShowPlan, onShowChanges, files, onOpenFile }: Props) {
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [partial, setPartial] = useState<Partial>(null);
   const [queued, setQueued] = useState<QueuedItem[]>([]);
   // Kept in the browser, so leaving the page does not lose a half-written message.
-  const draftKey = `plenum:draft:${projectId}`;
+  const draftKey = `plenum:draft:${projectId}:${conversationId ?? "new"}`;
   const draft = useStored(draftKey, "");
   const setDraft = (value: string) => writeStored(draftKey, value);
   const [away, setAway] = useState(false);
@@ -75,12 +71,12 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
   const vision = useVision(projectId, attachments.images.length > 0);
   const blind = vision?.sees === false;
   /** False while a stored conversation is being replayed, so old runs raise no notice. */
-  const live = useRef(!initialConversations.length);
+  const live = useRef(!conversationId);
   const list = useRef<HTMLOListElement>(null);
   /** Follow new messages unless the user has scrolled up. */
   const follow = useRef(true);
   const running = events.findLast((e) => e.type === "status")?.status === "running";
-  const undo = useUndo(projectId, running);
+  const undo = useUndo(projectId, scope, running);
   const memory = useNotes(projectId, events.findLast((e) => e.type === "memory")?.id);
   const [chosenPlanMode, setPlanMode] = useState<boolean>();
   // Instructions added mid-run do not change what the run was asked to do.
@@ -126,23 +122,9 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
     if (follow.current) list.current?.scrollTo(0, list.current.scrollHeight);
   }, [events, partial]);
 
-  const stop = () => void fetch(`/api/projects/${projectId}/stop`, { method: "POST" });
+  const stop = () => void fetch(scoped(`/api/projects/${projectId}/stop`, conversationId ?? ""), { method: "POST" });
   useShortcut("stop", () => running && stop());
   useShortcut("planMode", () => setPlanMode(!planMode));
-
-  function show(id?: string) {
-    setConversationId(id);
-    setEvents([]);
-    setPartial(null);
-    setQueued([]);
-    setPlanMode(undefined);
-    setError("");
-    setNotice("");
-    setOffline(false);
-    live.current = !id;
-    follow.current = true;
-    setAway(false);
-  }
 
   const empty = !draft.trim() && !attachments.images.length;
 
@@ -183,27 +165,9 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
       return false;
     }
     const { conversationId: id } = (await response.json()) as { conversationId: string };
-    setConversations((all) => (all.some((c) => c.id === id) ? all : [{ id, title: (message.trim() || "See the attached image.").slice(0, 80) }, ...all]));
-    setConversationId(id);
+    onStarted(id, (message.trim() || "See the attached image.").slice(0, 80));
     return true;
   }
-
-  // A task started from an issue or pull request.
-  useEffect(() => {
-    const open = (event: Event) => {
-      const { detail } = event as CustomEvent<Conversation>;
-      setConversations((all) => [detail, ...all.filter((c) => c.id !== detail.id)]);
-      show(detail.id);
-    };
-    window.addEventListener(OPEN_CONVERSATION, open);
-    return () => window.removeEventListener(OPEN_CONVERSATION, open);
-  });
-
-  // A click on an alert while this project is already open.
-  useEffect(() => onAlertClick((id) => {
-    const known = conversations.find((c) => c.id === id);
-    window.dispatchEvent(new CustomEvent(OPEN_CONVERSATION, { detail: known ?? { id, title: "Latest run" } }));
-  }));
 
   // Ask AI in the editor. A message that cannot be sent stays in the box.
   useEffect(() => {
@@ -246,20 +210,11 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
           Drop images to attach
         </div>
       )}
-      <div className="flex items-center gap-2">
-        <select
-          aria-label="Conversation" value={conversationId ?? ""} onChange={(e) => show(e.target.value || undefined)}
-          className="min-w-0 grow rounded-md border p-2 text-sm"
-        >
-          <option value="">New conversation</option>
-          {conversations.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-        </select>
-        {conversationId && (
-          <a className="text-sm underline" href={`/api/projects/${projectId}/export?conversation=${conversationId}`}>
-            Export
-          </a>
-        )}
-      </div>
+      {conversationId && (
+        <a className="self-end text-sm underline" href={`/api/projects/${projectId}/export?conversation=${conversationId}`}>
+          Export
+        </a>
+      )}
       <ol
         ref={list} className="min-h-0 flex-1 space-y-3 overflow-auto" aria-live="polite"
         onScroll={({ currentTarget: el }) => {
@@ -271,6 +226,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
           <li className="space-y-2 text-sm">
             <p className="font-semibold">What should Plenum do?</p>
             <p className="text-muted-foreground">
+              Each task gets a branch and sandbox of its own, so you can start another while one runs.
               Describe a change or ask a question. Turn on Plan mode to approve a plan before any file changes.
             </p>
             {EXAMPLES.map((example) => (
@@ -296,7 +252,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
           if (e.type === "changes") {
             return (
               <RunChanges
-                key={e.id} projectId={projectId} event={e} state={undo.state} reload={undo.reload}
+                key={e.id} projectId={projectId} scope={scope} event={e} state={undo.state} reload={undo.reload}
                 onReview={onShowChanges}
               />
             );

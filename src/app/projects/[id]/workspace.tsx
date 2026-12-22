@@ -5,7 +5,9 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
+import { onAlertClick } from "@/lib/alerts/browser";
 import { ASK_AI, OPEN_CONVERSATION } from "@/lib/files/signals";
+import type { Task } from "@/lib/tasks";
 import { remember } from "@/lib/ui/lists";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { readStored, useStored, writeStored } from "@/lib/ui/stored";
@@ -21,6 +23,7 @@ import { Publish } from "./publish";
 import { QuickOpen } from "./quick-open";
 import { ResizeHandle } from "./resize-handle";
 import { ShortcutsHelp } from "./shortcuts-help";
+import { TaskBar, useTasks } from "./tasks";
 import { Terminal } from "./terminal";
 
 /** What a narrow screen shows, one at a time. */
@@ -30,12 +33,23 @@ const VIEWS = ["editor", "preview", "plan", "changes", "github", "ci"] as const;
 const MAX_RECENT = 10;
 
 type Props = {
-  projectId: string; repository: string; branch: string; conversations: { id: string; title: string }[];
+  projectId: string; repository: string; branch: string; initialTasks: Task[];
   linked?: string;
   hasModels: boolean;
 };
 
-export function Workspace({ projectId, repository, branch, conversations, linked, hasModels }: Props) {
+export function Workspace({ projectId, repository, branch, initialTasks, linked, hasModels }: Props) {
+  const { tasks, reload, add } = useTasks(projectId, initialTasks);
+  // Undefined: a new task, created by its first message.
+  const [conversationId, setConversationId] = useState<string | undefined>(
+    initialTasks.find((t) => t.id === linked)?.id ?? initialTasks[0]?.id,
+  );
+  const task = tasks.find((t) => t.id === conversationId);
+  // Tasks in the project's first checkout show the same panels.
+  const shared = task ? task.shared : tasks.length === 0;
+  const scope = shared ? "" : conversationId ?? "";
+  /** A new task has no checkout until its first message. */
+  const ready = shared || Boolean(conversationId);
   const [mobile, setMobile] = useState<(typeof MOBILE)[number]>("chat");
   const [view, setView] = useState<(typeof VIEWS)[number]>("editor");
   const [path, setPath] = useState<string>();
@@ -44,7 +58,7 @@ export function Workspace({ projectId, repository, branch, conversations, linked
   const [planTarget, setPlanTarget] = useState<HTMLElement | null>(null);
   const [hasPlan, setHasPlan] = useState(false);
   const terminalInput = useRef<HTMLInputElement>(null);
-  const { listing, error } = useFiles(projectId);
+  const { listing, error } = useFiles(projectId, scope, ready);
   const ci = useCi(projectId);
 
   const recentKey = `plenum:recent:${projectId}`;
@@ -64,6 +78,43 @@ export function Workspace({ projectId, repository, branch, conversations, linked
     setMobile("editor");
   }
 
+  /** Switches the chat and, when the task has another checkout, every panel with it. */
+  function select(id?: string) {
+    if (id === conversationId) return;
+    const next = tasks.find((t) => t.id === id);
+    const nextShared = next ? next.shared : tasks.length === 0;
+    if (!(shared && nextShared)) {
+      if (dirty && !window.confirm("Discard your unsaved changes?")) return;
+      setDirty(false);
+      setPath(undefined);
+    }
+    setConversationId(id);
+    setHasPlan(false);
+  }
+
+  function started(id: string, title: string) {
+    add(id, title);
+    setConversationId(id);
+  }
+
+  // A task started from an issue or pull request.
+  useEffect(() => {
+    const show = (event: Event) => {
+      const { detail } = event as CustomEvent<{ id: string; title: string }>;
+      add(detail.id, detail.title);
+      select(detail.id);
+      setMobile("chat");
+    };
+    window.addEventListener(OPEN_CONVERSATION, show);
+    return () => window.removeEventListener(OPEN_CONVERSATION, show);
+  });
+
+  // A click on an alert while this project is already open.
+  useEffect(() => onAlertClick((id) => {
+    add(id, tasks.find((t) => t.id === id)?.title ?? "Latest run");
+    select(id);
+  }));
+
   useShortcut("quickOpen", () => setQuickOpen(true));
   useShortcut("terminal", () => {
     setMobile("terminal");
@@ -72,7 +123,7 @@ export function Workspace({ projectId, repository, branch, conversations, linked
 
   useEffect(() => {
     const show = () => setMobile("chat");
-    const events = [ASK_AI, OPEN_CONVERSATION];
+    const events = [ASK_AI];
     events.forEach((name) => window.addEventListener(name, show));
     return () => events.forEach((name) => window.removeEventListener(name, show));
   }, []);
@@ -99,13 +150,24 @@ export function Workspace({ projectId, repository, branch, conversations, linked
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-2">
         <Link className="text-sm underline" href="/">← Projects</Link>
         <h1 className="min-w-0 truncate font-semibold">{repository}</h1>
-        <span className="text-muted-foreground truncate text-sm">{branch}</span>
+        <span className="text-muted-foreground truncate font-mono text-xs" title="This task’s branch">
+          {task ? task.branch : shared ? branch : "new branch"}
+        </span>
         <span className="ml-auto" />
         <ShortcutsHelp />
         <ThemeToggle />
         <a className="text-sm underline" href={`/projects/${projectId}/settings#memory`}>Memory</a>
         <a className="text-sm underline" href={`/projects/${projectId}/settings`}>Settings</a>
       </header>
+      <TaskBar
+        projectId={projectId} tasks={tasks} selected={conversationId} onSelect={select}
+        onDeleted={() => {
+          setConversationId(undefined);
+          setDirty(false);
+          setPath(undefined);
+          void reload();
+        }}
+      />
       <nav aria-label="Panels" className="grid grid-cols-5 border-b lg:hidden">
         {MOBILE.map((name) => (
           <button
@@ -129,7 +191,7 @@ export function Workspace({ projectId, repository, branch, conversations, linked
           <Button type="button" variant="outline" size="sm" title={SHORTCUTS.quickOpen.label} onClick={() => setQuickOpen(true)}>
             Quick open
           </Button>
-          <FileTree listing={listing} error={error} selected={path} onOpen={open} />
+          {ready ? <FileTree listing={listing} error={error} selected={path} onOpen={open} /> : <NoCheckout />}
         </section>
         <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
           onResize={(size) => writeStored("plenum:size:tree", size)} />
@@ -165,25 +227,26 @@ export function Workspace({ projectId, repository, branch, conversations, linked
                 </select>
               )}
               {path ? (
-                <Editor key={path} projectId={projectId} path={path} onDirty={setDirty} />
-              ) : (
+                <Editor key={`${scope}:${path}`} scope={scope} projectId={projectId} path={path} onDirty={setDirty} />
+              ) : !ready ? <NoCheckout /> : (
                 <p className="text-muted-foreground text-sm">
                   Pick a file from Files, or press {SHORTCUTS.quickOpen.label} to search.
                 </p>
               )}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "preview" && "hidden")}>
-              <Preview projectId={projectId} active={view === "preview"} />
+              {ready ? <Preview key={scope} projectId={projectId} scope={scope} active={view === "preview"} /> : <NoCheckout />}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "plan" && "hidden")}>
               <div ref={setPlanTarget} />
               {!hasPlan && <p className="text-muted-foreground text-sm">No plan is waiting. Turn on Plan mode in the chat to approve a plan before any file changes.</p>}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "changes" && "hidden")}>
-              <Changes projectId={projectId} active={view === "changes"} />
+              {ready ? <Changes key={scope} projectId={projectId} scope={scope} active={view === "changes"} /> : <NoCheckout />}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "github" && "hidden")}>
-              <Publish projectId={projectId} active={view === "github"} />
+              {/* Also without a checkout: tasks start from issues here. */}
+              <Publish key={scope} projectId={projectId} scope={scope} active={view === "github"} ready={ready} />
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "ci" && "hidden")}>
               <CiPanel projectId={projectId} failures={ci.failures} />
@@ -192,14 +255,15 @@ export function Workspace({ projectId, repository, branch, conversations, linked
           <ResizeHandle label="Terminal height" axis="y" direction={-1} size={terminalHeight} min={96} max={640}
             onResize={(size) => writeStored("plenum:size:terminal", size)} />
           <div className={cn(panel(mobile === "terminal"), "flex-1 p-2 lg:h-(--terminal) lg:flex-none")}>
-            <Terminal projectId={projectId} inputRef={terminalInput} />
+            {ready ? <Terminal key={scope} projectId={projectId} scope={scope} inputRef={terminalInput} /> : <NoCheckout />}
           </div>
         </div>
         <ResizeHandle label="Chat width" axis="x" direction={-1} size={chatWidth} min={224} max={720}
           onResize={(size) => writeStored("plenum:size:chat", size)} />
         <section aria-label="Chat" className={cn(panel(mobile === "chat"), "flex-1 gap-2 p-2")}>
           <Chat
-            projectId={projectId} initialConversations={conversations} linked={linked} hasModels={hasModels}
+            key={conversationId ?? "new"} projectId={projectId} conversationId={conversationId} scope={scope}
+            onStarted={started} hasModels={hasModels}
             planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan} onShowChanges={showChanges}
             files={{ paths: listing?.paths, error, recent }} onOpenFile={open}
           />
@@ -210,3 +274,7 @@ export function Workspace({ projectId, repository, branch, conversations, linked
     </main>
   );
 }
+
+const NoCheckout = () => (
+  <p className="text-muted-foreground text-sm">This task gets its own checkout when you send its first message.</p>
+);

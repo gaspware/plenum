@@ -120,6 +120,10 @@ Each project uses one Docker network. Docker's default address pools allow about
 
 Limits per sandbox: `SANDBOX_MEMORY_MB` (2048), `SANDBOX_CPUS` (2), `SANDBOX_COMMAND_TIMEOUT_SECONDS` (600, the maximum).
 
+Each task has a sandbox of its own. At most `SANDBOX_MAX_RUNNING` (3) run at once, over all projects, so
+plan for that many times `SANDBOX_MEMORY_MB`; further tasks wait. A sandbox unused for
+`SANDBOX_IDLE_MINUTES` (30) is stopped, which also ends its preview. Its files stay until the task is deleted.
+
 ## Backups
 
 Back up `APP_ENCRYPTION_KEY` (on Coolify, `SERVICE_REALBASE64_32_ENCRYPTION`), the Postgres volume (users, projects, keys, conversations) and the sandbox workspaces (uncommitted work). Run on the Docker host:
