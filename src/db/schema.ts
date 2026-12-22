@@ -48,6 +48,8 @@ export const projects = pgTable("projects", {
   repository: text().notNull(),
   baseBranch: text().notNull(),
   workingBranch: text().notNull(),
+  /** The project's own branch, which issue mentions return to. Null in projects older than the column. */
+  homeBranch: text(),
   /** Null until one is suggested or the user sets one. */
   testCommand: text(),
   instructions: jsonb().$type<InstructionSettings>().notNull().default({}),

@@ -20,7 +20,7 @@ class Declined extends Error {}
 
 async function checkOut(deps: PullDeps, project: Project, pull: PendingPull) {
   const { db, sandbox = new Sandboxes(), app = githubApp, git = runGit } = deps;
-  const branch = pull.branch ?? ownBranch(project.id);
+  const branch = pull.branch ?? project.homeBranch ?? ownBranch(project.id);
   // An issue mention that needs no switch runs on whatever the workspace holds.
   if (!pull.branch && project.workingBranch === branch) return;
   await sandbox.ensure(project.id);
@@ -72,7 +72,7 @@ export async function preparePull(deps: PullDeps, project: Project, conversation
     return true;
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    const reason = error instanceof Declined ? detail : `I could not check out ${pull.branch ?? ownBranch(project.id)}.`;
+    const reason = error instanceof Declined ? detail : `I could not check out ${pull.branch ?? project.homeBranch ?? ownBranch(project.id)}.`;
     await emit(deps.db, conversationId, {
       type: "notice",
       text: `Not started: ${error instanceof Declined ? reason : `${reason}\n${detail}`}`,

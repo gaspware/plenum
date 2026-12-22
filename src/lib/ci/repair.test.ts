@@ -45,7 +45,7 @@ const sandbox: Workspace = {
 };
 
 const app: PublishClient & CiClient = {
-  listRepositories: async () => [{ id: 1, installationId: 2, fullName: "ada/app", defaultBranch: "main" }],
+  listRepositories: async () => [{ id: 1, installationId: 2, fullName: "ada/app", defaultBranch: "main", private: false, pushedAt: null }],
   createCloneToken: async () => "read-token",
   createPushToken: async () => "write-token",
   revokeToken: async () => {},

@@ -8,6 +8,9 @@ export type Repository = {
   installationId: number;
   fullName: string;
   defaultBranch: string;
+  private: boolean;
+  /** ISO time of the last push; null for an empty repository. */
+  pushedAt: string | null;
 };
 
 export interface GitHubAppClient {
@@ -16,6 +19,11 @@ export interface GitHubAppClient {
   /** A read-only installation token for one repository. */
   createCloneToken(installationId: number, repositoryId: number): Promise<string>;
   revokeToken(token: string): Promise<void>;
+}
+
+export interface BranchClient {
+  /** The repository's branch names, as the user sees them. */
+  listBranches(userToken: string, repository: string): Promise<string[]>;
 }
 
 export type FailedCheck = { name: string; log: string };
@@ -157,7 +165,7 @@ async function jobLog(repository: string, jobId: number, token: string) {
   return response.ok ? (await response.text()).slice(-6_000) : "";
 }
 
-export const githubApp: PublishClient & CiClient & IssueClient = {
+export const githubApp: PublishClient & CiClient & IssueClient & BranchClient = {
   async appSlug() {
     return (slug ??= (await asApp("/app")).slug as string);
   },
@@ -207,6 +215,17 @@ export const githubApp: PublishClient & CiClient & IssueClient = {
     await api(`/repos/${repository}/${path}`, token, { method: "POST", body: { body } });
   },
 
+  async listBranches(userToken, repository) {
+    const names: string[] = [];
+    // A thousand is more than a dropdown can use.
+    for (let page = 1; page <= 10; page++) {
+      const batch: { name: string }[] = await api(`/repos/${repository}/branches?per_page=100&page=${page}`, userToken);
+      names.push(...batch.map((b) => b.name));
+      if (batch.length < 100) break;
+    }
+    return names;
+  },
+
   async listRepositories(userToken) {
     const installations = await pages<{ id: number; suspended_at: string | null }>(
       "/user/installations",
@@ -217,7 +236,9 @@ export const githubApp: PublishClient & CiClient & IssueClient = {
       installations
         .filter((installation) => !installation.suspended_at)
         .map(async ({ id: installationId }) => {
-          const repositories = await pages<{ id: number; full_name: string; default_branch: string }>(
+          const repositories = await pages<{
+            id: number; full_name: string; default_branch: string; private: boolean; pushed_at: string | null;
+          }>(
             `/user/installations/${installationId}/repositories`,
             userToken,
             "repositories",
@@ -227,10 +248,14 @@ export const githubApp: PublishClient & CiClient & IssueClient = {
             installationId,
             fullName: r.full_name,
             defaultBranch: r.default_branch,
+            private: r.private,
+            pushedAt: r.pushed_at,
           }));
         }),
     );
-    return lists.flat().sort((a, b) => a.fullName.localeCompare(b.fullName));
+    // Most recently pushed first: that is usually the one being looked for.
+    return lists.flat().sort((a, b) =>
+      (b.pushedAt ?? "").localeCompare(a.pushedAt ?? "") || a.fullName.localeCompare(b.fullName));
   },
 
   createCloneToken: (installationId, repositoryId) => installationToken(installationId, repositoryId, { contents: "read" }),

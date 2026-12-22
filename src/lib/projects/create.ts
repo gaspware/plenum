@@ -7,28 +7,31 @@ import { projects } from "@/db/schema";
 import { deleteUserTokens, getUserToken } from "@/lib/auth/tokens";
 import { ownBranch } from "@/lib/changes";
 import { GitHubAuthError, type GitHubClient } from "@/lib/github";
-import type { GitHubAppClient } from "@/lib/github-app";
+import type { BranchClient, GitHubAppClient } from "@/lib/github-app";
 import { cloneRepository } from "@/sandbox/clone";
 import { Sandboxes } from "@/sandbox";
 
 export type ProjectDeps = {
   db: Db;
   github: GitHubClient;
-  app: GitHubAppClient;
+  app: GitHubAppClient & BranchClient;
   clone?: typeof cloneRepository;
   sandboxes?: Pick<Sandboxes, "ensure" | "remove">;
 };
 
 /** A message that is safe to show the user. */
 export class ProjectError extends Error {
-  constructor(public code: "repository" | "branch" | "missing-branch" | "clone") {
+  constructor(public code: "repository" | "branch" | "default-branch" | "branch-exists" | "missing-branch" | "clone") {
     super(`Could not create the project: ${code}`);
   }
 }
 
 const BRANCH = /^(?!-)(?!.*\.\.)[^\s~^:?*[\\\x00-\x1f\x7f]{1,250}$/;
 
-export async function listRepositories({ db, github, app }: ProjectDeps, userId: string) {
+export async function listRepositories(
+  { db, github, app }: { db: Db; github: GitHubClient; app: GitHubAppClient },
+  userId: string,
+) {
   const token = await getUserToken(db, userId, github);
   try {
     return await app.listRepositories(token);
@@ -43,33 +46,61 @@ export function listProjects(db: Db, userId: string) {
   return db.select().from(projects).where(eq(projects.userId, userId)).orderBy(desc(projects.createdAt));
 }
 
+/** The list is the access check: never trust a repository named by the browser. */
+async function findRepository(deps: ProjectDeps, userId: string, repositoryId: number) {
+  const repository = (await listRepositories(deps, userId)).find((r) => r.id === repositoryId);
+  if (!repository) throw new ProjectError("repository");
+  return repository;
+}
+
+async function branchNames({ db, github, app }: ProjectDeps, userId: string, repository: string) {
+  return app.listBranches(await getUserToken(db, userId, github), repository);
+}
+
+export async function listBranches(deps: ProjectDeps, userId: string, repositoryId: number) {
+  const { fullName, defaultBranch } = await findRepository(deps, userId, repositoryId);
+  return { defaultBranch, branches: await branchNames(deps, userId, fullName) };
+}
+
+/**
+ * Either `branch`, an existing one to continue, or a new one: `newBranch`
+ * (automatic when empty) starting at `from` (the default branch when empty).
+ */
+export type ProjectInput = { repositoryId: number; branch?: string; newBranch?: string; from?: string };
+
 /** Clones the repository into a new sandbox. The project is stored only when that succeeds. */
 export async function createProject(
   deps: ProjectDeps,
   userId: string,
-  input: { repositoryId: number; baseBranch: string },
+  input: ProjectInput,
 ) {
   const { db, app, clone = cloneRepository, sandboxes = new Sandboxes() } = deps;
-  const { baseBranch } = input;
-  if (!BRANCH.test(baseBranch)) throw new ProjectError("branch");
-  // The list is the access check: never trust a repository named by the browser.
-  const repository = (await listRepositories(deps, userId)).find((r) => r.id === input.repositoryId);
-  if (!repository) throw new ProjectError("repository");
+  const { branch, newBranch, from } = input;
+  if ([branch, newBranch, from].some((name) => name && !BRANCH.test(name))) throw new ProjectError("branch");
+  const repository = await findRepository(deps, userId, input.repositoryId);
+  const { defaultBranch } = repository;
+  // Plenum never pushes to the default branch, so it cannot be worked on directly.
+  if (branch === defaultBranch || newBranch === defaultBranch) throw new ProjectError("default-branch");
+  if (newBranch && (await branchNames(deps, userId, repository.fullName)).includes(newBranch)) {
+    throw new ProjectError("branch-exists");
+  }
 
   const id = randomUUID();
-  const workingBranch = ownBranch(id);
+  const workingBranch = branch || newBranch || ownBranch(id);
+  // Pull requests from an existing branch go to the default branch.
+  const baseBranch = branch ? defaultBranch : from || defaultBranch;
   const token = await app.createCloneToken(repository.installationId, repository.id);
   try {
     await clone({
       projectId: id,
       url: `https://github.com/${repository.fullName}.git`,
-      baseBranch,
+      baseBranch: branch || baseBranch,
       workingBranch,
       token,
     });
     await sandboxes.ensure(id);
     const [project] = await db.insert(projects)
-      .values({ id, userId, repository: repository.fullName, baseBranch, workingBranch })
+      .values({ id, userId, repository: repository.fullName, baseBranch, workingBranch, homeBranch: workingBranch })
       .returning();
     return project;
   } catch (error) {
