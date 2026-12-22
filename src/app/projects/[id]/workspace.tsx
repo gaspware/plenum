@@ -103,6 +103,7 @@ export function Workspace({ projectId, repository, branch, conversations, linked
         <span className="ml-auto" />
         <ShortcutsHelp />
         <ThemeToggle />
+        <a className="text-sm underline" href={`/projects/${projectId}/settings#memory`}>Memory</a>
         <a className="text-sm underline" href={`/projects/${projectId}/settings`}>Settings</a>
       </header>
       <nav aria-label="Panels" className="grid grid-cols-5 border-b lg:hidden">

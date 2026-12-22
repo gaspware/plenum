@@ -1,5 +1,5 @@
 /** One agent's loop: model step, tools, repeat until it answers without calling a tool. */
-import type { ModelMessage, ToolResultPart } from "ai";
+import type { ModelMessage, ToolResultPart, ToolSet } from "ai";
 import { eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
@@ -15,6 +15,7 @@ import { projectEnv } from "@/lib/variables";
 import { getAgentSlots } from "@/lib/agents/slots";
 import { capSummary, headTail } from "@/lib/agents/truncate";
 import type { McpRun } from "@/lib/mcp";
+import { REMEMBER, remember } from "@/lib/memory";
 
 import { emit, setPartial, type Speaker } from "./events";
 import { appendHistory } from "./history";
@@ -33,6 +34,9 @@ export type RunContext = {
   settings: InstructionSettings;
   repoFile?: RepoFile;
   mcp?: McpRun;
+  /** The prompt section as the run started, and how many notes its agents have saved. */
+  notes?: string;
+  saves: { count: number };
   /** Attached to the message that started this run. */
   images?: Attachment[];
 };
@@ -61,9 +65,11 @@ const PLAN_ROLES: Partial<Record<Slot, string>> = {
 export async function runAgent(context: RunContext, slot: Slot, messages: ModelMessage[]): Promise<string> {
   const { db, projectId, userId, runId, conversationId, signal, mode } = context;
   const role = (mode === "plan" && PLAN_ROLES[slot]) || INSTRUCTIONS[slot];
-  let instructions = assembleInstructions(role, slot, context.settings, context.repoFile);
+  let instructions = assembleInstructions(role, slot, context.settings, context.repoFile, context.notes);
   const external = context.mcp?.tools(slot, mode) ?? {};
-  const tools = { ...toolSet(slot, mode, Boolean(context.images)), ...external };
+  // Scout only reads, and what it reads is the least trusted. Plan mode changes nothing.
+  const memory: ToolSet = mode === "implement" && slot !== "scout" ? { remember: REMEMBER } : {};
+  const tools = { ...toolSet(slot, mode, Boolean(context.images)), ...memory, ...external };
   // It only delegates, so it needs to know what its sub-agents can reach. Names are enough for that.
   const reachable = slot === "orchestrator" ? context.mcp?.names(mode) : undefined;
   if (reachable?.length) instructions += `\nSub-agents can also use these external tools: ${reachable.join(", ")}.`;
@@ -134,9 +140,13 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
       await emit(db, conversationId, { type: "tool", ...speaker, tool: toolName, input: shown });
       let ok = true;
       let output: string;
+      let saved: Awaited<ReturnType<typeof remember>> | undefined;
       try {
         if (toolName === "delegate" && root) output = await delegate(context, input);
-        else if (external[toolName]) output = await context.mcp!.call(toolName, input, mode, signal);
+        else if (toolName === "remember" && tools.remember) {
+          saved = await remember(db, projectId, agent.name, input, context.saves);
+          output = "Saved.";
+        } else if (external[toolName]) output = await context.mcp!.call(toolName, input, mode, signal);
         else if (tools[toolName]) {
           output = await runTool(context.sandbox, projectId, toolName, input, signal, secrets);
         } else throw new Error(`You do not have the tool "${toolName}"`);
@@ -150,6 +160,11 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
       }
       output = redact(secrets.scrub(output));
       await emit(db, conversationId, { type: "tool_result", ...speaker, ok, output: headTail(output, 2_000) });
+      // After the result, so that the chat keeps each call and its result together.
+      if (saved) {
+        const { id: noteId, kind, text, previous } = saved;
+        await emit(db, conversationId, { type: "memory", ...speaker, noteId, kind, text, previous });
+      }
       results.push({
         type: "tool-result", toolCallId, toolName,
         output: { type: ok ? "text" : "error-text", value: output },

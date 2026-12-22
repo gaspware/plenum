@@ -11,6 +11,7 @@ import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { redact } from "@/lib/agents/redact";
 import { listFiles } from "@/lib/files";
 import { openMcp } from "@/lib/mcp";
+import { notePrompt } from "@/lib/memory";
 import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
 import { MAX_IMAGES } from "@/lib/images/shared";
 import { findMentions, MAX_MENTIONS } from "@/lib/ui/file-mentions";
@@ -120,7 +121,7 @@ export async function startRun(
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
     context = {
       db, sandbox, client, projectId, userId, mode, settings: project.instructions,
-      runId: run.id, conversationId: conversation.id, signal: controller.signal,
+      runId: run.id, conversationId: conversation.id, signal: controller.signal, saves: { count: 0 },
     };
     const attached = [
       ...(await findImages(db, conversation.id, input.imageIds ?? [])),
@@ -167,6 +168,7 @@ async function execute(context: RunContext, message: string, { after, quiet }: R
       : text;
     await appendHistory(db, conversationId, [{ role: "user", content }]);
     context.repoFile = await loadRepoFile(sandbox, projectId);
+    context.notes = await notePrompt(db, projectId);
     context.mcp = await openMcp(db, projectId);
     const answer = await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
     if (context.mode === "plan") await emit(db, conversationId, { type: "plan", content: redact((await projectEnv(db, projectId)).scrub(answer)) });

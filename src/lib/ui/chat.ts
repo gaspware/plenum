@@ -29,6 +29,7 @@ const VERBS: Record<string, [verb: string, key?: string]> = {
   write: ["Write", "path"],
   shell: ["Run", "command"],
   delegate: ["Ask", "agent"],
+  remember: ["Save a note:", "note"],
 };
 
 /** One line for a tool call. `input` is JSON, possibly cut off; then it is shown as it is. */

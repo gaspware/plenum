@@ -134,6 +134,13 @@
       "when": 1797940123423,
       "tag": "0018_remarkable_archangel",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797940603221,
+      "tag": "0019_ambitious_queen_noir",
+      "breakpoints": true
     }
   ]
 }
