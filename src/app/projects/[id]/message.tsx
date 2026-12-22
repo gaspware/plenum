@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Markdown from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
 
 import { Button } from "@/components/ui/button";
-import { splitCode } from "@/lib/ui/chat";
 import { findMentions } from "@/lib/ui/file-mentions";
 
 export function CopyButton({ text, className }: { text: string; className?: string }) {
@@ -26,32 +28,66 @@ export function CopyButton({ text, className }: { text: string; className?: stri
 
 export type FileLinks = { paths: string[]; onOpen: (path: string) => void };
 
-/** Mentioned files open in the editor. */
-function Prose({ text, files }: { text: string; files?: FileLinks }) {
-  const found = files ? findMentions(text, files.paths) : [];
-  const parts = found.flatMap(({ start, end, path }, i) => {
-    const before = text.slice(found[i - 1]?.end ?? 0, start);
-    return [
-      before,
-      <button key={start} type="button" title={`Open ${path}`} onClick={() => files!.onOpen(path)}
-        className="bg-background min-h-0! rounded border px-1 text-left font-mono text-[0.9em] break-all underline-offset-2 hover:underline">
-        {text.slice(start, end)}
-      </button>,
-    ];
-  });
-  return <p className="break-words whitespace-pre-wrap">{parts}{text.slice(found.at(-1)?.end ?? 0)}</p>;
+/** Turns mentioned files into links that the renderer draws as buttons. Code is left alone. */
+function fileMentions(paths: string[]) {
+  type Node = { type: string; value?: string; url?: string; children?: Node[] };
+  return () => function walk(node: Node) {
+    if (!node.children || node.type === "link") return;
+    node.children = node.children.flatMap((child) => {
+      if (child.type !== "text") {
+        walk(child);
+        return [child];
+      }
+      const text = child.value!;
+      const found = findMentions(text, paths);
+      const parts = found.flatMap(({ start, end, path }, i): Node[] => [
+        { type: "text", value: text.slice(found[i - 1]?.end ?? 0, start) },
+        { type: "link", url: `${FILE}${encodeURIComponent(path)}`, children: [{ type: "text", value: text.slice(start, end) }] },
+      ]);
+      return found.length ? [...parts, { type: "text", value: text.slice(found.at(-1)!.end) }] : [child];
+    });
+  };
 }
 
-/** A message as written, with fenced code set apart and copyable. */
+const FILE = "#plenum-file:";
+
+/** A message as Markdown. Raw HTML in it shows as nothing, and images are links, so nothing loads by itself. */
 export function MessageText({ text, files }: { text: string; files?: FileLinks }) {
-  return splitCode(text).map((part, i) =>
-    part.code ? (
-      <div key={i} className="bg-muted my-2 rounded-md border">
-        <div className="flex justify-end"><CopyButton text={part.text} /></div>
-        <pre className="overflow-x-auto px-3 pb-3 font-mono text-xs">{part.text}</pre>
-      </div>
-    ) : (
-      <Prose key={i} text={part.text} files={files} />
-    ),
+  return (
+    <div className="markdown break-words">
+      <Markdown
+        remarkPlugins={[remarkGfm, remarkBreaks, ...(files ? [fileMentions(files.paths)] : [])]}
+        components={{
+          a({ href, children }) {
+            if (href?.startsWith(FILE)) {
+              const path = decodeURIComponent(href.slice(FILE.length));
+              return (
+                <button type="button" title={`Open ${path}`} onClick={() => files?.onOpen(path)}
+                  className="bg-background min-h-0! rounded border px-1 text-left font-mono text-[0.9em] break-all underline-offset-2 hover:underline">
+                  {children}
+                </button>
+              );
+            }
+            return <a href={href} target="_blank" rel="noreferrer">{children}</a>;
+          },
+          img: ({ src, alt }) => (
+            <a href={typeof src === "string" ? src : undefined} target="_blank" rel="noreferrer">{alt || "image"}</a>
+          ),
+          pre({ node, children }) {
+            const code = node?.children[0];
+            const source = code?.type === "element" && code.children[0]?.type === "text" ? code.children[0].value : "";
+            return (
+              <div className="bg-muted my-2 rounded-md border">
+                <div className="flex justify-end"><CopyButton text={source.replace(/\n$/, "")} /></div>
+                <pre className="overflow-x-auto px-3 pb-3 font-mono text-xs">{children}</pre>
+              </div>
+            );
+          },
+          table: ({ children }) => <div className="overflow-x-auto"><table>{children}</table></div>,
+        }}
+      >
+        {text}
+      </Markdown>
+    </div>
   );
 }
