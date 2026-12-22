@@ -3,6 +3,8 @@ import { ownCheckout } from "@/lib/runs/own-project";
 import { clampSize, listTerminals, openTerminal, TerminalLimitError } from "@/lib/terminal/sessions";
 import { projectEnv } from "@/lib/variables";
 import { Sandboxes } from "@/sandbox";
+import { claudeKey, ClaudeSandboxes } from "@/sandbox/claude";
+import { claudeConfig } from "@/sandbox/config";
 import { SandboxLimitError } from "@/sandbox/limit";
 
 type Context = RouteContext<"/api/projects/[id]/terminals">;
@@ -11,19 +13,25 @@ export async function GET(request: Request, { params }: Context) {
   const own = await ownCheckout((await params).id, request);
   if (!own) return new Response("Not found", { status: 404 });
   const checkout = own.project.workspace;
-  return Response.json({ terminals: listTerminals(checkout), running: isRunActive(checkout) });
+  const key = isClaude(request) ? claudeKey(checkout) : checkout;
+  return Response.json({ terminals: listTerminals(key), running: isRunActive(checkout) });
 }
 
-/** Starts a shell with the project's variables, like the command runner. */
+/** `?claude=1` is for the terminals of the Claude Code container. */
+const isClaude = (request: Request) => new URL(request.url).searchParams.get("claude") === "1";
+
+/** Starts a shell with the project's variables, or Claude Code with them. */
 export async function POST(request: Request, { params }: Context) {
   const own = await ownCheckout((await params).id, request);
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
+  const claude = isClaude(request);
+  if (claude && !claudeConfig().enabled) return new Response("Claude Code is not turned on.", { status: 404 });
   try {
     const { env } = await projectEnv(own.db, own.project.id);
-    return Response.json(await openTerminal(new Sandboxes(), {
+    return Response.json(await openTerminal(claude ? new ClaudeSandboxes(own.user.id) : new Sandboxes(), {
       projectId: own.project.id,
-      checkout: own.project.workspace,
+      checkout: claude ? claudeKey(own.project.workspace) : own.project.workspace,
       size: clampSize(body?.cols, body?.rows),
       env,
     }));

@@ -32,7 +32,7 @@ import { QuickOpen } from "./quick-open";
 import { ResizeHandle } from "./resize-handle";
 import { ShortcutsHelp } from "./shortcuts-help";
 import { TaskBar, useTasks } from "./tasks";
-import { Terminal, type TerminalHandle } from "./terminal";
+import { TerminalPanel, type TerminalHandle } from "./terminal";
 
 /** What a narrow screen shows, one at a time. */
 const MOBILE = ["files", "editor", "preview", "terminal", "chat"] as const;
@@ -48,9 +48,10 @@ type Props = {
   linked?: string;
   hasModels: boolean;
   initialVibe: boolean;
+  claudeEnabled: boolean;
 };
 
-export function Workspace({ projectId, repository, branch, initialTasks, linked, hasModels, initialVibe }: Props) {
+export function Workspace({ projectId, repository, branch, initialTasks, linked, hasModels, initialVibe, claudeEnabled }: Props) {
   const { tasks, reload, add } = useTasks(projectId, initialTasks);
   // Undefined: a new task, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -334,7 +335,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
           )}
           {/* Hidden, not removed: a shell only starts once its panel is on screen. */}
           <div className={cn(panel(mobile === "terminal"), "flex-1 p-2 lg:h-(--terminal) lg:flex-none", vibe && "hidden!")}>
-            {ready ? <Terminal key={scope} projectId={projectId} scope={scope} inputRef={terminalInput} /> : <NoCheckout />}
+            {ready ? <TerminalPanel key={scope} projectId={projectId} scope={scope} inputRef={terminalInput} claudeEnabled={claudeEnabled} /> : <NoCheckout />}
           </div>
         </div>
         <ResizeHandle label="Chat width" axis="x" direction={-1} size={chatWidth} min={224} max={720}

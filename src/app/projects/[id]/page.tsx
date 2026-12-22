@@ -7,6 +7,7 @@ import { findOwnProject } from "@/lib/agents/project";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { listTasks } from "@/lib/tasks";
 import { VIBE_COOKIE } from "@/lib/ui/vibe";
+import { claudeConfig } from "@/sandbox/config";
 
 import { Workspace } from "./workspace";
 
@@ -31,7 +32,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   return (
     <Workspace
       key={project.id} projectId={project.id} repository={project.repository} branch={project.workingBranch}
-      initialTasks={tasks} hasModels={hasModels} initialVibe={vibe} linked={typeof conversation === "string" ? conversation : undefined}
+      initialTasks={tasks} hasModels={hasModels} initialVibe={vibe} claudeEnabled={claudeConfig().enabled} linked={typeof conversation === "string" ? conversation : undefined}
     />
   );
 }
