@@ -31,6 +31,7 @@ describe("Sandboxes", () => {
       calls.push({ method: req.method!, url: req.url!, body: text ? JSON.parse(text) : {} });
       const json = (status: number, body: object) =>
         res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+      if (req.url!.startsWith("/containers/json")) return json(200, []);
       if (req.url === "/networks/create") return json(409, { message: "exists" });
       if (req.url!.endsWith("/exec")) return json(201, { Id: "e1" });
       if (req.url === "/exec/e1/start") return res.end(Buffer.concat([frame(1, "outp"), frame(2, "err")]));

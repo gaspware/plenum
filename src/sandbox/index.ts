@@ -1,8 +1,12 @@
-/** One long-lived container per project, on its own network, with the repository on a volume. */
+/**
+ * One container per checkout, on its own network, with the repository on a volume. The ids here are
+ * checkout ids: a project's first checkout has the project's id. See lib/workspaces.
+ */
 import { createHash, randomUUID } from "node:crypto";
 
 import { sandboxConfig, type SandboxConfig } from "./config";
 import { Docker, type ExecResult } from "./docker";
+import * as sandboxUse from "./limit";
 import { withWriteLock } from "./lock";
 import { WORKSPACE, workspacePath } from "./paths";
 
@@ -56,7 +60,34 @@ export class Sandboxes {
   ensure(projectId: string): Promise<void> {
     return lifecycle(projectId, () => {
       if (removed.has(projectId)) throw new Error("The project was deleted.");
-      return this.create(projectId);
+      return this.admit(projectId);
+    });
+  }
+
+  /** Makes room under the limit, then starts the sandbox. One at a time, so two cannot take the last place. */
+  private admit(projectId: string): Promise<void> {
+    sandboxNames(projectId); // Throws on a bad id before anything is asked of Docker.
+    sandboxUse.touch(projectId);
+    return withWriteLock("admission", async () => {
+      const running = await this.running();
+      if (!running.includes(projectId.toLowerCase())) {
+        for (const id of sandboxUse.toStop(running, this.config.maxRunning)) await this.stop(id);
+      }
+      await this.create(projectId);
+    });
+  }
+
+  /** Checkout ids of the sandboxes that are running. */
+  async running(): Promise<string[]> {
+    const filters = encodeURIComponent(JSON.stringify({ label: ["plenum.project"], status: ["running"] }));
+    const list = await this.docker.call<{ Names: string[] }[]>("GET", `/containers/json?filters=${filters}`);
+    return (list ?? []).flatMap(({ Names }) => Names.flatMap((n) => n.match(/^\/plenum-sandbox-(.+)$/)?.[1] ?? []));
+  }
+
+  /** Stops the sandboxes nothing has used for a while. Their files stay. */
+  async stopIdle(): Promise<void> {
+    await withWriteLock("admission", async () => {
+      for (const id of sandboxUse.idle(await this.running(), this.config.idleMs)) await this.stop(id);
     });
   }
 
@@ -146,6 +177,7 @@ export class Sandboxes {
         .catch((error: Error) => console.error("Could not stop the command:", error.message));
     signal?.addEventListener("abort", kill, { once: true });
     const started = Date.now();
+    const done = sandboxUse.markBusy(projectId);
     try {
       const result = await this.docker.exec(
         container,
@@ -161,11 +193,13 @@ export class Sandboxes {
       return { ...result, timedOut: result.exitCode === 137 && Date.now() - started >= seconds * 1000 };
     } finally {
       signal?.removeEventListener("abort", kill);
+      done();
     }
   }
 
   /** A stream to a port that something in the sandbox listens on, over `docker exec`: no network route is needed. */
   tunnel(projectId: string, port: number) {
+    sandboxUse.touch(projectId);
     return this.docker.stream(sandboxNames(projectId).container, ["node", "-e", TUNNEL, String(port)]);
   }
 

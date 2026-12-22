@@ -29,10 +29,11 @@ async function suggestTestCommand(sandbox: Workspace, projectId: string) {
 }
 
 /** The stored test command. While there is none, suggests one and stores it. */
-export async function openTestCommand(db: Db, sandbox: Workspace, project: { id: string; testCommand: string | null }) {
+export async function openTestCommand(db: Db, sandbox: Workspace, project: { id: string; workspace?: string; testCommand: string | null }) {
   if (project.testCommand) return project.testCommand;
-  await sandbox.ensure(project.id);
-  const suggestion = await suggestTestCommand(sandbox, project.id);
+  const checkout = project.workspace ?? project.id;
+  await sandbox.ensure(checkout);
+  const suggestion = await suggestTestCommand(sandbox, checkout);
   if (suggestion) {
     // Never overwrite a command saved while we were looking.
     await db.update(projects).set({ testCommand: suggestion })

@@ -26,6 +26,8 @@ export type RunContext = {
   sandbox: Workspace;
   client?: ModelClient;
   projectId: string;
+  /** The checkout the tools work in. */
+  workspace: string;
   userId: string;
   runId: string;
   conversationId: string;
@@ -168,7 +170,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
           output = "Saved.";
         } else if (external[toolName]) output = await context.mcp!.call(toolName, input, mode, signal);
         else if (tools[toolName]) {
-          output = await runTool(context.sandbox, projectId, toolName, input, signal, secrets);
+          output = await runTool(context.sandbox, context.workspace, toolName, input, signal, secrets);
         } else throw new Error(`You do not have the tool "${toolName}"`);
       } catch (error) {
         // Stop, budgets and provider failures end the run. Anything else goes back to the model.

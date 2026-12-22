@@ -1,16 +1,21 @@
-/** Messages that wait for their project to be free: the user's own first, then GitHub mentions. */
+/** Messages that wait for their checkout or a sandbox to be free: the user's own first, then GitHub mentions. */
+import { randomUUID } from "node:crypto";
+
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
-import { conversations, projects, queuedMessages, runs, type PendingPull } from "@/db/schema";
+import { conversations, projects, queuedMessages, runs, workspaces, type PendingPull } from "@/db/schema";
 import { redact } from "@/lib/agents/redact";
 import { preparePull, type PullDeps } from "@/lib/issues/branch";
 import { saveImages, type Upload } from "@/lib/images";
+import { addWorkspace, createConversation, type Project } from "@/lib/workspaces";
 import { projectEnv } from "@/lib/variables";
 
-import { findConversation, holdProject, isRunActive, onIdle, RunActiveError, startRun, type RunDeps } from "./engine";
+import {
+  atCapacity, findConversation, holdCheckout, isRunActive, onIdle, RunActiveError, startRun, type RunDeps,
+} from "./engine";
 import { emit } from "./events";
-import { addQueued, countQueued, MAX_QUEUED, nextQueued, takeQueued, type Queued } from "./followups";
+import { addQueued, countQueued, listReady, MAX_QUEUED, takeQueued, type Queued } from "./followups";
 
 export class QueueFullError extends Error {
   constructor() {
@@ -19,10 +24,8 @@ export class QueueFullError extends Error {
   }
 }
 
-/** The conversation whose run is going, if a run is what keeps the project busy. */
-async function runningConversation(db: Db, projectId: string) {
-  const [run] = await db.select().from(runs).where(and(eq(runs.projectId, projectId), eq(runs.status, "running")));
-  return run?.conversationId;
+async function isRunning(db: Db, conversationId: string) {
+  return (await db.$count(runs, and(eq(runs.conversationId, conversationId), eq(runs.status, "running")))) > 0;
 }
 
 /** Stores a chat message for later, and starts it at once if the project turns out to be free. */
@@ -39,10 +42,10 @@ export async function enqueue(
   const text = redact((await projectEnv(db, projectId)).scrub(input.message));
   const conversation =
     (input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined) ??
-    (await db.insert(conversations).values({ projectId, title: text.slice(0, 80) }).returning())[0];
+    (await createConversation(db, projectId, { title: text.slice(0, 80) }));
   const saved = await saveImages(db, conversation.id, input.images);
   // Only the running conversation's run can take instructions.
-  const steers = input.kind === "steer" && (await runningConversation(db, projectId)) === conversation.id;
+  const steers = input.kind === "steer" && (await isRunning(db, conversation.id));
   await addQueued(db, {
     projectId, conversationId: conversation.id, text, mode: input.mode, kind: steers ? "steer" : "next",
     imageIds: [...input.imageIds, ...saved.map((image) => image.id)],
@@ -56,9 +59,9 @@ export async function sendQueued(deps: QueueDeps, projectId: string, id: string)
   const { db } = deps;
   const row = await takeQueued(db, projectId, id);
   if (!row) return false;
-  const running = await runningConversation(db, projectId);
-  if (running) {
-    await addQueued(db, { ...row, held: false, kind: running === row.conversationId ? "steer" : "next" });
+  const workspace = (await findConversation(db, projectId, row.conversationId))?.workspaceId ?? projectId;
+  if (isRunActive(workspace)) {
+    await addQueued(db, { ...row, held: false, kind: (await isRunning(db, row.conversationId)) ? "steer" : "next" });
   } else if (!(await startFollowUp(deps, row))) {
     await addQueued(db, { ...row, held: false, kind: "next" });
   }
@@ -76,28 +79,43 @@ async function startFollowUp(deps: QueueDeps, { projectId, conversationId, text,
   }
 }
 
+/** The checkout for a mention: the one already on the pull request's branch, else a new one. */
+async function mentionWorkspace(db: Db, projectId: string, branch?: string) {
+  if (!branch) return undefined;
+  const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
+  if (project.workingBranch === branch) return null;
+  const [found] = await db.select().from(workspaces)
+    .where(and(eq(workspaces.projectId, projectId), eq(workspaces.branch, branch))).limit(1);
+  if (found) return found.id;
+  const id = randomUUID();
+  await addWorkspace(db, projectId, id, branch, branch);
+  return id;
+}
+
 /** Creates the conversation now, so it can be linked to before its run starts. */
 export async function queueRun(
   db: Db, projectId: string, title: string, message: string, pendingPull?: PendingPull,
 ) {
-  const [conversation] = await db.insert(conversations)
-    .values({ projectId, title: title.slice(0, 80), pendingMessage: redact(message), pendingPull }).returning();
-  if (isRunActive(projectId)) {
-    await emit(db, conversation.id, { type: "notice", text: "Waiting for the current run to finish." });
+  const conversation = await createConversation(
+    db, projectId, { title: title.slice(0, 80), pendingMessage: redact(message), pendingPull },
+    await mentionWorkspace(db, projectId, pendingPull?.branch),
+  );
+  if (isRunActive(conversation.workspaceId ?? projectId) || atCapacity()) {
+    await emit(db, conversation.id, { type: "notice", text: "Waiting for a running task to finish." });
   }
   return conversation.id;
 }
 
 export type QueueDeps = RunDeps & Partial<Pick<PullDeps, "app" | "git">>;
 
-/** Starts the oldest waiting message, unless the project is busy. */
+/** Starts the oldest waiting message whose checkout is free, unless every sandbox is busy. */
 export async function startNext(
   projectId: string,
   deps: QueueDeps = { db: getDb() },
 ): Promise<Awaited<ReturnType<typeof startRun>> | null> {
   const { db } = deps;
-  if (isRunActive(projectId)) return null;
-  const waiting = await nextQueued(db, projectId);
+  if (atCapacity()) return null;
+  const waiting = (await listReady(db, projectId)).find((m) => !isRunActive(m.workspace));
   if (waiting) {
     const row = await takeQueued(db, projectId, waiting.id);
     if (!row) return null;
@@ -106,16 +124,15 @@ export async function startNext(
       await addQueued(db, { ...row, held: true });
       throw error;
     });
-    if (!started) {
-      await addQueued(db, row);
-    }
+    if (!started) await addQueued(db, row);
     return started;
   }
-  const [next] = await db.select().from(conversations)
+  const mentions = await db.select().from(conversations)
     .where(and(eq(conversations.projectId, projectId), isNotNull(conversations.pendingMessage)))
-    .orderBy(asc(conversations.createdAt)).limit(1);
+    .orderBy(asc(conversations.createdAt));
+  const next = mentions.find((c) => !isRunActive(c.workspaceId ?? projectId));
   if (!next) return null;
-  const { pendingMessage, pendingPull } = next;
+  const { pendingMessage, pendingPull, workspaceId } = next;
   // Claimed, so that two callers cannot start it twice.
   const [claimed] = await db.update(conversations).set({ pendingMessage: null, pendingPull: null })
     .where(and(eq(conversations.id, next.id), isNotNull(conversations.pendingMessage))).returning();
@@ -123,12 +140,11 @@ export async function startNext(
   const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
   try {
     if (pendingPull) {
-      if (isRunActive(projectId)) throw new RunActiveError();
       // Held, so that no run starts while the branch changes.
-      const release = await holdProject(projectId);
+      const release = await holdCheckout(projectId, workspaceId ?? projectId);
       let ready = false;
       try {
-        ready = await preparePull(deps, project, next.id, pendingPull);
+        ready = await preparePull(deps, project as Project, next.id, pendingPull, workspaceId);
       } finally {
         release();
       }
@@ -142,15 +158,21 @@ export async function startNext(
   }
 }
 
-/** Starts waiting messages now and whenever a project becomes free. */
+/** Starts waiting messages now and whenever a checkout or a sandbox becomes free. */
 export async function startQueued(deps: QueueDeps = { db: getDb() }) {
-  const next = (projectId: string) =>
-    void startNext(projectId, deps).catch((e: Error) => console.error("Queued run failed:", e.message));
+  const startAll = async (first?: string) => {
+    const mentioned = await deps.db.selectDistinct({ projectId: conversations.projectId }).from(conversations)
+      .where(isNotNull(conversations.pendingMessage));
+    const queued = await deps.db.selectDistinct({ projectId: queuedMessages.projectId }).from(queuedMessages)
+      .where(eq(queuedMessages.held, false));
+    const waiting = new Set([...queued, ...mentioned].map((row) => row.projectId));
+    // The project that just became free goes first; others may have been waiting for its sandbox.
+    for (const projectId of first && waiting.has(first) ? [first, ...waiting] : waiting) {
+      while (await startNext(projectId, deps));
+    }
+  };
+  const next = (projectId?: string) =>
+    void startAll(projectId).catch((e: Error) => console.error("Queued run failed:", e.message));
   onIdle("queue", next);
-  const mentioned = await deps.db.selectDistinct({ projectId: conversations.projectId }).from(conversations)
-    .where(isNotNull(conversations.pendingMessage));
-  const queued = await deps.db.selectDistinct({ projectId: queuedMessages.projectId }).from(queuedMessages)
-    .where(eq(queuedMessages.held, false));
-  const waiting = [...new Map([...queued, ...mentioned].map((row) => [row.projectId, row])).values()];
-  for (const { projectId } of waiting) next(projectId);
+  next();
 }

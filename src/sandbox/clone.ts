@@ -23,6 +23,8 @@ fi
 
 /** Clones into the current directory and creates the working branch, unless that is the one cloned. */
 export const CLONE_SCRIPT = `${AUTH}
+# A clone that was cut off leaves files behind.
+find . -mindepth 1 -delete
 git -c core.hooksPath=/dev/null clone --quiet --branch "$2" -- "$1" .
 [ "$2" = "$3" ] || git -c core.hooksPath=/dev/null switch --quiet -c "$3"
 `;

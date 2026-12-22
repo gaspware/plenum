@@ -112,10 +112,31 @@ export type PendingPull = {
   installationId: number; repositoryId: number; number: number; branch?: string; replyTo?: number;
 };
 
+/**
+ * A checkout of the project on its own branch, with its own sandbox. The project's first
+ * checkout has no row: its id is the project's id and its branch is `projects.workingBranch`.
+ */
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    branch: text().notNull(),
+    /** A branch on GitHub to clone, when the checkout continues one. */
+    startFrom: text(),
+    /** False until the repository has been cloned into its volume. */
+    ready: boolean().notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.projectId)],
+);
+
 export const conversations = pgTable("conversations", {
   id: id(),
   projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
   title: text().notNull(),
+  /** Null uses the project's first checkout. */
+  workspaceId: uuid().references(() => workspaces.id, { onDelete: "cascade" }),
   /** A message waiting for the project to be free, from a GitHub mention. */
   pendingMessage: text(),
   pendingPull: jsonb().$type<PendingPull>(),
@@ -272,12 +293,17 @@ export const runs = pgTable("runs", {
   id: id(),
   projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
   conversationId: uuid().references(() => conversations.id, { onDelete: "cascade" }),
+  /** Null is the project's first checkout. */
+  workspaceId: uuid().references(() => workspaces.id, { onDelete: "set null" }),
   status: runStatus().notNull().default("done"),
   subagentCalls: integer().notNull().default(0),
   /** Null when the run changed nothing, or can no longer be undone. */
   checkpoint: jsonb().$type<Checkpoint>(),
   createdAt: createdAt(),
-}, (t) => [uniqueIndex().on(t.projectId).where(sql`${t.status} = 'running'`)]);
+}, (t) => [
+  // One run at a time in each checkout.
+  uniqueIndex("runs_running_workspace_index").on(sql`coalesce(${t.workspaceId}, ${t.projectId})`).where(sql`${t.status} = 'running'`),
+]);
 
 /**
  * One row per model call. Written with estimates before the call, then settled. Kept after its project is
@@ -356,6 +382,8 @@ export const ciFailures = pgTable(
   {
     id: id(),
     projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    /** The checkout whose branch failed. Null is the project's first. */
+    workspaceId: uuid().references(() => workspaces.id, { onDelete: "cascade" }),
     sha: text().notNull(),
     check: text().notNull(),
     conclusion: text().notNull(),

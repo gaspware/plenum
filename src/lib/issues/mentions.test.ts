@@ -155,23 +155,40 @@ describe("a mention on a pull request", () => {
     remote = git("rev-parse", "HEAD");
     git("switch", "-q", ownBranch(projectId));
     await db.update(schema.projects).set({ workingBranch: ownBranch(projectId) });
+    await db.delete(schema.workspaces);
+    cloned.length = 0;
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-  it("runs on the pull request's branch", async () => {
-    const result = await handleMention("issue_comment", onPull(), pullDeps());
-    await result!.run!.done;
-    expect(git("branch", "--show-current")).toBe("feature");
-    expect(git("rev-parse", "HEAD")).toBe(remote);
-    expect(await workingBranch()).toBe("feature");
+  const cloned: { workingBranch: string; baseBranch: string }[] = [];
+  const cloneDeps: MentionDeps["cloneDeps"] = {
+    github: {} as GitHubClient,
+    app: {
+      listRepositories: async () => [{ id: 1, installationId: 2, fullName: "ada/app", defaultBranch: "main" }],
+      createCloneToken: async () => "clone-token",
+      revokeToken: async () => {},
+    } as unknown as NonNullable<MentionDeps["cloneDeps"]>["app"],
+    clone: async (request) => void cloned.push(request),
+  };
+  const run = async (body = onPull()) =>
+    (await (await handleMention("issue_comment", body, { ...pullDeps(), cloneDeps }))!.run!).done;
+  const branches = async () => (await db.select().from(schema.workspaces)).map((w) => w.branch);
+
+  it("runs in a checkout of its own on the pull request's branch", async () => {
+    await run();
+    expect(cloned).toMatchObject([{ workingBranch: "feature", baseBranch: "feature" }]);
+    expect(await branches()).toEqual(["feature"]);
+    expect(await workingBranch()).toBe(ownBranch(projectId));
     expect(comments[0].body).toContain("On it");
   });
 
-  it("goes back to the project's branch for an issue", async () => {
-    await (await handleMention("issue_comment", onPull(), pullDeps()))!.run!.done;
-    await (await handleMention("issue_comment", payload(), pullDeps()))!.run!.done;
-    expect(git("branch", "--show-current")).toBe(ownBranch(projectId));
-    expect(await workingBranch()).toBe(ownBranch(projectId));
+  it("updates the checkout already on that branch", async () => {
+    await db.update(schema.projects).set({ workingBranch: "feature" });
+    await run();
+    expect(git("branch", "--show-current")).toBe("feature");
+    expect(git("rev-parse", "HEAD")).toBe(remote);
+    expect(await branches()).toEqual([]);
+    expect(cloned).toEqual([]);
   });
 
   it("declines a fork", async () => {
@@ -181,12 +198,12 @@ describe("a mention on a pull request", () => {
     expect(await stored()).toEqual([]);
   });
 
-  it("declines while the workspace has uncommitted changes", async () => {
+  it("declines while that checkout has uncommitted changes", async () => {
+    await db.update(schema.projects).set({ workingBranch: "feature" });
     writeFileSync(join(repo, "draft.txt"), "mine");
     const result = await handleMention("issue_comment", onPull(), pullDeps());
     expect(result!.run).toBeNull();
     expect(git("branch", "--show-current")).toBe(ownBranch(projectId));
-    expect(await workingBranch()).toBe(ownBranch(projectId));
     expect(comments.map((c) => c.body)).toEqual([expect.stringContaining("uncommitted changes")]);
   });
 });

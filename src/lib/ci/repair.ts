@@ -13,8 +13,9 @@ import { github, type GitHubClient } from "@/lib/github";
 import { githubApp, type CiClient, type FailedCheck, type PublishClient } from "@/lib/github-app";
 import { listRepositories } from "@/lib/projects/create";
 import { pushBranch } from "@/lib/publish";
-import { isRunActive, onIdle, RunActiveError, startRun } from "@/lib/runs/engine";
+import { atCapacity, isRunActive, onIdle, RunActiveError, startRun } from "@/lib/runs/engine";
 import type { Workspace } from "@/lib/runs/tools";
+import { checkoutOf, type Checkout, type CloneDeps } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
 import type { runGit } from "@/sandbox/clone";
 
@@ -25,9 +26,10 @@ export type RepairDeps = {
   sandbox: Workspace;
   client?: ModelClient;
   git?: typeof runGit;
+  cloneDeps?: CloneDeps;
 };
 
-type Project = typeof projects.$inferSelect;
+type Project = Checkout;
 type Failure = typeof ciFailures.$inferSelect;
 type Status = Failure["status"];
 
@@ -37,15 +39,16 @@ const settle = (db: Db, id: string, status: Status, reason: string | null = null
   db.update(ciFailures).set({ status, reason }).where(eq(ciFailures.id, id));
 
 /**
- * Starts the oldest waiting repair, unless the project is busy. Resolves once it has started
+ * Starts the oldest waiting repair whose checkout is free. Resolves once it has started
  * (`done` settles when it ends) or once nothing is left to start.
  */
 export async function repairNext(projectId: string, deps = defaultDeps()): Promise<{ done: Promise<void> } | null> {
   const { db } = deps;
-  while (!isRunActive(projectId)) {
-    const [next] = await db.select().from(ciFailures)
+  while (!atCapacity()) {
+    const pending = await db.select().from(ciFailures)
       .where(and(eq(ciFailures.projectId, projectId), eq(ciFailures.status, "pending")))
-      .orderBy(asc(ciFailures.createdAt)).limit(1);
+      .orderBy(asc(ciFailures.createdAt));
+    const next = pending.find((f) => !isRunActive(f.workspaceId ?? projectId));
     if (!next) return null;
     // Claimed, so that two callers cannot start the same repair.
     const [failure] = await db.update(ciFailures).set({ status: "repairing" })
@@ -68,9 +71,10 @@ export async function repairNext(projectId: string, deps = defaultDeps()): Promi
 
 async function start(deps: RepairDeps, failure: Failure) {
   const { db, sandbox } = deps;
-  const [project] = await db.select().from(projects).where(eq(projects.id, failure.projectId));
+  const [row] = await db.select().from(projects).where(eq(projects.id, failure.projectId));
+  const project = await checkoutOf(db, row, failure.workspaceId);
   const [commit] = await db.select().from(agentCommits)
-    .where(and(eq(agentCommits.projectId, project.id), eq(agentCommits.sha, failure.sha)));
+    .where(and(eq(agentCommits.projectId, project.id), eq(agentCommits.sha, failure.sha), eq(agentCommits.branch, project.workingBranch)));
   if (!project.autoRepair) return void (await settle(db, failure.id, "off"));
   const { ciRepairAttempts } = await getLimits(db, project.id);
   if (commit.attempt >= ciRepairAttempts) {
@@ -86,8 +90,8 @@ async function start(deps: RepairDeps, failure: Failure) {
 
   const message = prompt(failure, await failedChecks(deps, project, failure));
   const started = await startRun(
-    { db, sandbox, client: deps.client, quiet: true, after: (signal) => publish(deps, project, failure, commit.attempt, signal) },
-    { projectId: project.id, userId: project.userId, message },
+    { db, sandbox, client: deps.client, cloneDeps: deps.cloneDeps, quiet: true, after: (signal) => publish(deps, project, failure, commit.attempt, signal) },
+    { projectId: project.id, userId: project.userId, message, workspaceId: failure.workspaceId },
   );
   await recordAudit(db, project, "ci_repair", `${failure.check} on ${failure.sha.slice(0, 7)}`);
   const done = started.done.then(async () => {
@@ -110,7 +114,7 @@ async function start(deps: RepairDeps, failure: Failure) {
 
 function workspaceState({ sandbox }: RepairDeps, project: Project) {
   const output = async (...args: string[]) =>
-    (await run(sandbox, project.id, [...GIT, ...args])).stdout.toString().trim();
+    (await run(sandbox, project.workspace, [...GIT, ...args])).stdout.toString().trim();
   return onWorkingBranch(sandbox, project, async () => ({
     head: await output("rev-parse", "HEAD"),
     dirty: (await output("status", "--porcelain")) !== "",
@@ -166,12 +170,14 @@ async function publish(
     .where(and(eq(ciFailures.id, failure.id), eq(ciFailures.status, "repairing")));
 }
 
-/** Starts waiting repairs now and whenever a project becomes free. */
+/** Starts waiting repairs now and whenever a checkout or a sandbox becomes free. */
 export async function startRepairs(deps = defaultDeps()) {
-  const next = (projectId: string) =>
-    void repairNext(projectId, deps).catch((e: Error) => console.error("CI repair failed:", e.message));
+  const startAll = async () => {
+    const waiting = await deps.db.selectDistinct({ projectId: ciFailures.projectId }).from(ciFailures)
+      .where(eq(ciFailures.status, "pending"));
+    for (const { projectId } of waiting) await repairNext(projectId, deps);
+  };
+  const next = () => void startAll().catch((e: Error) => console.error("CI repair failed:", e.message));
   onIdle("repairs", next);
-  const waiting = await deps.db.selectDistinct({ projectId: ciFailures.projectId }).from(ciFailures)
-    .where(eq(ciFailures.status, "pending"));
-  for (const { projectId } of waiting) next(projectId);
+  next();
 }

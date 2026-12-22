@@ -2,7 +2,7 @@ import { previewConfig } from "@/lib/preview/config";
 import {
   MAX_PREVIEW_COMMAND, previewStatus, startPreview, stopPreview, suggestPreview, validPort,
 } from "@/lib/preview/process";
-import { ownProject } from "@/lib/runs/own-project";
+import { ownCheckout } from "@/lib/runs/own-project";
 import { projectEnv } from "@/lib/variables";
 import { Sandboxes } from "@/sandbox";
 
@@ -13,36 +13,36 @@ const failed = (error: unknown) => {
   return new Response("The sandbox is not available.", { status: 502 });
 };
 
-export async function GET(_request: Request, { params }: Context) {
-  const own = await ownProject((await params).id);
+export async function GET(request: Request, { params }: Context) {
+  const own = await ownCheckout((await params).id, request);
   if (!own) return new Response("Not found", { status: 404 });
   const config = previewConfig();
   if ("problem" in config) return Response.json({ problem: config.problem });
-  const { id, previewCommand: command, previewPort: port } = own.project;
+  const { id, workspace, previewCommand: command, previewPort: port } = own.project;
   try {
     const sandbox = new Sandboxes();
     const saved = command && port ? { command, port } : null;
-    const status = saved ? await previewStatus(sandbox, id, saved.port) : { state: "stopped" as const, log: "" };
+    const status = saved ? await previewStatus(sandbox, workspace, saved.port) : { state: "stopped" as const, log: "" };
     if (status.log) status.log = (await projectEnv(own.db, id)).scrub(status.log);
-    return Response.json({ origin: config.origin, ...status, ...(saved ?? (await suggestPreview(sandbox, id))) });
+    return Response.json({ origin: config.origin, ...status, ...(saved ?? (await suggestPreview(sandbox, workspace))) });
   } catch (error) {
     return failed(error);
   }
 }
 
 export async function POST(request: Request, { params }: Context) {
-  const own = await ownProject((await params).id);
+  const own = await ownCheckout((await params).id, request);
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   try {
     if (body?.action === "stop") {
-      await stopPreview(new Sandboxes(), own.project.id);
+      await stopPreview(new Sandboxes(), own.project.workspace);
     } else if (body?.action === "start") {
       const command = typeof body.command === "string" ? body.command.trim() : "";
       if (!command || command.length > MAX_PREVIEW_COMMAND) return new Response("Enter a command.", { status: 400 });
       if (!validPort(body.port)) return new Response("The port must be between 1024 and 65535.", { status: 400 });
       const { env } = await projectEnv(own.db, own.project.id);
-      await startPreview(own.db, new Sandboxes(), own.project.id, command, body.port, env);
+      await startPreview(own.db, new Sandboxes(), own.project, command, body.port, env);
     } else {
       return new Response("Invalid action", { status: 400 });
     }

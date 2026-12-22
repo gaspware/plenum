@@ -10,5 +10,7 @@ export async function register() {
     await startQueued();
     const { startPreviewServer } = await import("./lib/preview/server");
     startPreviewServer();
+    const { startIdleStop } = await import("./sandbox/idle");
+    startIdleStop();
   }
 }

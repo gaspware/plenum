@@ -2,7 +2,7 @@
 import { and, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { agentCommits, ciFailures, projects } from "@/db/schema";
+import { agentCommits, ciFailures, projects, workspaces } from "@/db/schema";
 import { FAILED_CONCLUSIONS } from "@/lib/github-app";
 
 export type CiResult = {
@@ -61,18 +61,24 @@ export async function recordCiResult(db: Db, result: CiResult) {
         .where(and(eq(ciFailures.projectId, project.id), eq(ciFailures.repairSha, sha)));
       continue;
     }
-    const onBranch = branches.includes(project.workingBranch);
-    if (branches.length > 0 && !onBranch) continue;
-    const [commit] = await db.select().from(agentCommits).where(and(
-      eq(agentCommits.projectId, project.id),
-      eq(agentCommits.sha, sha),
-      eq(agentCommits.branch, project.workingBranch),
-    ));
+    // Every checkout of the project has a branch of its own.
+    const checkouts = [
+      { workspaceId: null, branch: project.workingBranch },
+      ...(await db.select({ workspaceId: workspaces.id, branch: workspaces.branch }).from(workspaces)
+        .where(eq(workspaces.projectId, project.id))),
+    ];
+    const named = checkouts.find((c) => branches.includes(c.branch));
+    if (branches.length > 0 && !named) continue;
+    const commits = await db.select().from(agentCommits)
+      .where(and(eq(agentCommits.projectId, project.id), eq(agentCommits.sha, sha)));
+    // A new branch holds the same commit as the one it started from until something changes.
+    const checkout = named ?? checkouts.find((c) => commits.some((commit) => commit.branch === c.branch));
     // Someone else's commit is shown only when GitHub says it is on this branch.
-    if (!commit && !onBranch) continue;
+    if (!checkout) continue;
+    const commit = commits.find((c) => c.branch === checkout.branch);
     const status = !commit ? "external" : project.autoRepair ? "pending" : "off";
     const [row] = await db.insert(ciFailures)
-      .values({ projectId: project.id, sha, check, conclusion, detail: detail.slice(0, 1_000), status })
+      .values({ projectId: project.id, workspaceId: checkout.workspaceId, sha, check, conclusion, detail: detail.slice(0, 1_000), status })
       .onConflictDoNothing().returning();
     if (row?.status === "pending") waiting.push(project.id);
   }

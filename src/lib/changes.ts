@@ -6,7 +6,8 @@ import type { Sandboxes } from "@/sandbox";
 import { withWriteLock } from "@/sandbox/lock";
 
 export type ChangesSandbox = Pick<Sandboxes, "ensure" | "exec">;
-type Project = { id: string; workingBranch: string };
+/** `workspace` names the checkout's sandbox; the project's own id when left out. */
+type Project = { id: string; workspace?: string; workingBranch: string };
 
 /** A refusal whose message is safe to show to the user. */
 export class ChangesError extends Error {}
@@ -38,9 +39,10 @@ export async function run(sandbox: ChangesSandbox, projectId: string, command: s
 
 /** Holds the write lock and checks that the workspace is still on the working branch. */
 export async function onWorkingBranch<T>(sandbox: ChangesSandbox, project: Project, task: () => Promise<T>) {
-  await sandbox.ensure(project.id);
-  return withWriteLock(project.id, async () => {
-    const head = await run(sandbox, project.id, [...GIT, "branch", "--show-current"]);
+  const id = project.workspace ?? project.id;
+  await sandbox.ensure(id);
+  return withWriteLock(id, async () => {
+    const head = await run(sandbox, id, [...GIT, "branch", "--show-current"]);
     if (head.stdout.toString().trim() !== project.workingBranch) {
       throw new ChangesError(`The workspace is not on ${project.workingBranch}.`);
     }
@@ -50,7 +52,7 @@ export async function onWorkingBranch<T>(sandbox: ChangesSandbox, project: Proje
 
 export function diffChanges(sandbox: ChangesSandbox, project: Project) {
   return onWorkingBranch(sandbox, project, async () => {
-    const { stdout, truncated } = await run(sandbox, project.id, ["sh", "-c", DIFF_SCRIPT]);
+    const { stdout, truncated } = await run(sandbox, project.workspace ?? project.id, ["sh", "-c", DIFF_SCRIPT]);
     return { diff: stdout.toString(), truncated };
   });
 }
@@ -58,8 +60,8 @@ export function diffChanges(sandbox: ChangesSandbox, project: Project) {
 /** Back to the last commit. Ignored files, such as installed packages, stay. */
 export function discardChanges(sandbox: ChangesSandbox, project: Project) {
   return onWorkingBranch(sandbox, project, async () => {
-    await run(sandbox, project.id, [...GIT, "reset", "--quiet", "--hard", "HEAD"]);
-    await run(sandbox, project.id, [...GIT, "clean", "--quiet", "-fd"]);
+    await run(sandbox, project.workspace ?? project.id, [...GIT, "reset", "--quiet", "--hard", "HEAD"]);
+    await run(sandbox, project.workspace ?? project.id, [...GIT, "clean", "--quiet", "-fd"]);
   });
 }
 
@@ -87,9 +89,9 @@ export const asAuthor = (author: Author) => [
 
 export function commitChanges(sandbox: ChangesSandbox, project: Project, author: Author, message: string) {
   return onWorkingBranch(sandbox, project, async () => {
-    await run(sandbox, project.id, [...GIT, "add", "-A"]);
-    await run(sandbox, project.id, [...asAuthor(author), ...GIT, "commit", "--quiet", "-F", "-"], message);
-    const head = await run(sandbox, project.id, [...GIT, "rev-parse", "--short", "HEAD"]);
+    await run(sandbox, project.workspace ?? project.id, [...GIT, "add", "-A"]);
+    await run(sandbox, project.workspace ?? project.id, [...asAuthor(author), ...GIT, "commit", "--quiet", "-F", "-"], message);
+    const head = await run(sandbox, project.workspace ?? project.id, [...GIT, "rev-parse", "--short", "HEAD"]);
     return head.stdout.toString().trim();
   });
 }

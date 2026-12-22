@@ -3,7 +3,7 @@
  * `refs/plenum/`, which are never pushed. Undo restores only the files the run changed, so
  * other uncommitted work stays. The real index and ignored files are never touched.
  */
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { runs, type Checkpoint } from "@/db/schema";
@@ -97,7 +97,10 @@ export async function closeCheckpoint(
   });
 }
 
-type Project = { id: string; workingBranch: string };
+const inCheckout = (projectId: string, workspace = projectId) =>
+  and(eq(runs.projectId, projectId), sql`coalesce(${runs.workspaceId}, ${runs.projectId}) = ${workspace}`);
+
+type Project = { id: string; workspace?: string; workingBranch: string };
 
 export type UndoState = {
   /** The run whose changes can be undone now. */
@@ -112,10 +115,11 @@ export type UndoState = {
 /** Runs form a stack, newest first. A commit or branch switch ends it. */
 async function stack(db: Db, sandbox: ChangesSandbox, project: Project) {
   const rows = await db.select({ id: runs.id, status: runs.status, checkpoint: runs.checkpoint, conversationId: runs.conversationId })
-    .from(runs).where(and(eq(runs.projectId, project.id), isNotNull(runs.checkpoint))).orderBy(desc(runs.createdAt));
+    .from(runs).where(and(inCheckout(project.id, project.workspace), isNotNull(runs.checkpoint))).orderBy(desc(runs.createdAt));
   if (!rows.length) return [];
-  await sandbox.ensure(project.id);
-  const { stdout } = await run(sandbox, project.id, ["sh", "-c", "git rev-parse HEAD && git branch --show-current"]);
+  const id = project.workspace ?? project.id;
+  await sandbox.ensure(id);
+  const { stdout } = await run(sandbox, id, ["sh", "-c", "git rev-parse HEAD && git branch --show-current"]);
   const [head, branch] = stdout.toString().split("\n");
   return rows.filter((row) => row.status !== "running" && row.checkpoint!.head === head && row.checkpoint!.branch === branch)
     .map((row) => ({ ...row, checkpoint: row.checkpoint! }));
@@ -150,25 +154,26 @@ export async function applyUndo(
   if (row?.id !== runId) {
     throw new ChangesError(`This run can no longer be ${redo ? "restored" : "undone"}. Refresh and try again.`);
   }
-  return withWriteLock(project.id, async () => {
+  const id = project.workspace ?? project.id;
+  return withWriteLock(id, async () => {
     const checkpoint = row.checkpoint;
     // Snapshotted first, so that redo also brings back edits made after the run.
-    const current = (await snapshot(sandbox, project.id, `${runId}/${redo ? "replaced" : "redo"}`)).commit;
+    const current = (await snapshot(sandbox, id, `${runId}/${redo ? "replaced" : "redo"}`)).commit;
     // A run cut off by a restart has no `after`: everything since it started counts as its own.
     const after = checkpoint.after ?? current;
     const [from, to] = redo ? [checkpoint.before, checkpoint.redo!] : [after, checkpoint.before];
-    const ran = await statuses(sandbox, project.id, checkpoint.before, after);
+    const ran = await statuses(sandbox, id, checkpoint.before, after);
     const files = [...ran.keys()];
-    const since = await statuses(sandbox, project.id, from, current);
-    const pending = await statuses(sandbox, project.id, current, to);
+    const since = await statuses(sandbox, id, from, current);
+    const pending = await statuses(sandbox, id, current, to);
     const edited = files.filter((file) => since.has(file) && pending.has(file));
     if (edited.length && !force) return { edited };
 
     const list = (paths: string[]) => paths.map((p) => `${p}\0`).join("");
     const gone = files.filter((file) => pending.get(file) === "deleted");
     const back = files.filter((file) => pending.has(file) && pending.get(file) !== "deleted");
-    if (gone.length) await run(sandbox, project.id, ["sh", "-c", REMOVE], list(gone));
-    if (back.length) await run(sandbox, project.id, ["sh", "-c", CHECKOUT, "sh", to], list(back));
+    if (gone.length) await run(sandbox, id, ["sh", "-c", REMOVE], list(gone));
+    if (back.length) await run(sandbox, id, ["sh", "-c", CHECKOUT, "sh", to], list(back));
     await db.update(runs)
       .set({ checkpoint: redo ? { ...checkpoint, undone: false } : { ...checkpoint, after, redo: current, undone: true } })
       .where(eq(runs.id, runId));
@@ -177,6 +182,6 @@ export async function applyUndo(
 }
 
 /** After a discard, an older snapshot would bring discarded work back. */
-export async function dropCheckpoints(db: Db, projectId: string) {
-  await db.update(runs).set({ checkpoint: null }).where(eq(runs.projectId, projectId));
+export async function dropCheckpoints(db: Db, projectId: string, workspace = projectId) {
+  await db.update(runs).set({ checkpoint: null }).where(inCheckout(projectId, workspace));
 }
