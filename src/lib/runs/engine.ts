@@ -99,3 +99,5 @@ export function stopRun(projectId: string) {
   controller?.abort(new Error("Stopped by the user"));
   return Boolean(controller);
 }
+
+export const isRunActive = (projectId: string) => active.has(projectId);
