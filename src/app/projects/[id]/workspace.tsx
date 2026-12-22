@@ -20,7 +20,9 @@ import { Chat } from "./chat";
 import { CiNotice, CiPanel, useCi } from "./ci";
 import { EditorTabs, useTabs } from "./editor-tabs";
 import { useFileActions } from "./file-actions";
-import { FileTree, NewButtons, useFiles } from "./files";
+import { useFiles } from "./files";
+import type { Place } from "./search";
+import { Sidebar } from "./sidebar";
 import { Preview } from "./preview";
 import { Publish } from "./publish";
 import { QuickOpen } from "./quick-open";
@@ -59,7 +61,8 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
   const [planTarget, setPlanTarget] = useState<HTMLElement | null>(null);
   const [hasPlan, setHasPlan] = useState(false);
   const terminalInput = useRef<TerminalHandle>(null);
-  const { listing, error } = useFiles(projectId, scope, ready);
+  const files = useFiles(projectId, scope, ready);
+  const { listing, error } = files;
   const tabs = useTabs(projectId, scope);
   useEffect(() => linkWindows(projectId, scope), [projectId, scope]);
   const fileActions = useFileActions({ projectId, scope, tabs, onOpen: (next) => open(next) });
@@ -99,6 +102,13 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
     if (!popup) return window.alert("Your browser blocked the window. Allow pop-ups for Plenum.");
     if (popup.location.href === "about:blank") popup.location.href = url;
     popup.focus();
+  }
+
+  function reveal(next: string, place: Place) {
+    tabs.openAt(next, place);
+    writeStored(recentKey, remember(readStored<string[]>(recentKey, []), next, MAX_RECENT));
+    setView("editor");
+    setMobile("editor");
   }
 
   function started(id: string, title: string) {
@@ -197,14 +207,11 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
         className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(8rem,var(--tree))_auto_minmax(0,1fr)_auto_minmax(14rem,var(--chat))] lg:grid-rows-[minmax(0,1fr)]"
       >
         <section aria-label="Files" className={cn(panel(mobile === "files"), "flex-1 gap-2 p-2")}>
-          <div className="grid grid-cols-2 gap-1">
-            <Button type="button" variant="outline" size="sm" className="col-span-2" title={SHORTCUTS.quickOpen.label} onClick={() => setQuickOpen(true)}>
-              Quick open
-            </Button>
-            {ready && <NewButtons create={fileActions.create} />}
-          </div>
           {ready ? (
-            <FileTree listing={listing} error={error} selected={tabs.active} onOpen={open} onMenu={fileActions.onMenu} />
+            <Sidebar
+              key={scope} projectId={projectId} scope={scope} tabs={tabs} files={files} actions={fileActions}
+              onOpen={open} onReveal={reveal} onQuickOpen={() => setQuickOpen(true)} onSearch={() => setMobile("files")}
+            />
           ) : <NoCheckout />}
         </section>
         <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}

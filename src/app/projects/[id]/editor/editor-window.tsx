@@ -12,10 +12,11 @@ import { cn } from "@/lib/utils";
 
 import { EditorTabs, useTabs } from "../editor-tabs";
 import { useFileActions } from "../file-actions";
-import { FileTree, NewButtons, useFiles } from "../files";
+import { useFiles } from "../files";
 import { QuickOpen } from "../quick-open";
 import { ResizeHandle } from "../resize-handle";
 import { ShortcutsHelp } from "../shortcuts-help";
+import { Sidebar } from "../sidebar";
 import { Terminal, type TerminalHandle } from "../terminal";
 
 /** What a narrow screen shows, one at a time. */
@@ -24,7 +25,8 @@ const PANELS = ["files", "editor", "terminal"] as const;
 type Props = { projectId: string; scope: string; repository: string; branch: string };
 
 export function EditorWindow({ projectId, scope, repository, branch }: Props) {
-  const { listing, error } = useFiles(projectId, scope, true);
+  const files = useFiles(projectId, scope, true);
+  const { listing } = files;
   const tabs = useTabs(projectId, scope);
   const [narrow, setNarrow] = useState<(typeof PANELS)[number]>("editor");
   const [quickOpen, setQuickOpen] = useState(false);
@@ -89,13 +91,14 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
       </nav>
       <div style={sizes} className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <section aria-label="Files" className={cn(panel("files"), "flex-1 gap-2 p-2 lg:flex lg:w-(--tree) lg:flex-none")}>
-          <div className="grid grid-cols-2 gap-1">
-            <Button type="button" variant="outline" size="sm" className="col-span-2" title={SHORTCUTS.quickOpen.label} onClick={() => setQuickOpen(true)}>
-              Quick open
-            </Button>
-            <NewButtons create={fileActions.create} />
-          </div>
-          <FileTree listing={listing} error={error} selected={tabs.active} onOpen={open} onMenu={fileActions.onMenu} />
+          <Sidebar
+            projectId={projectId} scope={scope} tabs={tabs} files={files} actions={fileActions}
+            onOpen={open} onQuickOpen={() => setQuickOpen(true)} onSearch={() => setNarrow("files")}
+            onReveal={(path, place) => {
+              tabs.openAt(path, place);
+              setNarrow("editor");
+            }}
+          />
         </section>
         <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
           onResize={(size) => writeStored("plenum:size:tree", size)} />

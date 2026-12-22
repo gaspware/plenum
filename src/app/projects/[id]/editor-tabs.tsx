@@ -6,7 +6,8 @@ import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { useStored, writeStored } from "@/lib/ui/stored";
 import { closeTab, moveTabs, NO_TABS, openTab, tabLabels, within, type Tabs } from "@/lib/ui/tabs";
 
-import { Editor } from "./editor";
+import { Editor, type Reveal } from "./editor";
+import type { Place } from "./search";
 
 /**
  * The open files of one checkout, remembered in this browser. Once this window has changed them or
@@ -20,6 +21,9 @@ export function useTabs(projectId: string, scope: string) {
   /** `key:path` of the editors that stay mounted, and of those with unsaved edits. */
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
+
+  /** Where an open file should jump to. */
+  const [reveal, setReveal] = useState<Reveal & { path: string }>();
 
   const id = (path: string) => `${key}:${path}`;
   const dirty = (path: string) => unsaved.has(id(path));
@@ -48,6 +52,11 @@ export function useTabs(projectId: string, scope: string) {
     mounted: tabs.paths.filter((path) => path === tabs.active || seen.has(id(path))),
     setDirty,
     open: (path: string) => change(openTab(tabs, path)),
+    reveal,
+    openAt(path: string, place: Place) {
+      change(openTab(tabs, path));
+      setReveal((last) => ({ ...place, path, id: (last?.id ?? 0) + 1 }));
+    },
     close(path: string) {
       if (dirty(path) && !window.confirm(`Discard your unsaved changes to ${path}?`)) return;
       setDirty(path, false);
@@ -124,6 +133,7 @@ export function EditorTabs({ projectId, scope, tabs, onAsk }: Props) {
         <div key={`${scope}:${path}`} className={path === active ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
           <Editor
             projectId={projectId} scope={scope} path={path} active={path === active} onAsk={onAsk}
+            reveal={tabs.reveal?.path === path ? tabs.reveal : undefined}
             onDirty={(value) => tabs.setDirty(path, value)}
           />
         </div>
