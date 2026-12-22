@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { getOwner } from "@/lib/auth/current-user";
 import { CHECKED, getSettings, getState, listBackups, MAX_KEEP, type Backup } from "@/lib/backups";
 import { currentJob } from "@/lib/backups/jobs";
+import { getRemote } from "@/lib/backups/remote";
 
 import { Refresh } from "./refresh";
 
@@ -16,6 +17,7 @@ export const metadata = { title: "Database backups" };
 
 const ERRORS: Record<string, string> = {
   busy: "A backup or test restore is already running. Try again when it has finished.",
+  s3: "Enter an http or https endpoint, a bucket, an access key and its secret.",
   settings: `Choose an hour, and keep between 1 and ${MAX_KEEP} backups.`,
 };
 
@@ -52,7 +54,8 @@ function TestResult({ test }: { test: NonNullable<Backup["test"]> }) {
 export default async function Backups({ searchParams }: PageProps<"/backups">) {
   const user = await getOwner();
   if (!user) redirect("/");
-  const { saved, deleted, error } = await searchParams;
+  const { saved, deleted, error, s3 } = await searchParams;
+  const remote = await getRemote();
   const job = currentJob();
   const [settings, state, backups] = await Promise.all([getSettings(), getState(), listBackups()]);
   const newest = backups[0];
@@ -64,6 +67,11 @@ export default async function Backups({ searchParams }: PageProps<"/backups">) {
         {job && <Refresh />}
         {saved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Schedule saved.</p>}
         {deleted !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Backup deleted.</p>}
+        {typeof s3 === "string" && (
+          <p role="status" className="rounded-md border p-3 text-sm">
+            {s3 === "removed" ? "Off-server storage removed." : "Storage saved. Back up now to try it."}
+          </p>
+        )}
         {typeof error === "string" && ERRORS[error] && <Alert>{ERRORS[error]}</Alert>}
         {state.failure && (
           <Alert>
@@ -81,7 +89,10 @@ export default async function Backups({ searchParams }: PageProps<"/backups">) {
               and without it the stored keys, tokens and variables cannot be read.
             </li>
             <li><strong>Sandbox files are not included.</strong> Uncommitted work is lost with the server, so commit and push what matters.</li>
-            <li>Backups are stored on this server. Download copies to survive losing it.</li>
+            <li>
+              {remote ? "New backups are also copied to your storage."
+                : "Backups are stored on this server. Set up off-server storage below, or download copies, to survive losing it."}
+            </li>
           </ul>
         </Card>
 
@@ -116,7 +127,9 @@ export default async function Backups({ searchParams }: PageProps<"/backups">) {
                       <span className="font-medium"><LocalTime iso={backup.createdAt} /></span>
                       <span className="text-muted-foreground block text-xs">
                         {size(backup.bytes)} · {backup.trigger === "scheduled" ? "scheduled" : "made by hand"}
+                        {backup.remote && !backup.remote.error && " · copied off the server"}
                       </span>
+                      {backup.remote?.error && <span className="text-destructive block text-xs">{backup.remote.error}</span>}
                     </p>
                     <div className="flex gap-2">
                       <form method="post" action={`/api/backups/${backup.name}`}>
@@ -165,6 +178,38 @@ export default async function Backups({ searchParams }: PageProps<"/backups">) {
             </div>
             <p className="text-muted-foreground text-xs">Backups made by hand are kept until you delete them.</p>
             <Button type="submit" name="action" value="settings">Save schedule</Button>
+          </form>
+        </Card>
+
+        <Card>
+          <form method="post" action="/api/backups" className="space-y-3">
+            <h2 className="font-semibold">Off-server storage</h2>
+            <p className="text-muted-foreground text-sm">
+              Any S3-compatible storage, such as AWS S3, Cloudflare R2 or MinIO. Scheduled copies are removed there when they
+              are removed here.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {([
+                ["endpoint", "Endpoint URL", "https://s3.eu-central-1.amazonaws.com", true],
+                ["region", "Region", "us-east-1", false],
+                ["bucket", "Bucket", "", true],
+                ["prefix", "Folder in the bucket (optional)", "plenum", false],
+                ["accessKeyId", "Access key ID", "", true],
+              ] as const).map(([name, label, placeholder, required]) => (
+                <label key={name} className="text-sm">
+                  {label}
+                  <input name={name} required={required} placeholder={placeholder} defaultValue={remote?.[name]} autoComplete="off" className={field} />
+                </label>
+              ))}
+              <label className="text-sm">
+                {remote ? "Secret access key (blank keeps the saved one)" : "Secret access key"}
+                <input type="password" name="secretAccessKey" required={!remote} autoComplete="off" className={field} />
+              </label>
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit" name="action" value="s3">Save storage</Button>
+              {remote && <Button type="submit" variant="outline" name="action" value="s3-remove">Remove</Button>}
+            </div>
           </form>
         </Card>
 

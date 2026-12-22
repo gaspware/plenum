@@ -1,5 +1,5 @@
 /** A project's conversations, and their Markdown export. */
-import { and, asc, desc, eq, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { conversations, runEvents } from "@/db/schema";
@@ -10,6 +10,37 @@ import { HIDDEN, type StoredEvent } from "./events";
 export function listConversations(db: Db, projectId: string) {
   return db.select({ id: conversations.id, title: conversations.title }).from(conversations)
     .where(eq(conversations.projectId, projectId)).orderBy(desc(conversations.createdAt));
+}
+
+export type ChatHit = { id: string; title: string; snippet: string };
+
+const MAX_HITS = 20;
+const AROUND = 60;
+
+function snippet(text: string, query: string) {
+  const flat = text.replace(/\s+/g, " ");
+  const at = Math.max(0, flat.toLowerCase().indexOf(query.toLowerCase()));
+  const from = Math.max(0, at - AROUND);
+  const to = at + query.length + AROUND;
+  return `${from ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
+}
+
+/** Chats whose name or messages hold the text, one hit each, the latest match first. */
+export async function searchConversations(db: Db, projectId: string, query: string): Promise<ChatHit[]> {
+  const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+  const text = sql<string>`${runEvents.payload}->>'text'`;
+  const messages = await db.selectDistinctOn([conversations.id], {
+    id: conversations.id, title: conversations.title, text, at: runEvents.id,
+  }).from(runEvents).innerJoin(conversations, eq(conversations.id, runEvents.conversationId))
+    .where(and(eq(conversations.projectId, projectId), inArray(runEvents.type, ["user", "text"]), sql`${text} ilike ${pattern}`))
+    .orderBy(conversations.id, desc(runEvents.id));
+  const named = await db.select({ id: conversations.id, title: conversations.title }).from(conversations)
+    .where(and(eq(conversations.projectId, projectId), sql`${conversations.title} ilike ${pattern}`))
+    .orderBy(desc(conversations.createdAt));
+  const hits = messages.sort((a, b) => b.at - a.at)
+    .map((m) => ({ id: m.id, title: m.title, snippet: snippet(m.text, query) }));
+  const found = new Set(hits.map((h) => h.id));
+  return [...named.filter((n) => !found.has(n.id)).map((n) => ({ ...n, snippet: "" })), ...hits].slice(0, MAX_HITS);
 }
 
 const code = (text: string) => text.replace(/^/gm, "    ");

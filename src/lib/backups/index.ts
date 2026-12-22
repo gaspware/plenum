@@ -8,6 +8,7 @@ import { Client } from "pg";
 import { decrypt } from "@/lib/crypto";
 
 import { BACKUP_NAME, backupName } from "./names";
+import { getRemote, removeObject, upload } from "./remote";
 
 const run = promisify(execFile);
 const SCRATCH = "plenum_restore_test";
@@ -32,7 +33,11 @@ export type RestoreTest = {
   /** Null when the backup holds nothing encrypted to try the key on. */
   keyWorks?: boolean | null;
 };
-export type Backup = { name: string; createdAt: string; bytes: number; trigger: Trigger; test?: RestoreTest };
+export type Backup = {
+  name: string; createdAt: string; bytes: number; trigger: Trigger; test?: RestoreTest;
+  /** When it reached the off-server storage, or why it did not. */
+  remote?: { at: string; error?: string };
+};
 export type Settings = { daily: boolean; hour: number; keep: number };
 export type State = { lastScheduledAt?: string; failure?: { at: string; message: string } };
 
@@ -78,7 +83,7 @@ export async function listBackups(): Promise<Backup[]> {
     const [info, meta] = await Promise.all([stat(backupPath(name)), readJson<Backup>(`${backupPath(name)}.json`)]);
     return {
       name, bytes: info.size, createdAt: meta.createdAt ?? info.mtime.toISOString(),
-      trigger: meta.trigger ?? "manual", test: meta.test,
+      trigger: meta.trigger ?? "manual", test: meta.test, remote: meta.remote,
     };
   }));
   return backups.sort((a, b) => b.name.localeCompare(a.name));
@@ -132,10 +137,33 @@ export async function createBackup(url: string, trigger: Trigger, now = new Date
   return { name, bytes: (await stat(file)).size, ...meta };
 }
 
-/** Removes the oldest scheduled backups. Ones made by hand stay until deleted. */
+/** Copies a backup off the server, when storage is set up, and records how that went. */
+export async function copyOffServer(name: string, now = new Date()) {
+  const remote = await getRemote();
+  if (!remote) return;
+  const file = backupPath(name);
+  const meta = await readJson<Backup>(`${file}.json`);
+  try {
+    await upload(remote, file);
+  } catch (error) {
+    const message = `Off-server copy failed: ${(error as Error).message}`;
+    await writeJson(`${file}.json`, { ...meta, remote: { at: now.toISOString(), error: message } });
+    throw new Error(message);
+  }
+  await writeJson(`${file}.json`, { ...meta, remote: { at: now.toISOString() } });
+}
+
+/** Removes the oldest scheduled backups, here and off the server. Ones made by hand stay until deleted. */
 export async function prune(keep: number) {
   const scheduled = (await listBackups()).filter((b) => b.trigger === "scheduled");
-  for (const backup of scheduled.slice(keep)) await deleteBackup(backup.name);
+  const remote = await getRemote();
+  for (const backup of scheduled.slice(keep)) {
+    if (remote && backup.remote && !backup.remote.error) {
+      // Kept here too until the copy is gone, so that the next run tries again.
+      await removeObject(remote, backup.name);
+    }
+    await deleteBackup(backup.name);
+  }
 }
 
 async function connect<T>(url: string, work: (client: Client) => Promise<T>) {

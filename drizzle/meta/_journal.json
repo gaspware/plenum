@@ -169,6 +169,20 @@
       "when": 1797943535121,
       "tag": "0023_eminent_scorpion",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797977886689,
+      "tag": "0024_large_star_brand",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797977892899,
+      "tag": "0025_groovy_big_bertha",
+      "breakpoints": true
     }
   ]
 }

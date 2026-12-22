@@ -8,6 +8,7 @@ import { FILES_CHANGED } from "@/lib/files/signals";
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
 
+import { MessageText } from "./message";
 import { Terminal, type TerminalHandle } from "./terminal";
 
 const POLL_MS = 1000;
@@ -81,7 +82,10 @@ export function ClaudeChat({ projectId, scope }: { projectId: string; scope: str
           </p>
         )}
         {chat?.entries.map((entry, i) => (
-          <div key={i} className={`break-words whitespace-pre-wrap ${STYLES[entry.kind]}`}>{entry.text}</div>
+          <div key={i} className={`break-words ${STYLES[entry.kind]}`}>
+            {entry.kind === "text" || entry.kind === "user" ? <MessageText text={entry.text} />
+              : <span className="whitespace-pre-wrap">{entry.text}</span>}
+          </div>
         ))}
         {chat?.questions.map((question) => (
           <div key={question.id} role="group" aria-label={`Allow ${question.tool}?`} className="rounded-md border-2 p-3">

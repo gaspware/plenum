@@ -1,6 +1,6 @@
 import { RunActiveError } from "@/lib/runs/engine";
 import { ownProject } from "@/lib/runs/own-project";
-import { deleteTask, listTasks } from "@/lib/tasks";
+import { deleteTask, listTasks, renameTask } from "@/lib/tasks";
 
 type Context = RouteContext<"/api/projects/[id]/tasks">;
 
@@ -8,6 +8,19 @@ export async function GET(_request: Request, { params }: Context) {
   const own = await ownProject((await params).id);
   if (!own) return new Response("Not found", { status: 404 });
   return Response.json(await listTasks(own.db, own.project));
+}
+
+export async function PATCH(request: Request, { params }: Context) {
+  const own = await ownProject((await params).id);
+  if (!own) return new Response("Not found", { status: 404 });
+  const body = await request.json().catch(() => null);
+  const title = typeof body?.title === "string" ? body.title.replace(/\s+/g, " ").trim() : "";
+  if (!title) return new Response("Enter a name.", { status: 400 });
+  if (typeof body.conversation !== "string" || !/^[0-9a-f-]{36}$/i.test(body.conversation)) {
+    return new Response("Not found", { status: 404 });
+  }
+  const renamed = await renameTask(own.db, own.project.id, body.conversation, title);
+  return new Response(null, { status: renamed ? 204 : 404 });
 }
 
 export async function DELETE(request: Request, { params }: Context) {

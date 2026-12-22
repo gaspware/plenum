@@ -227,6 +227,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
           tabs.discard();
           void reload();
         }}
+        onRenamed={() => void reload()}
       />
       <nav aria-label="Panels" className={cn("grid border-b lg:hidden", vibe ? "grid-cols-3" : "grid-cols-5")}>
         {(vibe ? VIBE_MOBILE : MOBILE).map((name) => (

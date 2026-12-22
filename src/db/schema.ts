@@ -81,6 +81,8 @@ export const projects = pgTable("projects", {
   previewPort: integer(),
   instructions: jsonb().$type<InstructionSettings>().notNull().default({}),
   autoRepair: boolean().notNull().default(true),
+  /** Pinned projects are listed first. */
+  pinned: boolean().notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -478,4 +480,17 @@ export const scheduleRuns = pgTable(
     index().on(t.status, t.dueAt),
     uniqueIndex("schedule_runs_unfinished_index").on(t.scheduleId).where(sql`${t.status} in ('pending', 'running')`),
   ],
+);
+
+/** Requests a user reuses: typed as `/name` in the message box. */
+export const savedPrompts = pgTable(
+  "saved_prompts",
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    text: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.userId, t.name)],
 );

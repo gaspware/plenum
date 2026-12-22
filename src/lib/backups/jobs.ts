@@ -7,7 +7,7 @@ import { alertOwner } from "@/lib/alerts";
 import { every } from "@/lib/schedule/ticker";
 import { nextRun } from "@/lib/schedule/time";
 
-import { createBackup, getSettings, getState, prune, saveState, testRestore, type Trigger } from "./index";
+import { copyOffServer, createBackup, getSettings, getState, prune, saveState, testRestore, type Trigger } from "./index";
 
 export type Job = { kind: "backup" } | { kind: "test"; name: string };
 
@@ -28,7 +28,8 @@ function start(job: Job, work: () => Promise<unknown>) {
 export function startBackup(trigger: Trigger) {
   return start({ kind: "backup" }, async () => {
     try {
-      await createBackup(process.env.DATABASE_URL!, trigger);
+      const { name } = await createBackup(process.env.DATABASE_URL!, trigger);
+      await copyOffServer(name);
       await saveState({ failure: undefined });
       if (trigger === "scheduled") await prune((await getSettings()).keep);
     } catch (error) {

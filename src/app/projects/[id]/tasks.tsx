@@ -1,12 +1,14 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { Task } from "@/lib/tasks";
 import { problem } from "@/lib/ui/problem";
 import { cn } from "@/lib/utils";
+
+import { ChatSearch } from "./chat-search";
 
 const POLL_MS = 4000;
 
@@ -47,9 +49,10 @@ type Props = {
   selected?: string;
   onSelect: (id?: string) => void;
   onDeleted: () => void;
+  onRenamed: () => void;
 };
 
-export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted }: Props) {
+export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted, onRenamed }: Props) {
   const [error, setError] = useState("");
   const current = useRef<HTMLButtonElement>(null);
   const task = tasks.find((t) => t.id === selected);
@@ -59,6 +62,17 @@ export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted }: Pro
     // Braces: newer browsers return a promise here, which React would take for a cleanup.
     current.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selected]);
+
+  async function rename({ id, title }: Task) {
+    const next = window.prompt("Rename this task", title)?.trim();
+    if (!next || next === title) return;
+    setError("");
+    const response = await fetch(`/api/projects/${projectId}/tasks`, {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversation: id, title: next }),
+    }).catch(() => null);
+    if (!response?.ok) return setError(await problem(response, "Could not rename the task"));
+    onRenamed();
+  }
 
   async function remove({ id, title, shared }: Task) {
     const lost = shared
@@ -73,7 +87,7 @@ export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted }: Pro
   }
 
   return (
-    <div className="border-b">
+    <div className="relative border-b">
       <div className="flex items-center gap-2 px-2 py-1.5">
         <Button type="button" size="sm" variant={selected ? "outline" : "default"} onClick={() => onSelect(undefined)}>
           <Plus aria-hidden />
@@ -96,7 +110,13 @@ export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted }: Pro
             </button>
           ))}
         </nav>
+        <ChatSearch projectId={projectId} onSelect={onSelect} />
         {running > 1 && <span className="text-muted-foreground hidden shrink-0 text-xs sm:block">{running} running</span>}
+        {task && (
+          <Button type="button" size="sm" variant="ghost" aria-label="Rename this task" title="Rename this task" onClick={() => void rename(task)}>
+            <Pencil aria-hidden />
+          </Button>
+        )}
         {task && (
           <Button
             type="button" size="sm" variant="ghost" aria-label="Delete this task"

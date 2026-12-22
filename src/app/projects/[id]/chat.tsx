@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
 import type { Message, Partial, QueuedItem, StoredEvent } from "@/lib/runs/events";
+import type { Rewound } from "@/lib/runs/rewind";
 import { toolLabel } from "@/lib/ui/chat";
 import { problem } from "@/lib/ui/problem";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
@@ -21,6 +22,8 @@ import { MentionButton, useMentions, type ProjectFiles } from "./mentions";
 import { MessageText, type FileLinks } from "./message";
 import { PlanApproval } from "./plan";
 import { Queue } from "./queue";
+import { useSavedPrompts } from "./saved-prompts";
+import { VoiceButton } from "./voice";
 import { RunChanges, useUndo } from "./run-changes";
 
 const ENDED = { done: "Run finished.", failed: "Run failed.", stopped: "Run stopped." };
@@ -68,6 +71,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
   const input = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments();
   const mentions = useMentions({ input, draft, setDraft, ...files });
+  const prompts = useSavedPrompts({ draft, setDraft });
   const links: FileLinks | undefined = onOpenFile && { paths: files.paths ?? [], onOpen: onOpenFile };
   const vision = useVision(projectId, attachments.images.length > 0);
   const blind = vision?.sees === false;
@@ -179,6 +183,44 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
     window.addEventListener(ASK_AI, ask);
     return () => window.removeEventListener(ASK_AI, ask);
   });
+
+  const [rewinding, setRewinding] = useState(false);
+
+  async function editLast(options: { force?: boolean; keepFiles?: boolean } = {}) {
+    if (!conversationId) return;
+    if (!options.force && !options.keepFiles && !window.confirm(
+      "Edit your last message? The file changes its run made are undone, and the replies to it are removed.",
+    )) return;
+    setError("");
+    setRewinding(true);
+    const response = await fetch(scoped(`/api/projects/${projectId}/rewind`, conversationId), {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(options),
+    }).catch(() => null);
+    const body = (await response?.json().catch(() => null)) as
+      (Rewound & { edited?: string[]; error?: string }) | null;
+    setRewinding(false);
+    if (body?.edited) {
+      const list = body.edited.slice(0, 10).join("\n");
+      if (window.confirm(`These files were edited after the run:\n${list}\n\nUndo anyway and lose those edits?`)) {
+        await editLast({ ...options, force: true });
+      }
+      return;
+    }
+    if (!response?.ok || !body) {
+      const reason = body?.error ?? "Could not take back the message.";
+      // A commit or a newer run in the same checkout: the message can still be changed.
+      if (reason.includes("undone") && window.confirm(`${reason}\n\nEdit the message and keep the files as they are?`)) {
+        await editLast({ keepFiles: true });
+      } else setError(reason);
+      return;
+    }
+    const { text = "", mode, imageIds = [], from = 0 } = body;
+    setEvents((all) => all.filter((e) => e.id < from));
+    setDraft(draft.trim() ? `${text}\n\n${draft}` : text);
+    setPlanMode(mode === "plan");
+    for (const id of imageIds) await attachAgain(id, "image");
+    input.current?.focus();
+  }
 
   async function queueAction(item: QueuedItem, method: "POST" | "DELETE") {
     setError("");
@@ -293,6 +335,13 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
           }
           return <Entry key={e.id} event={e} files={links} />;
         })}
+        {!running && lastUser && !queued.length && (
+          <li className="text-right">
+            <Button type="button" size="sm" variant="ghost" disabled={rewinding} onClick={() => void editLast()}>
+              {rewinding ? "Taking back…" : "Edit last message"}
+            </Button>
+          </li>
+        )}
         {partial && (
           <li>
             <Who agent={partial.agent} model={partial.model} />
@@ -351,15 +400,16 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
         {mentions.chips}
         <div className="relative w-full">
           {mentions.popup}
+          {prompts.popup}
           <textarea
             ref={input} aria-label="Message" value={draft} rows={3}
             required={!attachments.images.length} onPaste={attachments.onPaste}
             placeholder={running
               ? "Add to this run. Ctrl/⌘+Enter sends, add Shift to queue it for after."
-              : "Message Plenum. @ adds a file. Paste or drop images. Ctrl/⌘+Enter sends."}
+              : "Message Plenum. @ adds a file, / a saved prompt. Paste or drop images. Ctrl/⌘+Enter sends."}
             {...mentions.inputProps}
             onKeyDown={(e) => {
-              if (mentions.onKey(e) || e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
+              if (mentions.onKey(e) || prompts.onKey(e) || e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
               e.preventDefault();
               if (e.shiftKey && running) void submit("next");
               else e.currentTarget.form?.requestSubmit();
@@ -369,6 +419,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
         </div>
         <MentionButton onClick={mentions.start} />
         <AttachButton onPick={(files) => void attachments.add(files)} />
+        <VoiceButton onText={(text) => setDraft(draft.trim() ? `${draft.trimEnd()} ${text}` : text)} onError={setError} />
         <label className="mr-auto flex items-center gap-1 text-sm" title={SHORTCUTS.planMode.label}>
           <input type="checkbox" checked={planMode} onChange={(e) => setPlanMode(e.target.checked)} />
           Plan mode

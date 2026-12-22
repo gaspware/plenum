@@ -36,6 +36,15 @@ export async function listTasks(db: Db, project: Project): Promise<Task[]> {
   }));
 }
 
+export const MAX_TITLE = 80;
+
+export async function renameTask(db: Db, projectId: string, conversationId: string, title: string) {
+  const rows = await db.update(conversations).set({ title: title.slice(0, MAX_TITLE) })
+    .where(and(eq(conversations.projectId, projectId), eq(conversations.id, conversationId)))
+    .returning({ id: conversations.id });
+  return rows.length > 0;
+}
+
 /**
  * Removes a conversation, and its checkout when no other conversation uses it: the sandbox and
  * every file in it go too. The project's first checkout always stays.

@@ -14,6 +14,7 @@ import { claudeConfig } from "@/sandbox/config";
 
 import { Alerts } from "./alerts";
 import { LocalModels } from "./local-models";
+import { Prompts } from "./prompts";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
@@ -23,7 +24,7 @@ const SOURCES = { yours: "Your key", instance: "Server key" };
 export default async function AccountSettings({ searchParams }: PageProps<"/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const { check, saved, removed, error, alerts, claude } = await searchParams;
+  const { check, saved, removed, error, alerts, claude, prompt } = await searchParams;
   const providers = await discoverModels(getDb(), user.id, { refresh: check !== undefined });
   const total = countModels(providers);
   const endpoint = await getCredential(getDb(), user.id, "openai-compatible");
@@ -43,7 +44,9 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
         </p>
         {user.role === "owner" && (
           <p className="text-sm">
-            <a className="underline" href="/backups">Database backups</a>: daily copies, downloads and test restores.
+            <a className="underline" href="/backups">Database backups</a>: daily copies, off-server storage and test restores.
+            <br />
+            <a className="underline" href="/server">Server</a>: health checks and disk usage.
           </p>
         )}
         {total === 0 ? (
@@ -129,6 +132,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             </form>
           </Card>
         )}
+        <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />
         <Alerts userId={user.id} result={typeof alerts === "string" ? alerts : undefined} />
       </Page>
     </>

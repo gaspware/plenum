@@ -43,7 +43,7 @@ export async function listRepositories(
 }
 
 export function listProjects(db: Db, userId: string) {
-  return db.select().from(projects).where(eq(projects.userId, userId)).orderBy(desc(projects.createdAt));
+  return db.select().from(projects).where(eq(projects.userId, userId)).orderBy(desc(projects.pinned), desc(projects.createdAt));
 }
 
 /** The list is the access check: never trust a repository named by the browser. */
