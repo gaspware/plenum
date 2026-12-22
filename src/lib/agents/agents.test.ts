@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { APICallError, RetryError } from "ai";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -168,6 +169,22 @@ describe("provider errors", () => {
     const client = failing();
     await expect(callAgent(db, call, client)).rejects.toThrow(ProviderError);
     expect(client).toHaveBeenCalledTimes(1);
+  });
+
+  it("includes the status and the upstream reason, redacted", () => {
+    const cause = new APICallError({
+      message: "Provider returned error",
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      requestBodyValues: {},
+      statusCode: 429,
+      responseBody: JSON.stringify({
+        error: { metadata: { provider_name: "Acme", raw: `rate-limited, key sk-${"a".repeat(30)}` } },
+      }),
+    });
+    const retried = new RetryError({ message: "Failed after 3 attempts.", reason: "maxRetriesExceeded", errors: [cause] });
+    expect(new ProviderError({ provider: "openrouter", model: "m" }, retried).message).toBe(
+      "openrouter/m failed: Failed after 3 attempts. (HTTP 429, Acme): rate-limited, key [redacted]",
+    );
   });
 });
 
