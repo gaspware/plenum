@@ -45,10 +45,11 @@ type Props = {
   planTarget: HTMLElement | null;
   onPlanChange: (open: boolean) => void;
   onShowPlan: () => void;
-  onShowChanges: () => void;
+  onShowChanges?: () => void;
   /** The repository's files, for `@` mentions. */
   files: ProjectFiles;
-  onOpenFile: (path: string) => void;
+  /** Undefined in vibe mode, which has no editor or diffs to go to. */
+  onOpenFile?: (path: string) => void;
 };
 
 export function Chat({ projectId, conversationId, scope, onStarted, hasModels, planTarget, onPlanChange, onShowPlan, onShowChanges, files, onOpenFile }: Props) {
@@ -67,7 +68,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
   const input = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments();
   const mentions = useMentions({ input, draft, setDraft, ...files });
-  const links: FileLinks = { paths: files.paths ?? [], onOpen: onOpenFile };
+  const links: FileLinks | undefined = onOpenFile && { paths: files.paths ?? [], onOpen: onOpenFile };
   const vision = useVision(projectId, attachments.images.length > 0);
   const blind = vision?.sees === false;
   /** False while a stored conversation is being replayed, so old runs raise no notice. */
@@ -443,7 +444,7 @@ function Working() {
   );
 }
 
-function Entry({ event, files }: { event: StoredEvent; files: FileLinks }) {
+function Entry({ event, files }: { event: StoredEvent; files?: FileLinks }) {
   switch (event.type) {
     case "user":
       return (

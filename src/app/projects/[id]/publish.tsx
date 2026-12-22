@@ -3,16 +3,16 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
-import { OPEN_CONVERSATION } from "@/lib/files/signals";
+import { FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
 
 type Status = { behind: number; dirty: boolean; baseBranch: string; pullRequest: string | null };
 
-type Props = { projectId: string; scope: string; active: boolean; ready: boolean };
+type Props = { projectId: string; scope: string; active: boolean; ready: boolean; vibe: boolean };
 
 /** Without a checkout (`ready` false), only starting from an issue is offered. */
-export function Publish({ projectId, scope, active, ready }: Props) {
+export function Publish({ projectId, scope, active, ready, vibe }: Props) {
   const [status, setStatus] = useState<Status>();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -22,6 +22,8 @@ export function Publish({ projectId, scope, active, ready }: Props) {
   const [doing, setDoing] = useState("");
   const [number, setNumber] = useState("");
   const [plan, setPlan] = useState(false);
+  const [message, setMessage] = useState("");
+  const [stale, setStale] = useState(0);
 
   async function send<T>(payload: object): Promise<T | null> {
     const response = await fetch(scoped(`/api/projects/${projectId}/github`, scope), {
@@ -44,6 +46,37 @@ export function Publish({ projectId, scope, active, ready }: Props) {
     setDoing("");
   }
 
+  // Vibe mode has no Changes tab, so this panel commits, and follows runs and undo to know when to offer it.
+  useEffect(() => {
+    if (!vibe || !active) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const changed = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setStale((n) => n + 1), 2000);
+    };
+    window.addEventListener(FILES_CHANGED, changed);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(FILES_CHANGED, changed);
+    };
+  }, [vibe, active]);
+
+  const commit = (event: FormEvent) => {
+    event.preventDefault();
+    void act(async () => {
+      setDoing("commit");
+      const response = await fetch(scoped(`/api/projects/${projectId}/changes`, scope), {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message }),
+      }).catch(() => null);
+      if (!response?.ok) return setNotice(await problem(response, "Could not save the changes"));
+      setMessage("");
+      // A commit ends what can be undone.
+      window.dispatchEvent(new Event(FILES_CHANGED));
+      await load();
+      setNotice("Saved. Push to send it to GitHub.");
+    });
+  };
+
   // Loads each time the tab is opened.
   useEffect(() => {
     if (!active || !ready) return;
@@ -61,7 +94,7 @@ export function Publish({ projectId, scope, active, ready }: Props) {
       })
       .catch(async () => setNotice(await problem(null, "")));
     return () => { closed = true; };
-  }, [active, ready, projectId, scope]);
+  }, [active, ready, projectId, scope, stale]);
 
   const update = () => act(async () => {
     // Ask again: the tree may have changed since the panel loaded.
@@ -71,7 +104,7 @@ export function Publish({ projectId, scope, active, ready }: Props) {
     const result = await send<{ conflicts: boolean }>({ action: "update", confirmed: latest.dirty });
     if (!result) return;
     setNotice(result.conflicts
-      ? "Updated, but your uncommitted changes conflict. Resolve the markers in the files."
+      ? `Updated, but your uncommitted changes conflict. ${vibe ? "Ask in the chat to resolve them." : "Resolve the markers in the files."}`
       : "Updated.");
     await load();
   });
@@ -106,8 +139,8 @@ export function Publish({ projectId, scope, active, ready }: Props) {
 
   return (
     <div className="space-y-2">
-      <h2 className="text-sm font-semibold">Work on an issue or pull request</h2>
-      <form onSubmit={startIssue} className="flex flex-wrap items-center gap-2">
+      {!vibe && <h2 className="text-sm font-semibold">Work on an issue or pull request</h2>}
+      <form onSubmit={startIssue} className={vibe ? "hidden" : "flex flex-wrap items-center gap-2"}>
         <input
           type="number" min={1} required aria-label="Issue or pull request number" placeholder="Issue or PR #"
           value={number} onChange={(e) => setNumber(e.target.value)} className="w-36 rounded-md border p-2"
@@ -118,11 +151,23 @@ export function Publish({ projectId, scope, active, ready }: Props) {
         </label>
         <Button type="submit" variant="outline" disabled={busy}>{doing === "start" ? "Starting…" : "Start task"}</Button>
       </form>
+      {vibe && !ready && <p className="text-muted-foreground text-sm">Send a message first. Then you can publish what it changes.</p>}
       {!ready && notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
       {ready && (
         <>
           <h2 className="pt-3 text-sm font-semibold">Publish your work</h2>
-          <p className="text-muted-foreground text-sm">Commit in the Changes tab, push, then create a pull request.</p>
+          <p className="text-muted-foreground text-sm">
+            {vibe ? "Save your changes, push them, then create a pull request." : "Commit in the Changes tab, push, then create a pull request."}
+          </p>
+          {vibe && status?.dirty && (
+            <form onSubmit={commit} className="flex flex-wrap items-center gap-2">
+              <input
+                aria-label="What changed" placeholder="What changed?" required
+                value={message} onChange={(e) => setMessage(e.target.value)} className="min-w-48 grow rounded-md border p-2"
+              />
+              <Button type="submit" disabled={busy}>{doing === "commit" ? "Saving…" : "Save changes"}</Button>
+            </form>
+          )}
           <div className="flex gap-2">
             <Button type="button" variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
             <Button type="button" disabled={busy} onClick={() => void push()}>{doing === "push" ? "Pushing…" : "Push"}</Button>

@@ -14,6 +14,7 @@ import { useCommands } from "@/lib/ui/commands";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { scoped } from "@/lib/ui/scope";
 import { readStored, useStored, writeStored } from "@/lib/ui/stored";
+import { rememberVibe } from "@/lib/ui/vibe";
 import { cn } from "@/lib/utils";
 
 import { Changes } from "./changes";
@@ -37,15 +38,19 @@ import { Terminal, type TerminalHandle } from "./terminal";
 const MOBILE = ["files", "editor", "preview", "terminal", "chat"] as const;
 /** The tabs of the editor area. */
 const VIEWS = ["editor", "preview", "plan", "changes", "github", "ci"] as const;
+/** The same, in vibe mode. */
+const VIBE_MOBILE = ["chat", "preview", "publish"] as const;
+const VIBE_VIEWS = ["preview", "github", "plan"] as const;
 const MAX_RECENT = 10;
 
 type Props = {
   projectId: string; repository: string; branch: string; initialTasks: Task[];
   linked?: string;
   hasModels: boolean;
+  initialVibe: boolean;
 };
 
-export function Workspace({ projectId, repository, branch, initialTasks, linked, hasModels }: Props) {
+export function Workspace({ projectId, repository, branch, initialTasks, linked, hasModels, initialVibe }: Props) {
   const { tasks, reload, add } = useTasks(projectId, initialTasks);
   // Undefined: a new task, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -59,9 +64,14 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
   const ready = shared || Boolean(conversationId);
   const [mobile, setMobile] = useState<(typeof MOBILE)[number]>("chat");
   const [view, setView] = useState<(typeof VIEWS)[number]>("editor");
+  const [vibe, setVibe] = useState(initialVibe);
   const [quickOpen, setQuickOpen] = useState(false);
   const [planTarget, setPlanTarget] = useState<HTMLElement | null>(null);
   const [hasPlan, setHasPlan] = useState(false);
+  const views = vibe ? VIBE_VIEWS.filter((name) => name !== "plan" || hasPlan) : VIEWS;
+  /** A view that vibe mode hides gives way to the preview. */
+  const shown = (views as readonly string[]).includes(view) ? view : "preview";
+  const phoneTab = mobile === "chat" ? "chat" : shown === "github" ? "publish" : "preview";
   const terminalInput = useRef<TerminalHandle>(null);
   const files = useFiles(projectId, scope, ready);
   const { listing, error } = files;
@@ -81,6 +91,14 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
     writeStored(recentKey, remember(readStored<string[]>(recentKey, []), next, MAX_RECENT));
     setView("editor");
     setMobile("editor");
+  }
+
+  function toggleVibe() {
+    if (!vibe && tabs.anyDirty && !window.confirm("Unsaved edits stay in the editor, which vibe mode hides. Continue?")) return;
+    rememberVibe(!vibe);
+    setVibe(!vibe);
+    // A phone tab of one layout may not exist in the other.
+    setMobile("chat");
   }
 
   /** Switches the chat and, when the task has another checkout, every panel with it. */
@@ -136,13 +154,15 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
     select(id);
   }));
 
-  useShortcut("quickOpen", () => setQuickOpen(true));
+  useShortcut("quickOpen", () => setQuickOpen(!vibe));
   function focusTerminal() {
+    if (vibe) return;
     setMobile("terminal");
     requestAnimationFrame(() => terminalInput.current?.focus());
   }
   useShortcut("terminal", focusTerminal);
   useCommands(() => [
+    { title: "Turn on vibe mode", run: toggleVibe },
     { title: "Go to the terminal", keys: SHORTCUTS.terminal.label, run: focusTerminal },
     { title: "Open the editor in its own window", run: popOut },
   ]);
@@ -176,15 +196,23 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-2">
         <Link className="text-sm underline" href="/">← Projects</Link>
         <h1 className="min-w-0 truncate font-semibold">{repository}</h1>
-        <span className="text-muted-foreground truncate font-mono text-xs" title="This task’s branch">
-          {task ? task.branch : shared ? branch : "new branch"}
-        </span>
+        {!vibe && (
+          <span className="text-muted-foreground truncate font-mono text-xs" title="This task’s branch">
+            {task ? task.branch : shared ? branch : "new branch"}
+          </span>
+        )}
         <span className="ml-auto" />
-        <CommandPalette />
-        <ShortcutsHelp />
+        <Button
+          type="button" size="sm" variant={vibe ? "default" : "outline"} aria-pressed={vibe} onClick={toggleVibe}
+          title={vibe ? "Show files, editor, terminal and diffs again" : "Just chat, preview and publish"}
+        >
+          Vibe
+        </Button>
+        {!vibe && <CommandPalette />}
+        {!vibe && <ShortcutsHelp />}
         <ThemeToggle />
-        <a className="text-sm underline" href={`/projects/${projectId}/schedules`}>Schedules</a>
-        <a className="text-sm underline" href={`/projects/${projectId}/settings#memory`}>Memory</a>
+        {!vibe && <a className="text-sm underline" href={`/projects/${projectId}/schedules`}>Schedules</a>}
+        {!vibe && <a className="text-sm underline" href={`/projects/${projectId}/settings#memory`}>Memory</a>}
         <a className="text-sm underline" href={`/projects/${projectId}/settings`}>Settings</a>
       </header>
       <TaskBar
@@ -195,13 +223,14 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
           void reload();
         }}
       />
-      <nav aria-label="Panels" className="grid grid-cols-5 border-b lg:hidden">
-        {MOBILE.map((name) => (
+      <nav aria-label="Panels" className={cn("grid border-b lg:hidden", vibe ? "grid-cols-3" : "grid-cols-5")}>
+        {(vibe ? VIBE_MOBILE : MOBILE).map((name) => (
           <button
-            key={name} type="button" aria-current={mobile === name || undefined} onClick={() => {
-              setMobile(name);
-              // The preview is a tab of the editor area, with a button of its own on narrow screens.
-              if (name === "preview") setView("preview");
+            key={name} type="button" aria-current={(vibe ? phoneTab : mobile) === name || undefined} onClick={() => {
+              setMobile(name === "publish" ? "editor" : name);
+              // The preview and publishing are tabs of the editor area, with buttons of their own on narrow screens.
+              if (name === "publish") setView("github");
+              else if (name === "preview") setView("preview");
               else if (name === "editor" && view === "preview") setView("editor");
             }}
             className="aria-current:border-foreground border-b-2 border-transparent py-2 text-sm capitalize"
@@ -212,40 +241,48 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
       </nav>
       <div
         style={sizes}
-        className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(8rem,var(--tree))_auto_minmax(0,1fr)_auto_minmax(14rem,var(--chat))] lg:grid-rows-[minmax(0,1fr)]"
+        className={cn(
+          "flex min-h-0 flex-1 flex-col lg:grid lg:grid-rows-[minmax(0,1fr)]",
+          vibe
+            ? "lg:grid-cols-[minmax(0,1fr)_auto_minmax(14rem,var(--chat))]"
+            : "lg:grid-cols-[minmax(8rem,var(--tree))_auto_minmax(0,1fr)_auto_minmax(14rem,var(--chat))]",
+        )}
       >
-        <section aria-label="Files" className={cn(panel(mobile === "files"), "flex-1 gap-2 p-2")}>
-          {ready ? (
+        <section aria-label="Files" className={cn(panel(mobile === "files"), "flex-1 gap-2 p-2", vibe && "hidden!")}>
+          {vibe ? null : ready ? (
             <Sidebar
               key={scope} projectId={projectId} scope={scope} tabs={tabs} files={files} actions={fileActions}
               onOpen={open} onReveal={reveal} onQuickOpen={() => setQuickOpen(true)} onSearch={() => setMobile("files")}
             />
           ) : <NoCheckout />}
         </section>
-        <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
-          onResize={(size) => writeStored("plenum:size:tree", size)} />
+        {!vibe && (
+          <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
+            onResize={(size) => writeStored("plenum:size:tree", size)} />
+        )}
         <div className={cn(panel(mobile === "editor" || mobile === "preview" || mobile === "terminal"), "flex-1")}>
-          <section aria-label="Editor" className={cn(panel(mobile === "editor" || mobile === "preview"), "flex-1")}>
+          <section aria-label={vibe ? "App" : "Editor"} className={cn(panel(mobile === "editor" || mobile === "preview"), "flex-1")}>
             <div
-              role="tablist" aria-label="Editor views" className="flex gap-1 overflow-x-auto border-b px-2"
+              role="tablist" aria-label={vibe ? "App views" : "Editor views"} // On a phone, vibe mode's panel buttons already say the same.
+              className={cn("gap-1 overflow-x-auto border-b px-2", vibe ? "hidden lg:flex" : "flex")}
               onKeyDown={(e) => {
                 const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
                 if (!step) return;
-                const next = (VIEWS.indexOf(view) + step + VIEWS.length) % VIEWS.length;
-                setView(VIEWS[next]);
+                const next = ((views as readonly string[]).indexOf(shown) + step + views.length) % views.length;
+                setView(views[next]);
                 (e.currentTarget.children[next] as HTMLElement).focus();
               }}
             >
-              {VIEWS.map((name) => (
+              {views.map((name) => (
                 <button
-                  key={name} type="button" role="tab" aria-selected={view === name} tabIndex={view === name ? 0 : -1} onClick={() => setView(name)}
+                  key={name} type="button" role="tab" aria-selected={shown === name} tabIndex={shown === name ? 0 : -1} onClick={() => setView(name)}
                   className="aria-selected:border-foreground border-b-2 border-transparent px-2 py-1 text-sm capitalize"
                 >
-                  {name === "github" ? "GitHub" : name === "ci" ? "CI" : name}{name === "plan" && hasPlan && " •"}
+                  {name === "github" ? (vibe ? "Publish" : "GitHub") : name === "ci" ? "CI" : name}{name === "plan" && hasPlan && " •"}
                 </button>
               ))}
             </div>
-            <div className={cn("min-h-0 flex-1 flex-col gap-2 p-2", view === "editor" ? "flex" : "hidden")}>
+            <div className={cn("min-h-0 flex-1 flex-col gap-2 p-2", shown === "editor" ? "flex" : "hidden")}>
               <div className="flex gap-2">
                 {recent.length > 0 && (
                   <select
@@ -273,27 +310,30 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
                 </p>
               )}
             </div>
-            <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "preview" && "hidden")}>
-              {ready ? <Preview key={scope} projectId={projectId} scope={scope} active={view === "preview"} /> : <NoCheckout />}
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "preview" && "hidden")}>
+              {ready ? <Preview key={scope} projectId={projectId} scope={scope} active={shown === "preview"} /> : <NoCheckout />}
             </div>
-            <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "plan" && "hidden")}>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "plan" && "hidden")}>
               <div ref={setPlanTarget} />
               {!hasPlan && <p className="text-muted-foreground text-sm">No plan is waiting. Turn on Plan mode in the chat to approve a plan before any file changes.</p>}
             </div>
-            <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "changes" && "hidden")}>
-              {ready ? <Changes key={scope} projectId={projectId} scope={scope} active={view === "changes"} /> : <NoCheckout />}
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "changes" && "hidden")}>
+              {ready ? <Changes key={scope} projectId={projectId} scope={scope} active={shown === "changes"} /> : <NoCheckout />}
             </div>
-            <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "github" && "hidden")}>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "github" && "hidden")}>
               {/* Also without a checkout: tasks start from issues here. */}
-              <Publish key={scope} projectId={projectId} scope={scope} active={view === "github"} ready={ready} />
+              <Publish key={scope} projectId={projectId} scope={scope} active={shown === "github"} ready={ready} vibe={vibe} />
             </div>
-            <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "ci" && "hidden")}>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "ci" && "hidden")}>
               <CiPanel projectId={projectId} failures={ci.failures} />
             </div>
           </section>
-          <ResizeHandle label="Terminal height" axis="y" direction={-1} size={terminalHeight} min={96} max={640}
-            onResize={(size) => writeStored("plenum:size:terminal", size)} />
-          <div className={cn(panel(mobile === "terminal"), "flex-1 p-2 lg:h-(--terminal) lg:flex-none")}>
+          {!vibe && (
+            <ResizeHandle label="Terminal height" axis="y" direction={-1} size={terminalHeight} min={96} max={640}
+              onResize={(size) => writeStored("plenum:size:terminal", size)} />
+          )}
+          {/* Hidden, not removed: a shell only starts once its panel is on screen. */}
+          <div className={cn(panel(mobile === "terminal"), "flex-1 p-2 lg:h-(--terminal) lg:flex-none", vibe && "hidden!")}>
             {ready ? <Terminal key={scope} projectId={projectId} scope={scope} inputRef={terminalInput} /> : <NoCheckout />}
           </div>
         </div>
@@ -303,13 +343,13 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
           <Chat
             key={conversationId ?? "new"} projectId={projectId} conversationId={conversationId} scope={scope}
             onStarted={started} hasModels={hasModels}
-            planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan} onShowChanges={showChanges}
-            files={{ paths: listing?.paths, error, recent }} onOpenFile={open}
+            planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan} onShowChanges={vibe ? undefined : showChanges}
+            files={{ paths: listing?.paths, error, recent }} onOpenFile={vibe ? undefined : open}
           />
         </section>
       </div>
       {fileActions.elements}
-      <CiNotice text={ci.notice} onDismiss={ci.dismiss} />
+      <CiNotice text={vibe ? "" : ci.notice} onDismiss={ci.dismiss} />
       {quickOpen && <QuickOpen paths={listing?.paths ?? []} onOpen={open} onClose={() => setQuickOpen(false)} />}
     </main>
   );
