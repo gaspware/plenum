@@ -64,6 +64,16 @@ export class Sandboxes {
     });
   }
 
+  /** Recreates the container from the current image. The workspace volume stays; other files do not. */
+  upgrade(projectId: string): Promise<void> {
+    return lifecycle(projectId, async () => {
+      if (removed.has(projectId)) throw new Error("The project was deleted.");
+      const { container } = sandboxNames(projectId);
+      await this.docker.call("DELETE", `/containers/${container}?force=true`, undefined, [404]);
+      await this.admit(projectId);
+    });
+  }
+
   /** Makes room under the limit, then starts the sandbox. One at a time, so two cannot take the last place. */
   private admit(projectId: string): Promise<void> {
     sandboxNames(projectId); // Throws on a bad id before anything is asked of Docker.

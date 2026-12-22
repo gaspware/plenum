@@ -8,7 +8,8 @@ import { fileVersion, type Sandboxes } from "@/sandbox";
 import { withWriteLock } from "@/sandbox/lock";
 import { workspacePath } from "@/sandbox/paths";
 
-export type Workspace = Pick<Sandboxes, "ensure" | "exec" | "readFile" | "writeFile" | "stop">;
+export type Workspace = Pick<Sandboxes, "ensure" | "exec" | "readFile" | "writeFile" | "stop">
+  & Partial<Pick<Sandboxes, "upgrade">>;
 export type SubagentSlot = Exclude<Slot, "orchestrator">;
 
 const string = { type: "string" } as const;
@@ -32,6 +33,19 @@ const DEFINITIONS = {
   ),
   write: define("Create or overwrite a file.", { path: string, content: string }, ["path", "content"]),
   shell: define("Run a shell command in the repository.", { command: string }, ["command"]),
+  browser: define(
+    "Use the app in a real browser. \"open\" goes to a path, starting the app first if needed (\"command\" restarts it). " +
+      "Every action returns the page as text with numbered elements; click and type take such a number as ref. " +
+      "\"screenshot\" shows the page to the user, and to you if you can see images.",
+    {
+      action: { type: "string", enum: ["open", "click", "type", "press", "scroll", "read", "screenshot"] },
+      url: string, command: string, port: integer, ref: integer, text: string,
+      key: { type: "string", description: "Enter, Escape, Tab, Backspace or an arrow key." },
+      direction: { type: "string", enum: ["down", "up"] },
+      screen: { type: "string", enum: ["desktop", "phone"] },
+    },
+    ["action"],
+  ),
   delegate: define(
     "Give a task to a sub-agent and get its summary. It sees only the task, so include all it needs.",
     { agent: { type: "string", enum: ["scout", "builder", "reviewer"] }, task: string },
@@ -44,8 +58,8 @@ type ToolName = keyof typeof DEFINITIONS;
 export const TOOLS: Record<Slot, ToolName[]> = {
   orchestrator: ["delegate"],
   scout: ["list", "read", "search", "git_status"],
-  builder: ["list", "read", "search", "git_status", "edit", "write", "shell"],
-  reviewer: ["read", "search", "shell", "git_diff"],
+  builder: ["list", "read", "search", "git_status", "edit", "write", "shell", "browser"],
+  reviewer: ["read", "search", "shell", "git_diff", "browser"],
 };
 
 export type Mode = "plan" | "implement";
