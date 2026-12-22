@@ -15,7 +15,7 @@ import { listRepositories } from "@/lib/projects/create";
 import { pushBranch } from "@/lib/publish";
 import { atCapacity, isRunActive, onIdle, RunActiveError, startRun } from "@/lib/runs/engine";
 import type { Workspace } from "@/lib/runs/tools";
-import { checkoutOf, type Checkout, type CloneDeps } from "@/lib/workspaces";
+import { checkoutOf, prepareCheckout, type Checkout, type CloneDeps } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
 import type { runGit } from "@/sandbox/clone";
 
@@ -81,6 +81,8 @@ async function start(deps: RepairDeps, failure: Failure) {
     alertInBackground(db, { projectId: project.id, alert: "repair_limit" });
     return void (await settle(db, failure.id, "limit", `Stopped after ${commit.attempt} automatic repairs.`));
   }
+  // A scheduled run's checkout is removed after its push, and cloned again here.
+  await prepareCheckout(db, project, deps.cloneDeps);
   // The repair commits everything and pushes, so it must not sweep up the user's own work.
   const { head, dirty } = await workspaceState(deps, project);
   if (head !== failure.sha) {

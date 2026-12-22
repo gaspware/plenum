@@ -85,7 +85,8 @@ async function clone(db: Db, checkout: Checkout, deps: CloneDeps) {
     const request = { projectId: row.id, url: `https://github.com/${checkout.repository}.git`, workingBranch: row.branch, token };
     await run({ ...request, baseBranch: from }).catch((error: Error) => {
       // The branch the project started on may have been merged and deleted since.
-      if (row.startFrom || from === checkout.baseBranch || !/Remote branch .* not found/i.test(error.message)) throw error;
+      // A scheduled run's own branch counts as deletable too, once its pull request is merged.
+      if ((row.startFrom && row.startFrom !== ownBranch(row.id)) || from === checkout.baseBranch || !/Remote branch .* not found/i.test(error.message)) throw error;
       return run({ ...request, baseBranch: checkout.baseBranch });
     });
     await db.update(workspaces).set({ ready: true }).where(eq(workspaces.id, row.id));

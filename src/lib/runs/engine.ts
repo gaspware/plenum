@@ -131,6 +131,8 @@ export async function startRun(
     images?: Upload[];
     /** Images from earlier in the conversation, to show again, as when a plan is approved. */
     imageIds?: string[];
+    /** Caps this run alone, within the project's limits. */
+    limits?: { maxTokens: number; maxUsd: number | null };
   },
 ) {
   const { db, sandbox = new Sandboxes(), client } = deps;
@@ -147,7 +149,7 @@ export async function startRun(
     const conversation = existing ??
       (await createConversation(db, projectId, { title: (input.title ?? message).slice(0, 80) }, workspaceId));
     const [run] = await db.insert(runs)
-      .values({ projectId, workspaceId, conversationId: conversation.id, status: "running" })
+      .values({ projectId, workspaceId, conversationId: conversation.id, status: "running", ...input.limits })
       .onConflictDoNothing().returning();
     if (!run) throw new RunActiveError();
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId));

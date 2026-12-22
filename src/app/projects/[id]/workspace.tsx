@@ -156,6 +156,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
         <span className="ml-auto" />
         <ShortcutsHelp />
         <ThemeToggle />
+        <a className="text-sm underline" href={`/projects/${projectId}/schedules`}>Schedules</a>
         <a className="text-sm underline" href={`/projects/${projectId}/settings#memory`}>Memory</a>
         <a className="text-sm underline" href={`/projects/${projectId}/settings`}>Settings</a>
       </header>

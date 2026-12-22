@@ -8,6 +8,8 @@ export async function register() {
     await startRepairs();
     const { startQueued } = await import("./lib/runs/queue");
     await startQueued();
+    const { startSchedules } = await import("./lib/schedules/runner");
+    await startSchedules();
     const { startPreviewServer } = await import("./lib/preview/server");
     startPreviewServer();
     const { startIdleStop } = await import("./sandbox/idle");

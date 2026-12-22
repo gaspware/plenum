@@ -3,6 +3,7 @@ import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgE
 
 import type { InstructionSettings } from "../lib/agents/instructions";
 import type { Kind } from "@/lib/memory/rules";
+import type { RunStatus as ScheduleStatus } from "../lib/schedules/rules";
 import type { McpTool } from "@/lib/mcp/rules";
 
 const id = () => uuid().primaryKey().defaultRandom();
@@ -299,6 +300,9 @@ export const runs = pgTable("runs", {
   subagentCalls: integer().notNull().default(0),
   /** Null when the run changed nothing, or can no longer be undone. */
   checkpoint: jsonb().$type<Checkpoint>(),
+  /** A limit of this run alone, within the project's, as a schedule sets. */
+  maxTokens: integer(),
+  maxUsd: doublePrecision(),
   createdAt: createdAt(),
 }, (t) => [
   // One run at a time in each checkout.
@@ -363,7 +367,7 @@ export const accountLimits = pgTable("account_limits", {
   monthlyTokens: bigint({ mode: "number" }),
 });
 
-export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair"]);
+export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule"]);
 
 /** Kept after its project is deleted, so the project is not a foreign key. */
 export const auditEvents = pgTable(
@@ -429,3 +433,49 @@ export const webhookDeliveries = pgTable("webhook_deliveries", {
   id: text().primaryKey(),
   createdAt: createdAt(),
 });
+
+/** A task that starts by itself on chosen days. See lib/schedules. */
+export const schedules = pgTable(
+  "schedules",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    prompt: text().notNull(),
+    /** Weekdays, 0 for Sunday, and a wall-clock time in `timeZone`. */
+    days: jsonb().$type<number[]>().notNull(),
+    time: text().notNull(),
+    timeZone: text().notNull(),
+    enabled: boolean().notNull().default(true),
+    /** The user's permission to push the run's branch and open a pull request. */
+    openPullRequest: boolean().notNull().default(false),
+    maxTokens: integer().notNull(),
+    maxUsd: doublePrecision(),
+    nextRunAt: timestamp({ withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.projectId), index().on(t.nextRunAt)],
+);
+
+export const scheduleRuns = pgTable(
+  "schedule_runs",
+  {
+    id: id(),
+    scheduleId: uuid().notNull().references(() => schedules.id, { onDelete: "cascade" }),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    dueAt: timestamp({ withTimezone: true }).notNull(),
+    status: text().$type<ScheduleStatus>().notNull(),
+    reason: text(),
+    conversationId: uuid().references(() => conversations.id, { onDelete: "set null" }),
+    /** The run's own branch, which its pull request comes from. */
+    branch: text(),
+    pullRequest: text(),
+    createdAt: createdAt(),
+    finishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    unique().on(t.scheduleId, t.dueAt),
+    index().on(t.status, t.dueAt),
+    uniqueIndex("schedule_runs_unfinished_index").on(t.scheduleId).where(sql`${t.status} in ('pending', 'running')`),
+  ],
+);

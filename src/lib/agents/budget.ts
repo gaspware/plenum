@@ -19,12 +19,13 @@ export const DEFAULT_LIMITS: Limits = {
 
 export type LimitName =
   "run token budget" | "project token budget" | "run cost budget" | "project cost budget" |
-  "model step limit" | "sub-agent call limit" | "monthly cost cap" | "monthly token cap";
+  "model step limit" | "sub-agent call limit" | "monthly cost cap" | "monthly token cap" | "schedule token budget" | "schedule cost budget";
 
 /** Stops the run. The message names the limit, for the conversation. */
 export class BudgetError extends Error {
   constructor(readonly limit: LimitName) {
-    const where = limit.startsWith("monthly") ? "on the Usage page" : "in project settings";
+    const where = limit.startsWith("monthly") ? "on the Usage page"
+      : limit.startsWith("schedule") ? "in the schedule" : "in project settings";
     super(`Run stopped: the ${limit} was reached. Raise it ${where} to continue.`);
     this.name = "BudgetError";
   }
@@ -108,12 +109,16 @@ export async function reserveCall(db: Db, call: Call) {
     if (account.monthlyTokens !== null && over(month, account.monthlyTokens)) {
       throw new BudgetError("monthly token cap");
     }
+    const [own] = await tx.select({ maxTokens: runs.maxTokens, maxUsd: runs.maxUsd }).from(runs)
+      .where(eq(runs.id, call.runId));
+    if (own?.maxTokens != null && over(run, own.maxTokens)) throw new BudgetError("schedule token budget");
     if (over(run, limits.runTokens)) throw new BudgetError("run token budget");
     if (over(project, limits.projectTokens)) throw new BudgetError("project token budget");
     if (costUsd !== null) {
       if (account.monthlyUsd !== null && month.costUsd + costUsd > account.monthlyUsd) {
         throw new BudgetError("monthly cost cap");
       }
+      if (own?.maxUsd != null && run.costUsd + costUsd > own.maxUsd) throw new BudgetError("schedule cost budget");
       if (limits.runUsd !== null && run.costUsd + costUsd > limits.runUsd) throw new BudgetError("run cost budget");
       if (limits.projectUsd !== null && project.costUsd + costUsd > limits.projectUsd) {
         throw new BudgetError("project cost budget");
