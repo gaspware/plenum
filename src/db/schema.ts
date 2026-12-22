@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { InstructionSettings } from "../lib/agents/instructions";
+import type { Kind } from "@/lib/memory/rules";
 import type { McpTool } from "@/lib/mcp/rules";
 
 const id = () => uuid().primaryKey().defaultRandom();
@@ -184,6 +185,22 @@ export const projectVariables = pgTable(
     secret: boolean().notNull(),
   },
   (t) => [unique().on(t.projectId, t.name)],
+);
+
+/** What a project remembers between runs. See lib/memory. */
+export const projectNotes = pgTable(
+  "project_notes",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    kind: text().$type<Kind>().notNull(),
+    text: text().notNull(),
+    /** The name of the agent that wrote it. Null when the user wrote or last edited it. */
+    agent: text(),
+    createdAt: createdAt(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.projectId)],
 );
 
 /** A remote MCP server a project's agents may use. */

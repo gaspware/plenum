@@ -50,13 +50,14 @@ function quote({ path, content }: RepoFile) {
   );
 }
 
-/** Role, enabled built-in sets, repository file, then custom instructions. */
-export function assembleInstructions(role: string, slot: Slot, settings: InstructionSettings, file?: RepoFile) {
+/** Role, enabled built-in sets, repository file, project notes, then custom instructions. */
+export function assembleInstructions(role: string, slot: Slot, settings: InstructionSettings, file?: RepoFile, notes?: string) {
   const disabled = new Set([...(settings.project?.disabled ?? []), ...(settings[slot]?.disabled ?? [])]);
   return [
     role,
     ...BUILT_INS.filter((set) => !disabled.has(set.id)).map((set) => `${set.name}: ${set.text}`),
     file && quote(file),
+    notes,
     settings.project?.custom,
     settings[slot]?.custom,
   ].filter(Boolean).join("\n\n");
