@@ -6,7 +6,7 @@ import type { AgentSlot } from "./slots";
 /** The project settings form, validated. Null if anything is out of range. */
 export function parseSettings(
   form: FormData,
-): { slots: AgentSlot[]; limits: Limits; testCommand: string | null; instructions: InstructionSettings } | null {
+): { slots: AgentSlot[]; limits: Limits; testCommand: string | null; instructions: InstructionSettings; autoRepair: boolean } | null {
   let valid = true;
   const text = (name: string) => {
     const value = String(form.get(name) ?? "").trim();
@@ -41,5 +41,6 @@ export function parseSettings(
   const testCommand = String(form.get("testCommand") ?? "").trim() || null;
   valid &&= (testCommand?.length ?? 0) <= 1000;
   const instructions = parseInstructions(form);
-  return valid && instructions ? { slots, limits, testCommand, instructions } : null;
+  const autoRepair = form.get("autoRepair") === "on";
+  return valid && instructions ? { slots, limits, testCommand, instructions, autoRepair } : null;
 }

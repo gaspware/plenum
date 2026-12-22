@@ -1,8 +1,14 @@
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Db } from "@/db";
+import * as schema from "@/db/schema";
 
 import { ChangesError, type ChangesSandbox } from "./changes";
 import type { PublishClient } from "./github-app";
@@ -13,7 +19,7 @@ vi.mock("@/lib/auth/tokens", () => ({ getUserToken: async () => "user-token" }))
 
 let root: string, work: string, remote: string, upstream: string;
 let defaultBranch: string;
-const project = { id: "p1", userId: "u1", repository: "ada/app", baseBranch: "main", workingBranch: "plenum/x" };
+const project = { id: "00000000-0000-4000-8000-000000000001", userId: "u1", repository: "ada/app", baseBranch: "main", workingBranch: "plenum/x" };
 const author = { name: "Ada", email: "ada@example.com" };
 
 const git = (cwd: string, ...args: string[]) =>
@@ -44,12 +50,20 @@ const app: PublishClient = {
 
 /** Runs the real scripts here, with the local bare repository standing in for GitHub. */
 const deps = {
-  db: {},
+  db: {} as Db,
   github: {},
   app,
   sandbox,
   git: async ({ script, args: [, ...args], token }: GitCommand) => spawn("sh", ["-c", script, "git", remote, ...args], `${token}\n`),
 } as unknown as PublishDeps;
+
+beforeAll(async () => {
+  const db = drizzle(new PGlite(), { schema, casing: "snake_case" });
+  await migrate(db, { migrationsFolder: "drizzle" });
+  const [user] = await db.insert(schema.users).values({ githubId: 1, login: "ada" }).returning();
+  await db.insert(schema.projects).values({ ...project, userId: user.id });
+  deps.db = db;
+});
 
 beforeEach(() => {
   defaultBranch = "main";
@@ -80,6 +94,9 @@ describe("publish", () => {
     expect(git(remote, "rev-parse", project.workingBranch)).toBe(git(work, "rev-parse", "HEAD"));
     expect(existsSync(path.join(work, "ran"))).toBe(false);
     expect(app.revokeToken).toHaveBeenCalledWith("write-token");
+    expect(await deps.db.select().from(schema.agentCommits)).toMatchObject([
+      { sha: git(work, "rev-parse", "HEAD"), branch: project.workingBranch, attempt: 0 },
+    ]);
   });
 
   it("rejects a push to the default branch", async () => {

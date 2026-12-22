@@ -8,6 +8,7 @@ import { listConversations } from "@/lib/runs/conversations";
 
 import { Changes } from "./changes";
 import { Chat } from "./chat";
+import { CiFailures } from "./ci";
 import { FileBrowser } from "./files";
 import { Publish } from "./publish";
 import { Terminal } from "./terminal";
@@ -31,6 +32,7 @@ export default async function Workspace({ params }: PageProps<"/projects/[id]">)
       </header>
       <Changes projectId={project.id} />
       <Publish projectId={project.id} />
+      <CiFailures projectId={project.id} />
       <div className="grid flex-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <FileBrowser projectId={project.id} />
         <div className="flex min-w-0 flex-col gap-4">

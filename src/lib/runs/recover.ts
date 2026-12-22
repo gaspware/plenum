@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
-import { runs } from "@/db/schema";
+import { ciFailures, runs } from "@/db/schema";
 import { Sandboxes } from "@/sandbox";
 
 import { emit } from "./events";
@@ -9,6 +9,8 @@ import { emit } from "./events";
 /** At startup no run can still be running: mark them interrupted and end their leftover commands. */
 export async function recoverRuns(db: Db = getDb(), sandbox: Pick<Sandboxes, "stop"> = new Sandboxes()) {
   const interrupted = await db.update(runs).set({ status: "stopped" }).where(eq(runs.status, "running")).returning();
+  await db.update(ciFailures).set({ status: "stopped", reason: "The app restarted." })
+    .where(eq(ciFailures.status, "repairing"));
   for (const { projectId, conversationId } of interrupted) {
     if (conversationId) {
       await emit(db, conversationId, { type: "notice", text: "The run was interrupted by an app restart." });

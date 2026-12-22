@@ -1,5 +1,8 @@
 /** Push, pull request and branch updates. Tokens stay in the app and the git container, never the sandbox. */
+import { and, desc, eq, isNotNull } from "drizzle-orm";
+
 import type { Db } from "@/db";
+import { agentCommits } from "@/db/schema";
 import { deleteUserTokens, getUserToken, ReauthRequiredError } from "@/lib/auth/tokens";
 import { asAuthor, ChangesError, GIT, onWorkingBranch, run, type Author, type ChangesSandbox } from "@/lib/changes";
 import { GitHubAuthError, type GitHubClient } from "@/lib/github";
@@ -105,13 +108,16 @@ export function updateBranch(deps: PublishDeps, project: Project, author: Author
     }));
 }
 
-export function pushBranch(deps: PublishDeps, project: Project) {
+/** `attempt` counts the automatic repairs that led to this commit. */
+export function pushBranch(deps: PublishDeps, project: Project, attempt = 0) {
   return onGitHub(deps, project, (repository) => {
     if (project.workingBranch === repository.defaultBranch) {
       throw new ChangesError(`Plenum does not push to ${repository.defaultBranch}, the default branch.`);
     }
     return onWorkingBranch(deps.sandbox, project, async () => {
       const head = await output(deps, project, "rev-parse", "HEAD");
+      // Recorded first: CI can report before the push returns.
+      await recordCommit(deps.db, project, head, attempt);
       await withToken(
         deps,
         deps.app.createPushToken(repository.installationId, repository.id),
@@ -122,13 +128,29 @@ export function pushBranch(deps: PublishDeps, project: Project) {
   });
 }
 
+async function recordCommit(db: Db, project: Project, sha: string, attempt: number) {
+  const [known] = await db.select({ pullRequest: agentCommits.pullRequest }).from(agentCommits)
+    .where(and(
+      eq(agentCommits.projectId, project.id),
+      eq(agentCommits.branch, project.workingBranch),
+      isNotNull(agentCommits.pullRequest),
+    ))
+    .orderBy(desc(agentCommits.createdAt)).limit(1);
+  await db.insert(agentCommits)
+    .values({ projectId: project.id, sha, branch: project.workingBranch, attempt, pullRequest: known?.pullRequest })
+    .onConflictDoNothing();
+}
+
 export function openPullRequest(deps: PublishDeps, project: Project, title: string, body: string) {
-  return onGitHub(deps, project, async (_, userToken) => ({
-    pullRequest: await deps.app.createPullRequest(userToken, project.repository, {
+  return onGitHub(deps, project, async (_, userToken) => {
+    const pullRequest = await deps.app.createPullRequest(userToken, project.repository, {
       head: project.workingBranch,
       base: project.baseBranch,
       title,
       body,
-    }),
-  }));
+    });
+    await deps.db.update(agentCommits).set({ pullRequest })
+      .where(and(eq(agentCommits.projectId, project.id), eq(agentCommits.branch, project.workingBranch)));
+    return { pullRequest };
+  });
 }

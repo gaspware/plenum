@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, bigserial, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { InstructionSettings } from "../lib/agents/instructions";
 
@@ -51,6 +51,7 @@ export const projects = pgTable("projects", {
   /** Null until one is suggested or the user sets one. */
   testCommand: text(),
   instructions: jsonb().$type<InstructionSettings>().notNull().default({}),
+  autoRepair: boolean().notNull().default(true),
   createdAt: createdAt(),
 });
 
@@ -169,3 +170,51 @@ export const auditEvents = pgTable(
   },
   (t) => [index().on(t.userId, t.id)],
 );
+
+/** Commits Plenum pushed. CI failures on any other commit are only shown. */
+export const agentCommits = pgTable(
+  "agent_commits",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    sha: text().notNull(),
+    branch: text().notNull(),
+    pullRequest: text(),
+    /** How many automatic repairs led to this commit. A commit the user pushes starts at 0. */
+    attempt: integer().notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.projectId, t.sha)],
+);
+
+/**
+ * One row per failing commit, so one failure starts at most one repair. `external` commits are not ours;
+ * `pending` waits for the project to be free; `pushed` waits for CI on the fix; `passed` closes it.
+ */
+export const ciStatus = pgEnum("ci_status", [
+  "external", "pending", "repairing", "pushed", "passed", "stopped", "failed", "off", "limit", "skipped",
+]);
+
+export const ciFailures = pgTable(
+  "ci_failures",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    sha: text().notNull(),
+    check: text().notNull(),
+    conclusion: text().notNull(),
+    /** A short description from the event, for when GitHub has no log. */
+    detail: text().notNull().default(""),
+    status: ciStatus().notNull(),
+    /** Why no repair happened. */
+    reason: text(),
+    repairSha: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.projectId, t.sha)],
+);
+
+export const webhookDeliveries = pgTable("webhook_deliveries", {
+  id: text().primaryKey(),
+  createdAt: createdAt(),
+});
