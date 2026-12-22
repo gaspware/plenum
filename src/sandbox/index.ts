@@ -43,8 +43,15 @@ const KILL_MARKED = (marker: string) => `for dir in /proc/[0-9]*; do
 done
 exit 0`;
 export const KILL_TERMINALS = KILL_MARKED("PLENUM_TERMINAL");
-/** Where the sandbox image keeps TypeScript for code intelligence, apart from any project's own. */
-export const LANGUAGE_SERVER = "/usr/local/lib/plenum/ts/node_modules/.bin/tsc";
+/** Where the sandbox image keeps its language servers, apart from any project's own packages. */
+const SERVERS = "/usr/local/lib/plenum/ts/node_modules/.bin";
+export const LANGUAGE_SERVERS = {
+  typescript: [`${SERVERS}/tsc`, "--lsp", "--stdio"],
+  python: [`${SERVERS}/pyright-langserver`, "--stdio"],
+};
+export type LanguageServer = keyof typeof LANGUAGE_SERVERS;
+/** Each server's processes carry their own mark, so one can be stopped without the other. */
+const marker = (server: LanguageServer) => `PLENUM_LSP_${server.toUpperCase()}`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Identifies a file's content, so a save can tell whether it changed since it was read. */
@@ -280,20 +287,21 @@ export class Sandboxes {
     });
   }
 
-  /** Starts the TypeScript language server on a stream, or returns null when the image lacks it. */
-  async languageServer(projectId: string, id: string) {
-    const found = await this.exec(projectId, ["test", "-x", LANGUAGE_SERVER]);
+  /** Starts a language server on a stream, or returns null when the image lacks it. */
+  async languageServer(projectId: string, id: string, server: LanguageServer) {
+    const command = LANGUAGE_SERVERS[server];
+    const found = await this.exec(projectId, ["test", "-x", command[0]]);
     if (found.exitCode !== 0) return null;
     return this.docker.stream(sandboxNames(projectId).container, [
-      "sh", "-c", 'PLENUM_LSP="$1" exec "$2" --lsp --stdio', "sh", id, LANGUAGE_SERVER,
+      "sh", "-c", `id=$1; shift; ${marker(server)}="$id" exec "$@"`, "sh", id, ...command,
     ]);
   }
 
   /** Closing its stream does not end a language server, so this does. */
-  async stopLanguageServers(projectId: string) {
+  async stopLanguageServers(projectId: string, server: LanguageServer) {
     await this.docker.exec(
       sandboxNames(projectId).container,
-      { Cmd: ["sh", "-c", KILL_MARKED("PLENUM_LSP"), "sh", "", ""] },
+      { Cmd: ["sh", "-c", KILL_MARKED(marker(server)), "sh", "", ""] },
       { maxOutputBytes: 1024, signal: AbortSignal.timeout(15_000) },
     );
   }

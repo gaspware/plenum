@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { applyEdits } from "./edits";
-import { ask, MissingServerError, pathOf, stopLanguageServer, type LspSandbox, type Question } from "./server";
+import { ask, MissingServerError, pathOf, stopLanguageServers, type LspSandbox, type Question } from "./server";
 import { frame, reader } from "./wire";
 
 describe("framing", () => {
@@ -67,7 +67,7 @@ const question = (more: Partial<Question>): Question =>
 const uri = (path: string) => `file:///workspace/${path}`;
 const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } };
 
-afterEach(() => stopLanguageServer());
+afterEach(() => stopLanguageServers());
 
 describe("language server", () => {
   it("starts once, sends text only when it changed, and returns plain text", async () => {
@@ -86,10 +86,19 @@ describe("language server", () => {
     await expect(ask(sandbox, checkout, question({ kind: "rename", newName: "sum", unsaved: ["b.ts"] }))).rejects.toThrow("Save b.ts");
     expect(await ask(sandbox, checkout, question({ kind: "rename", newName: "sum" }))).toEqual({ renamed: ["b.ts"] });
     expect(written).toEqual({ "b.ts": "sum;\n" });
-    await stopLanguageServer();
+    await stopLanguageServers();
     const dependency = fake({ "textDocument/rename": changes("node_modules/x/i.d.ts") });
     await expect(ask(dependency.sandbox, checkout, question({ kind: "rename", newName: "s" }))).rejects.toThrow("dependency");
     expect(dependency.sandbox.writeFile).not.toHaveBeenCalled();
+  });
+
+  it("runs a server of its own for Python", async () => {
+    const { sandbox, told } = fake({});
+    await ask(sandbox, checkout, question({}));
+    await ask(sandbox, checkout, question({ path: "a.py" }));
+    await ask(sandbox, checkout, question({}));
+    expect(sandbox.languageServer.mock.calls.map((call) => (call as unknown[])[2])).toEqual(["typescript", "python"]);
+    expect(told.filter((m) => m.method === "textDocument/didChange")).toHaveLength(1);
   });
 
   it("says when the sandbox image has no server", async () => {
