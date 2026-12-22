@@ -1,12 +1,17 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { Button } from "@/components/ui/button";
+import { AppHeader } from "@/components/app-header";
+import { Alert, Page } from "@/components/page";
 import { getDb } from "@/db";
+import { countModels, discoverModels } from "@/lib/agents/discovery";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { github, GitHubAuthError } from "@/lib/github";
 import { githubApp, type Repository } from "@/lib/github-app";
 import { listRepositories } from "@/lib/projects/create";
+
+import { Repositories } from "./repositories";
 
 export const dynamic = "force-dynamic";
 
@@ -30,32 +35,35 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
     const reauth = e instanceof ReauthRequiredError || e instanceof GitHubAuthError;
     message = errors[reauth ? "reauth" : "github"];
   }
+  const noModels = countModels(await discoverModels(getDb(), user.id)) === 0;
   return (
-    <main className="mx-auto w-full max-w-xl space-y-4 p-6">
-      <h1 className="text-2xl font-semibold">New project</h1>
-      {message && <p role="alert" className="text-destructive">{message}</p>}
-      {message === errors.reauth && <a className="underline" href="/api/auth/login">Sign in again</a>}
-      {!message && repositories.length === 0 && (
-        <p>No repositories. Install the GitHub App on the ones Plenum may use.</p>
-      )}
-      <ul className="space-y-3">
-        {repositories.map((repository) => (
-          <li key={repository.id}>
-            <form method="post" action="/api/projects" className="flex flex-wrap items-end gap-2">
-              <span className="grow">{repository.fullName}</span>
-              <input type="hidden" name="repositoryId" value={repository.id} />
-              <label className="text-sm">
-                Base branch
-                <input
-                  name="baseBranch" defaultValue={repository.defaultBranch} required
-                  className="ml-2 rounded-md border p-1"
-                />
-              </label>
-              <Button type="submit" size="sm">Create</Button>
-            </form>
-          </li>
-        ))}
-      </ul>
-    </main>
+    <>
+      <AppHeader login={user.login} />
+      <Page title="New project" intro="Pick a repository. Plenum clones it and works on its own branch.">
+        {noModels && (
+          <Alert>
+            <strong>No models available.</strong> You can create the project, but agents cannot run until you{" "}
+            <Link className="underline" href="/settings">add a model key</Link>.
+          </Alert>
+        )}
+        {message && (
+          <Alert>
+            {message}{" "}
+            {message === errors.reauth && <a className="underline" href="/api/auth/login">Sign in again</a>}
+          </Alert>
+        )}
+        {repositories.length > 0 && <Repositories repositories={repositories} />}
+        {!message && repositories.length === 0 && (
+          <p>No repositories yet. Install your GitHub App on the ones Plenum may use.</p>
+        )}
+        <p className="text-muted-foreground text-sm">
+          Missing a repository?{" "}
+          <a className="underline" href="https://github.com/settings/installations" target="_blank" rel="noreferrer">
+            Change the GitHub App installation
+          </a>
+          , then reload.
+        </p>
+      </Page>
+    </>
   );
 }
