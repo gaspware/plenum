@@ -135,6 +135,7 @@ export function EditorTabs({ projectId, scope, tabs, onAsk }: Props) {
             projectId={projectId} scope={scope} path={path} active={path === active} onAsk={onAsk}
             reveal={tabs.reveal?.path === path ? tabs.reveal : undefined}
             onDirty={(value) => tabs.setDirty(path, value)}
+            unsaved={paths.filter(tabs.dirty)} onOpen={tabs.openAt}
           />
         </div>
       ))}
