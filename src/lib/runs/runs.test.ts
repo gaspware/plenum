@@ -13,6 +13,8 @@ import { saveAgentSlot } from "@/lib/agents/slots";
 
 import { RunActiveError, startRun, stopRun } from "./engine";
 import { subscribe, type Message } from "./events";
+import { connectRelay, setRelayModels } from "@/lib/local/relay";
+
 import { appendHistory, COMPACT_AT_CHARS, loadHistory } from "./history";
 import { recoverRuns } from "./recover";
 import { listQueued } from "./followups";
@@ -419,5 +421,30 @@ describe("messages sent during a run", () => {
     expect((await listQueued(db, other))[0].kind).toBe("next");
     stopRun(ids.projectId);
     await run.done;
+  });
+});
+
+describe("a local model", () => {
+  const slot = { slot: "orchestrator" as const, name: "Orchestrator", provider: "ollama" as const, model: "qwen" };
+
+  it("pauses the run until a page offers it", async () => {
+    await saveAgentSlot(db, ids.projectId, slot);
+    const client = vi.fn<ModelClient>(async () => say("Done."));
+    const { done } = await startRun({ db, sandbox, client }, { ...ids, message: "Hi" });
+    await vi.waitFor(async () => expect((await db.select().from(schema.runEvents)).some((e) => e.type === "notice")).toBe(true));
+    expect(client).not.toHaveBeenCalled();
+    const relay = connectRelay(ids.userId, () => {});
+    setRelayModels(ids.userId, relay.id, { ollama: ["qwen"] });
+    await done;
+    expect(client).toHaveBeenCalledOnce();
+    relay.close();
+  });
+
+  it("fails an unattended run instead", async () => {
+    await saveAgentSlot(db, ids.projectId, slot);
+    const { done } = await startRun({ db, sandbox, client: vi.fn(), unattended: true }, { ...ids, message: "Hi" });
+    await done;
+    const [run] = await db.select().from(schema.runs);
+    expect(run.status).toBe("failed");
   });
 });

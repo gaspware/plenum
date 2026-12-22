@@ -6,6 +6,8 @@ export const PROVIDER_INFO: Record<Provider, { label: string; keyUrl?: string }>
   openai: { label: "OpenAI", keyUrl: "https://platform.openai.com/api-keys" },
   openrouter: { label: "OpenRouter", keyUrl: "https://openrouter.ai/settings/keys" },
   "openai-compatible": { label: "OpenAI-compatible API" },
+  ollama: { label: "Ollama" },
+  lmstudio: { label: "LM Studio" },
 };
 
 export const PROBLEMS: Record<Extract<Discovery, { ok: false }>["reason"], string> = {

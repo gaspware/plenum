@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 
 import type { Db } from "@/db";
 
+import { isLocalProvider } from "@/lib/local/shared";
+
 import { BlockedAddressError, guardedFetch } from "./guarded-fetch";
 import { getCredential, keySources, type Credential } from "./keys";
 import { PROVIDERS, type Provider } from "./models";
@@ -89,6 +91,8 @@ export async function providerModels(
   { apiKey, baseUrl, models: typed = [] }: Credential,
   { refresh = false, request }: Options = {},
 ): Promise<Discovery> {
+  // Listed by the page on the user's PC, never fetched or cached here.
+  if (isLocalProvider(provider)) return typed.length ? { ok: true, models: typed } : { ok: false, reason: "no-key" };
   const id = `${provider}:${createHash("sha256").update(JSON.stringify([apiKey, baseUrl])).digest("hex")}`;
   const hit = cache.get(id);
   let result = !refresh && hit && hit.expires > Date.now() ? hit.result : undefined;

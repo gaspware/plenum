@@ -56,7 +56,7 @@ describe("keys and slots", () => {
     const [row] = await db.select().from(schema.modelKeys);
     expect(row.apiKey).not.toContain("anthropic-key");
     expect(await keySources(db, call.userId, { OPENAI_API_KEY: "x" }))
-      .toEqual({ anthropic: "yours", openai: "instance", openrouter: null, "openai-compatible": null });
+      .toEqual({ anthropic: "yours", openai: "instance", openrouter: null, "openai-compatible": null, ollama: null, lmstudio: null });
   });
 
   it("keeps an endpoint's key only for the same host, and defaults to its first model", async () => {

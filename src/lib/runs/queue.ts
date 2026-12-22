@@ -150,7 +150,10 @@ export async function startNext(
       }
       if (!ready) return startNext(projectId, deps);
     }
-    return await startRun(deps, { projectId, userId: project.userId, conversationId: next.id, message: pendingMessage! });
+    return await startRun(
+      { ...deps, unattended: true },
+      { projectId, userId: project.userId, conversationId: next.id, message: pendingMessage! },
+    );
   } catch (error) {
     if (!(error instanceof RunActiveError)) throw error;
     await db.update(conversations).set({ pendingMessage, pendingPull }).where(eq(conversations.id, next.id));

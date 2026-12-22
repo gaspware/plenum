@@ -8,10 +8,12 @@ import { countModels, discoverModels } from "@/lib/agents/discovery";
 import { PROBLEMS, PROVIDER_INFO } from "@/lib/agents/providers";
 import { getCredential } from "@/lib/agents/keys";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { isLocalProvider } from "@/lib/local/shared";
 
 import { claudeConfig } from "@/sandbox/config";
 
 import { Alerts } from "./alerts";
+import { LocalModels } from "./local-models";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
@@ -53,7 +55,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             {total} {total === 1 ? "model" : "models"} available.
           </p>
         )}
-        {providers.map(({ provider, source, result }) => (
+        {providers.filter((p) => !isLocalProvider(p.provider)).map(({ provider, source, result }) => (
           <Card key={provider} className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-semibold">{PROVIDER_INFO[provider].label}</h2>
@@ -108,6 +110,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             </form>
           </Card>
         ))}
+        <LocalModels />
         <Button asChild variant="outline" size="sm">
           {/* A plain link, so the providers are asked again. */}
           <a href="/settings?check">Check again</a>

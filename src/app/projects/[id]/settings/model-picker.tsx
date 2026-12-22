@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { field } from "@/components/page";
 import { PROVIDERS, type Provider, type Slot } from "@/lib/agents/models";
+import { isLocalProvider } from "@/lib/local/shared";
 
 /** Provider and model for one agent, offering the models that provider's key can reach. */
 export function ModelPicker(props: {
@@ -28,7 +29,7 @@ export function ModelPicker(props: {
             if (offered.length && !offered.includes(model)) setModel(offered[0]);
           }}
         >
-          {PROVIDERS.map((p) => <option key={p}>{p}</option>)}
+          {PROVIDERS.filter((p) => !isLocalProvider(p) || p === provider || props.available[p]?.length).map((p) => <option key={p}>{p}</option>)}
         </select>
       </label>
       <label>
