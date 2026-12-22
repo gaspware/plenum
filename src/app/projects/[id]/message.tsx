@@ -51,7 +51,7 @@ function fileMentions(paths: string[]) {
 
 const FILE = "#plenum-file:";
 
-/** A message as Markdown. Raw HTML in it shows as nothing, and images are links, so nothing loads by itself. */
+/** A message as Markdown. Raw HTML in it shows as text, and images are links, so nothing loads by itself. */
 export function MessageText({ text, files }: { text: string; files?: FileLinks }) {
   return (
     <div className="markdown break-words">
