@@ -17,10 +17,12 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import { Button } from "@/components/ui/button";
 import type { OpenFile } from "@/lib/files";
+import type { FileStatus } from "@/lib/files/git";
 import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { scoped } from "@/lib/ui/scope";
 
+import { gitExtension } from "./git-marks";
 import { Intelligence, SUPPORTED } from "./intelligence";
 import type { Place } from "./search";
 
@@ -48,6 +50,11 @@ const THEME = EditorView.theme({
   "& .cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
     backgroundColor: "color-mix(in oklab, var(--foreground) 18%, transparent)",
   },
+  "& .cm-git-gutter": { width: "4px" },
+  "& .cm-git": { width: "3px", height: "100%" },
+  "& .cm-git-added": { backgroundColor: "#16a34a" },
+  "& .cm-git-modified": { backgroundColor: "#2563eb" },
+  "& .cm-git-deleted": { height: "3px", width: "4px", backgroundColor: "#dc2626" },
   "& .cm-panels, & .cm-tooltip": { backgroundColor: "var(--popover)", color: "var(--popover-foreground)" },
 });
 
@@ -88,9 +95,11 @@ type Props = {
   /** Files with unsaved edits, and how to jump to another place. */
   unsaved: string[];
   onOpen: (path: string, place: Place) => void;
+  /** How the file differs from the last commit. */
+  status?: FileStatus;
 };
 
-export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal, unsaved, onOpen }: Props) {
+export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal, unsaved, onOpen, status }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   /** The content on disk as far as this editor knows. */
@@ -117,9 +126,39 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal,
     (target: EditorView, extensions: Extension) => target.dispatch({ effects: extra.reconfigure(extensions) }),
     [extra],
   );
+  const [changes] = useState(() => new Compartment());
+  /** The committed text, when there is one to compare with. */
+  const [committed, setCommitted] = useState<string>();
+  const [diff, setDiff] = useState(false);
+  const source = status?.mark === "M" ? path : status?.mark === "R" ? status.from : undefined;
   useShortcut("save", () => shown.current && actions.current?.save());
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
+
+  useEffect(() => {
+    if (!source) return;
+    let closed = false;
+    const load = async () => {
+      const url = scoped(`/api/projects/${projectId}/git?original=${encodeURIComponent(source)}`, scope);
+      const response = await fetch(url).catch(() => null);
+      if (!response?.ok) return;
+      const { content } = (await response.json()) as { content: string | null };
+      if (!closed) setCommitted(content ?? undefined);
+    };
+    void load();
+    window.addEventListener(FILES_CHANGED, load);
+    return () => {
+      closed = true;
+      window.removeEventListener(FILES_CHANGED, load);
+      setCommitted(undefined);
+    };
+  }, [projectId, scope, source]);
+
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: changes.reconfigure(committed === undefined ? [] : gitExtension(committed, diff)),
+    });
+  }, [committed, diff, loaded, changes]);
 
   useEffect(() => {
     jump.current = reveal;
@@ -148,6 +187,7 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal,
         doc: content,
         extensions: [
           basicSetup,
+          changes.of([]),
           extra.of([]),
           EditorState.lineSeparator.of(separator),
           language?.() ?? [],
@@ -237,7 +277,7 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal,
       view.current?.destroy();
       view.current = saved.current = null;
     };
-  }, [projectId, scope, path, extra]);
+  }, [projectId, scope, path, extra, changes]);
 
   async function ask(event: FormEvent) {
     event.preventDefault();
@@ -272,6 +312,14 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal,
         <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => void copyPath()}>
           {copied ? "Copied" : "Copy path"}
         </Button>
+        {committed !== undefined && (
+          <Button
+            type="button" size="sm" variant={diff ? "secondary" : "ghost"} aria-pressed={diff}
+            title="Compare with the last commit" onClick={() => setDiff(!diff)}
+          >
+            Diff
+          </Button>
+        )}
         <Button
           type="button" size="sm" variant="outline" title={SHORTCUTS.save.label}
           disabled={!dirty} onClick={() => actions.current?.save()}

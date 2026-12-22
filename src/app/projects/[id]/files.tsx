@@ -3,9 +3,12 @@
 import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import type { GitStatus } from "@/lib/files/git";
 import { FILES_CHANGED } from "@/lib/files/signals";
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
+
+import { GitMark } from "./git-marks";
 
 type Node = Map<string, Node | null>;
 
@@ -31,18 +34,32 @@ type Listing = { paths: string[]; folders: string[]; truncated: boolean };
 export function useFiles(projectId: string, scope: string, ready: boolean) {
   const [listing, setListing] = useState<Listing>();
   const [error, setError] = useState("");
+  const [status, setStatus] = useState<GitStatus>({});
 
   useEffect(() => {
     if (!ready) return;
+    const mark = async () => {
+      const response = await fetch(scoped(`/api/projects/${projectId}/git`, scope)).catch(() => null);
+      if (response?.ok) setStatus(await response.json());
+    };
     const load = async () => {
       const response = await fetch(scoped(`/api/projects/${projectId}/files`, scope)).catch(() => null);
       if (!response?.ok) return setError(await problem(response, "Could not list the files"));
       setListing(await response.json());
       setError("");
     };
-    void load();
-    window.addEventListener(FILES_CHANGED, load);
-    return () => window.removeEventListener(FILES_CHANGED, load);
+    const refresh = () => {
+      void load();
+      void mark();
+    };
+    refresh();
+    window.addEventListener(FILES_CHANGED, refresh);
+    // Commits made elsewhere change no file.
+    window.addEventListener("focus", mark);
+    return () => {
+      window.removeEventListener(FILES_CHANGED, refresh);
+      window.removeEventListener("focus", mark);
+    };
   }, [projectId, scope, ready]);
 
   // Another checkout's files must not show while its own list loads.
@@ -51,9 +68,10 @@ export function useFiles(projectId: string, scope: string, ready: boolean) {
     setShown(`${scope}:${ready}`);
     setListing(undefined);
     setError("");
+    setStatus({});
   }
 
-  return { listing, error };
+  return { listing, error, status };
 }
 
 /** A file or folder in the tree; the empty path is the workspace itself. */
@@ -61,11 +79,17 @@ export type Entry = { path: string; folder: boolean };
 
 type FileTreeProps = {
   listing?: Listing; error: string; selected?: string; onOpen: (path: string) => void;
+  status?: GitStatus;
   /** Asks for the actions on an entry, at a place on screen. */
   onMenu?: (entry: Entry, x: number, y: number) => void;
 };
 
-export function FileTree({ listing, error, selected, onOpen, onMenu }: FileTreeProps) {
+export function FileTree({ listing, error, selected, onOpen, onMenu, status = {} }: FileTreeProps) {
+  /** Folders with a change somewhere inside. */
+  const changed = useMemo(
+    () => new Set(Object.keys(status).flatMap((path) => path.split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/")))),
+    [status],
+  );
   const tree = useMemo(() => buildTree(listing?.paths ?? [], listing?.folders ?? []), [listing]);
   return (
     <nav
@@ -80,7 +104,7 @@ export function FileTree({ listing, error, selected, onOpen, onMenu }: FileTreeP
       {error && <p role="alert" className="text-destructive">{error}</p>}
       {!listing && !error && <p>Loading files…</p>}
       {listing?.truncated && <p className="italic">Too many files; the list is cut off.</p>}
-      <Tree node={tree} prefix="" selected={selected} onOpen={onOpen} onMenu={onMenu} />
+      <Tree node={tree} prefix="" selected={selected} onOpen={onOpen} onMenu={onMenu} status={status} changed={changed} />
     </nav>
   );
 }
@@ -94,7 +118,9 @@ export function NewButtons({ create }: { create: (kind: "create" | "mkdir") => v
   );
 }
 
-type TreeProps = Pick<FileTreeProps, "selected" | "onOpen" | "onMenu"> & { node: Node; prefix: string };
+type TreeProps = Pick<FileTreeProps, "selected" | "onOpen" | "onMenu"> & {
+  node: Node; prefix: string; status: GitStatus; changed: Set<string>;
+};
 
 /** Right click, the menu key and F2 on the entry, or its button. */
 function menuProps(entry: Entry, onMenu: FileTreeProps["onMenu"]) {
@@ -132,14 +158,17 @@ function MenuButton({ entry, onMenu }: { entry: Entry; onMenu: FileTreeProps["on
   );
 }
 
-function Tree({ node, prefix, selected, onOpen, onMenu }: TreeProps) {
+function Tree({ node, prefix, selected, onOpen, onMenu, status, changed }: TreeProps) {
   const entries = [...node].sort(([a, x], [b, y]) => Number(!x) - Number(!y) || a.localeCompare(b));
   return (
     <ul className={prefix ? "pl-3" : undefined}>
       {entries.map(([name, child]) => (
         <li key={name}>
           {child ? (
-            <Folder name={name} node={child} prefix={`${prefix}${name}/`} selected={selected} onOpen={onOpen} onMenu={onMenu} />
+            <Folder
+              name={name} node={child} prefix={`${prefix}${name}/`} selected={selected} onOpen={onOpen} onMenu={onMenu}
+              status={status} changed={changed}
+            />
           ) : (
             <div className="group flex items-center">
               <button
@@ -150,6 +179,7 @@ function Tree({ node, prefix, selected, onOpen, onMenu }: TreeProps) {
               >
                 {name}
               </button>
+              {status[prefix + name] && <GitMark mark={status[prefix + name].mark} />}
               <MenuButton entry={{ path: prefix + name, folder: false }} onMenu={onMenu} />
             </div>
           )}
@@ -168,6 +198,7 @@ function Folder({ name, ...props }: TreeProps & { name: string }) {
       <summary className="group cursor-pointer px-1" {...menuProps(entry, props.onMenu)}>
         <span className="inline-flex w-[calc(100%-1.25rem)] items-center align-top">
           <span className="min-w-0 grow truncate">{name}/</span>
+          {props.changed.has(entry.path) && <span title="Has changes" className="text-muted-foreground px-1 text-xs">●</span>}
           <MenuButton entry={entry} onMenu={props.onMenu} />
         </span>
       </summary>

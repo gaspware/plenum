@@ -54,7 +54,7 @@ export function Sidebar({ projectId, scope, tabs, files, actions, onOpen, onReve
           </Button>
           <NewButtons create={actions.create} />
         </div>
-        <FileTree listing={files.listing} error={files.error} selected={tabs.active} onOpen={onOpen} onMenu={actions.onMenu} />
+        <FileTree listing={files.listing} error={files.error} selected={tabs.active} onOpen={onOpen} onMenu={actions.onMenu} status={files.status} />
       </div>
       {/* Hidden rather than removed, so the results stay. */}
       <div className={view === "search" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>

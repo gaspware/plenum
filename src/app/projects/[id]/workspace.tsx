@@ -258,7 +258,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
                 )}
               </div>
               {ready && tabs.paths.length > 0 ? (
-                <EditorTabs key={scope} projectId={projectId} scope={scope} tabs={tabs} />
+                <EditorTabs key={scope} projectId={projectId} scope={scope} tabs={tabs} status={files.status} />
               ) : !ready ? <NoCheckout /> : (
                 <p className="text-muted-foreground text-sm">
                   Pick a file from Files, or press {SHORTCUTS.quickOpen.label} to search.
