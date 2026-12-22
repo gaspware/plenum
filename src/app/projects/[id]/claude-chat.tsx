@@ -47,7 +47,10 @@ export function ClaudeChat({ projectId, scope }: { projectId: string; scope: str
   }, [running, load]);
 
   const count = (chat?.entries.length ?? 0) + (chat?.questions.length ?? 0);
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [count]);
+  useEffect(() => {
+    // Braces: newer browsers return a promise, which React would take for a cleanup.
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [count]);
 
   async function post(body: object) {
     setMessage("");
