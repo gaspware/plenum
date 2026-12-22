@@ -3,12 +3,14 @@ import { and, desc, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { conversations, projects, runs, type Checkpoint } from "@/db/schema";
+import { alertInBackground } from "@/lib/alerts";
 import { BudgetError } from "@/lib/agents/budget";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { redact } from "@/lib/agents/redact";
 import { listFiles } from "@/lib/files";
+import { openMcp } from "@/lib/mcp";
 import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
 import { MAX_IMAGES } from "@/lib/images/shared";
 import { findMentions, MAX_MENTIONS } from "@/lib/ui/file-mentions";
@@ -28,6 +30,8 @@ export type RunDeps = {
   client?: ModelClient;
   /** Runs after the agents succeed, while the project is still busy. A throw fails the run. */
   after?: (signal: AbortSignal) => Promise<void>;
+  /** The caller sends its own alert, because the run's status does not say how the work ended. */
+  quiet?: boolean;
 };
 
 export class RunActiveError extends Error {
@@ -130,7 +134,7 @@ export async function startRun(
     end();
     throw error;
   }
-  const done = execute(context, message, deps.after).finally(() => {
+  const done = execute(context, message, deps).finally(() => {
     end();
     notifyIdle(projectId);
   });
@@ -138,7 +142,7 @@ export async function startRun(
   return { runId: context.runId, conversationId: context.conversationId, done };
 }
 
-async function execute(context: RunContext, message: string, after?: RunDeps["after"]) {
+async function execute(context: RunContext, message: string, { after, quiet }: RunDeps) {
   const { db, sandbox, projectId, userId, runId, conversationId, signal } = context;
   let status: "done" | "stopped" | "failed" = "done";
   let checkpoint: Checkpoint | undefined;
@@ -163,6 +167,7 @@ async function execute(context: RunContext, message: string, after?: RunDeps["af
       : text;
     await appendHistory(db, conversationId, [{ role: "user", content }]);
     context.repoFile = await loadRepoFile(sandbox, projectId);
+    context.mcp = await openMcp(db, projectId);
     const answer = await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
     if (context.mode === "plan") await emit(db, conversationId, { type: "plan", content: redact((await projectEnv(db, projectId)).scrub(answer)) });
     signal.throwIfAborted();
@@ -176,9 +181,14 @@ async function execute(context: RunContext, message: string, after?: RunDeps["af
       await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}` });
     }
   }
+  await context.mcp?.close();
   if (checkpoint) await recordChanges(context, checkpoint);
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
+  // Whoever stopped a run already knows.
+  if (quiet || status === "stopped") return;
+  const alert = status === "failed" ? "failed" : context.mode === "plan" ? "plan" : "finished";
+  alertInBackground(db, { projectId, conversationId, alert });
 }
 
 /** Points the agent at the files named with `@`. Paths only: it reads as much of them as it needs. */

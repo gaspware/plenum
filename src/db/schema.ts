@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { InstructionSettings } from "../lib/agents/instructions";
+import type { McpTool } from "@/lib/mcp/rules";
 
 const id = () => uuid().primaryKey().defaultRandom();
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
@@ -39,6 +40,27 @@ export const accessRequests = pgTable("access_requests", {
   githubId: bigint({ mode: "number" }).primaryKey(),
   login: text().notNull(),
   approvedAt: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** No row means every kind of alert is on, by push only. See lib/alerts. */
+export const alertSettings = pgTable("alert_settings", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  finished: boolean().notNull().default(true),
+  failed: boolean().notNull().default(true),
+  needsYou: boolean().notNull().default(true),
+  /** Null sends no email. */
+  email: text(),
+});
+
+/** One per browser that turned alerts on. The endpoint is that browser's push address. */
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: id(),
+  userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+  endpoint: text().notNull().unique(),
+  p256dh: text().notNull(),
+  auth: text().notNull(),
+  device: text().notNull(),
   createdAt: createdAt(),
 });
 
@@ -157,6 +179,28 @@ export const projectVariables = pgTable(
     value: text().notNull(),
     /** A secret is never shown again, and is removed from everything sent to a model. */
     secret: boolean().notNull(),
+  },
+  (t) => [unique().on(t.projectId, t.name)],
+);
+
+/** A remote MCP server a project's agents may use. */
+export const mcpServers = pgTable(
+  "mcp_servers",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    /** Short, and part of the tool names the model sees. */
+    name: text().notNull(),
+    url: text().notNull(),
+    transport: text().$type<"http" | "sse">().notNull(),
+    /** The header that carries the credential. Null when the server needs none. */
+    headerName: text(),
+    /** The header's value, encrypted with APP_ENCRYPTION_KEY. */
+    secret: text(),
+    enabled: boolean().notNull().default(true),
+    /** As listed at the last connect, so a run never picks up a changed definition unseen. */
+    tools: jsonb().$type<McpTool[]>().notNull().default([]),
+    createdAt: createdAt(),
   },
   (t) => [unique().on(t.projectId, t.name)],
 );
