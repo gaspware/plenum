@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 
@@ -13,7 +14,10 @@ export function AppHeader({ current, login }: { current?: (typeof LINKS)[number]
   return (
     <header className="border-b">
       <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
-        <Link href="/" className="font-semibold">Plenum</Link>
+        <Link href="/" className="flex items-center gap-2 font-semibold">
+          <Logo className="h-4" />
+          Plenum
+        </Link>
         <nav className="flex gap-1 text-sm">
           {LINKS.map(([href, label]) => (
             <Link
