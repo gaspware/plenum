@@ -1,0 +1,47 @@
+import { ReauthRequiredError } from "@/lib/auth/tokens";
+import { ChangesError, commitAuthor } from "@/lib/changes";
+import { github } from "@/lib/github";
+import { githubApp } from "@/lib/github-app";
+import { branchStatus, openPullRequest, pushBranch, updateBranch } from "@/lib/publish";
+import { isRunActive } from "@/lib/runs/engine";
+import { ownProject } from "@/lib/runs/own-project";
+import { Sandboxes } from "@/sandbox";
+
+export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/github">) {
+  const own = await ownProject((await params).id);
+  if (!own) return new Response("Not found", { status: 404 });
+  const { db, user, project } = own;
+  const body = await request.json().catch(() => null);
+  const action = body?.action;
+  const confirmed = body?.confirmed === true;
+  const title = typeof body?.title === "string" ? body.title.trim() : "";
+  const description = typeof body?.body === "string" ? body.body : "";
+
+  if (!["status", "update", "push", "pull-request"].includes(action)) {
+    return new Response("Invalid action", { status: 400 });
+  }
+  if ((action === "push" || action === "pull-request") && !confirmed) {
+    return new Response("Confirmation required", { status: 400 });
+  }
+  if (action === "pull-request" && (!title || title.length > 256 || description.length > 60_000)) {
+    return new Response("Invalid title or description", { status: 400 });
+  }
+  if ((action === "update" || action === "push") && isRunActive(project.id)) {
+    return new Response("Wait for the run to finish, or stop it.", { status: 409 });
+  }
+
+  const deps = { db, github, app: githubApp, sandbox: new Sandboxes() };
+  try {
+    if (action === "status") return Response.json(await branchStatus(deps, project));
+    if (action === "push") return Response.json(await pushBranch(deps, project));
+    if (action === "pull-request") {
+      return Response.json(await openPullRequest(deps, project, title, description));
+    }
+    const author = await commitAuthor(db, user.id, github);
+    return Response.json(await updateBranch(deps, project, author, confirmed));
+  } catch (error) {
+    if (error instanceof ReauthRequiredError) return new Response(error.message, { status: 401 });
+    if (error instanceof ChangesError) return new Response(error.message, { status: 409 });
+    throw error;
+  }
+}

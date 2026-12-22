@@ -15,6 +15,7 @@ import { Changes } from "./changes";
 import { Chat } from "./chat";
 import { Editor } from "./editor";
 import { FileTree, useFiles } from "./files";
+import { Publish } from "./publish";
 import { QuickOpen } from "./quick-open";
 import { ResizeHandle } from "./resize-handle";
 import { Terminal } from "./terminal";
@@ -22,7 +23,7 @@ import { Terminal } from "./terminal";
 /** What a narrow screen shows, one at a time. */
 const MOBILE = ["files", "editor", "terminal", "chat"] as const;
 /** The tabs of the editor area. */
-const VIEWS = ["editor", "plan", "changes"] as const;
+const VIEWS = ["editor", "plan", "changes", "github"] as const;
 const MAX_RECENT = 10;
 
 type Props = { projectId: string; repository: string; branch: string; conversationId?: string };
@@ -119,7 +120,7 @@ export function Workspace({ projectId, repository, branch, conversationId }: Pro
                   key={name} type="button" role="tab" aria-selected={view === name} onClick={() => setView(name)}
                   className="aria-selected:border-foreground border-b-2 border-transparent px-2 py-1 text-sm capitalize"
                 >
-                  {name}{name === "plan" && hasPlan && " •"}
+                  {name === "github" ? "GitHub" : name}{name === "plan" && hasPlan && " •"}
                 </button>
               ))}
             </div>
@@ -145,6 +146,9 @@ export function Workspace({ projectId, repository, branch, conversationId }: Pro
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "changes" && "hidden")}>
               <Changes projectId={projectId} active={view === "changes"} />
+            </div>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "github" && "hidden")}>
+              <Publish projectId={projectId} active={view === "github"} />
             </div>
           </section>
           <ResizeHandle label="Terminal height" axis="y" direction={-1} size={terminalHeight} min={96} max={640}
