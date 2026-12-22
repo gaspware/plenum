@@ -19,6 +19,7 @@ import { FileTree, useFiles } from "./files";
 import { Publish } from "./publish";
 import { QuickOpen } from "./quick-open";
 import { ResizeHandle } from "./resize-handle";
+import { ShortcutsHelp } from "./shortcuts-help";
 import { Terminal } from "./terminal";
 
 /** What a narrow screen shows, one at a time. */
@@ -94,6 +95,7 @@ export function Workspace({ projectId, repository, branch, conversations, linked
         <h1 className="min-w-0 truncate font-semibold">{repository}</h1>
         <span className="text-muted-foreground truncate text-sm">{branch}</span>
         <span className="ml-auto" />
+        <ShortcutsHelp />
         <ThemeToggle />
         <a className="text-sm underline" href={`/projects/${projectId}/settings`}>Settings</a>
       </header>
@@ -121,10 +123,19 @@ export function Workspace({ projectId, repository, branch, conversations, linked
           onResize={(size) => writeStored("plenum:size:tree", size)} />
         <div className={cn(panel(mobile === "editor" || mobile === "terminal"), "flex-1")}>
           <section aria-label="Editor" className={cn(panel(mobile === "editor"), "flex-1")}>
-            <div role="tablist" className="flex gap-1 border-b px-2">
+            <div
+              role="tablist" aria-label="Editor views" className="flex gap-1 overflow-x-auto border-b px-2"
+              onKeyDown={(e) => {
+                const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+                if (!step) return;
+                const next = (VIEWS.indexOf(view) + step + VIEWS.length) % VIEWS.length;
+                setView(VIEWS[next]);
+                (e.currentTarget.children[next] as HTMLElement).focus();
+              }}
+            >
               {VIEWS.map((name) => (
                 <button
-                  key={name} type="button" role="tab" aria-selected={view === name} onClick={() => setView(name)}
+                  key={name} type="button" role="tab" aria-selected={view === name} tabIndex={view === name ? 0 : -1} onClick={() => setView(name)}
                   className="aria-selected:border-foreground border-b-2 border-transparent px-2 py-1 text-sm capitalize"
                 >
                   {name === "github" ? "GitHub" : name === "ci" ? "CI" : name}{name === "plan" && hasPlan && " •"}

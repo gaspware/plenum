@@ -13,6 +13,9 @@ const LINKS = [
 export function AppHeader({ current, login }: { current?: (typeof LINKS)[number][0]; login: string }) {
   return (
     <header className="border-b">
+      <a href="#content" className="bg-popover sr-only rounded-md border px-3 py-2 text-sm focus:not-sr-only focus:absolute focus:top-2 focus:left-2">
+        Skip to content
+      </a>
       <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
         <Link href="/" className="flex items-center gap-2 font-semibold">
           <Logo className="h-4" />

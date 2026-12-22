@@ -1,12 +1,14 @@
 import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
+import { LocalTime } from "@/components/local-time";
 import { Card, Page } from "@/components/page";
 import { getDb } from "@/db";
 import { listAudit } from "@/lib/audit";
 import { getCurrentUser } from "@/lib/auth/current-user";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Activity" };
 
 export default async function Audit() {
   const user = await getCurrentUser();
@@ -26,9 +28,7 @@ export default async function Audit() {
                   {" in "}{entry.repository}
                 </p>
                 {entry.detail && <p className="text-muted-foreground font-mono text-xs break-all">{entry.detail}</p>}
-                <time dateTime={entry.createdAt.toISOString()} className="text-muted-foreground text-xs">
-                  {entry.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC
-                </time>
+                <LocalTime iso={entry.createdAt.toISOString()} className="text-muted-foreground text-xs" />
               </div>
             ))}
           </Card>

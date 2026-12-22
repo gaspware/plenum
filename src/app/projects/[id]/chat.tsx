@@ -7,9 +7,12 @@ import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
 import type { Message, Partial, StoredEvent } from "@/lib/runs/events";
+import { toolLabel } from "@/lib/ui/chat";
 import { problem } from "@/lib/ui/problem";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
+import { useStored, writeStored } from "@/lib/ui/stored";
 
+import { MessageText } from "./message";
 import { PlanApproval } from "./plan";
 
 type Conversation = { id: string; title: string };
@@ -43,7 +46,11 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
   );
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [partial, setPartial] = useState<Partial>(null);
-  const [draft, setDraft] = useState("");
+  // Kept in the browser, so leaving the page does not lose a half-written message.
+  const draftKey = `plenum:draft:${projectId}`;
+  const draft = useStored(draftKey, "");
+  const setDraft = (value: string) => writeStored(draftKey, value);
+  const [away, setAway] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
@@ -110,6 +117,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
     setOffline(false);
     live.current = !id;
     follow.current = true;
+    setAway(false);
   }
 
   async function send(event: FormEvent) {
@@ -176,7 +184,10 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
       </div>
       <ol
         ref={list} className="min-h-0 flex-1 space-y-3 overflow-auto" aria-live="polite"
-        onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
+        onScroll={({ currentTarget: el }) => {
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+          setAway(!follow.current);
+        }}
       >
         {!conversationId && (
           <li className="space-y-2 text-sm">
@@ -195,15 +206,33 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
             ))}
           </li>
         )}
-        {events.map((e) => <Entry key={e.id} event={e} />)}
+        {events.map((e, i) => {
+          // A call and the result right after it read as one step.
+          const previous = events[i - 1];
+          if (e.type === "tool_result" && previous?.type === "tool" && previous.agent === e.agent) return null;
+          const next = events[i + 1];
+          if (e.type === "tool") {
+            const result = next?.type === "tool_result" && next.agent === e.agent ? next : undefined;
+            return <Step key={e.id} call={e} result={result} />;
+          }
+          return <Entry key={e.id} event={e} />;
+        })}
         {partial && (
           <li>
             <Who agent={partial.agent} model={partial.model} />
-            <p className="whitespace-pre-wrap">{partial.text}</p>
+            <MessageText text={partial.text} />
           </li>
         )}
-        {running && !partial && <li className="text-muted-foreground animate-pulse text-sm">Working…</li>}
+        {running && <Working />}
       </ol>
+      {away && (
+        <Button
+          type="button" variant="secondary" size="sm" className="self-center"
+          onClick={() => list.current?.scrollTo(0, list.current.scrollHeight)}
+        >
+          Jump to latest
+        </Button>
+      )}
       {offline && <p role="status" className="text-muted-foreground text-sm">Connection lost. Reconnecting…</p>}
       {!hasModels && (
         <p role="alert" className="text-destructive text-sm">
@@ -262,33 +291,73 @@ const Who = ({ agent, model }: { agent: string; model: string }) => (
   <p className="text-muted-foreground text-xs">{agent} · {model}</p>
 );
 
+type Call = Extract<StoredEvent, { type: "tool" }>;
+type Result = Extract<StoredEvent, { type: "tool_result" }>;
+
+/** One tool call, closed until asked for. */
+function Step({ call, result }: { call: Call; result?: Result }) {
+  const failed = result && !result.ok;
+  return (
+    <li className="text-xs">
+      <details>
+        <summary className={`cursor-pointer truncate ${failed ? "text-destructive" : "text-muted-foreground"}`}>
+          {call.agent}: {toolLabel(call.tool, call.input)}{failed && " (failed)"}
+        </summary>
+        <pre className="bg-muted mt-1 max-h-64 overflow-auto rounded-md p-2 whitespace-pre-wrap">
+          {call.input}
+          {result && `\n\n${result.output}`}
+        </pre>
+      </details>
+    </li>
+  );
+}
+
+/** Seconds since the run was first seen here, so a long one does not look stuck. */
+function Working() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <li className="text-muted-foreground text-sm">
+      <span className="animate-pulse">Working…</span>{" "}
+      <span aria-hidden>{seconds > 2 && `${seconds}s`}</span>
+      {seconds >= 30 && <span className="block text-xs">Still going. Press Stop to end the run.</span>}
+    </li>
+  );
+}
+
 function Entry({ event }: { event: StoredEvent }) {
   switch (event.type) {
     case "user":
-      return <li className="bg-muted rounded-md p-3 whitespace-pre-wrap">{event.text}</li>;
+      return <li className="bg-muted rounded-md p-3"><MessageText text={event.text} /></li>;
     case "text":
       return (
         <li>
           <Who agent={event.agent} model={event.model} />
-          <p className="whitespace-pre-wrap">{event.text}</p>
+          <MessageText text={event.text} />
         </li>
       );
-    case "tool":
-      return <li className="font-mono text-xs break-all">{event.agent}: {event.tool} {event.input}</li>;
     case "tool_result":
+      // A result whose call is not right before it, as after a sub-agent's own steps.
       return (
         <li className="text-xs">
           <details>
-            <summary className={event.ok ? "" : "text-destructive"}>{event.ok ? "Result" : "Failed"}</summary>
-            <pre className="overflow-x-auto whitespace-pre-wrap">{event.output}</pre>
+            <summary className={`cursor-pointer ${event.ok ? "text-muted-foreground" : "text-destructive"}`}>
+              {event.agent}: {event.ok ? "result" : "failed"}
+            </summary>
+            <pre className="bg-muted mt-1 max-h-64 overflow-auto rounded-md p-2 whitespace-pre-wrap">{event.output}</pre>
           </details>
         </li>
       );
     case "notice":
       return <li role="status" className="text-sm italic">{event.text}</li>;
-    case "plan":
-      return null; // The answer is already listed; PlanApproval offers it for editing.
     case "status":
       return event.status === "stopped" ? <li className="text-sm italic">Stopped.</li> : null;
+    // Tool calls are Steps. PlanApproval offers the plan, which is already listed as an answer.
+    case "tool":
+    case "plan":
+      return null;
   }
 }

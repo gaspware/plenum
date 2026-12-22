@@ -14,6 +14,8 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
   const [body, setBody] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  /** The action under way, to label its button. */
+  const [doing, setDoing] = useState("");
   const [number, setNumber] = useState("");
   const [plan, setPlan] = useState(false);
 
@@ -35,6 +37,7 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
     setNotice("");
     await action();
     setBusy(false);
+    setDoing("");
   }
 
   // Loads each time the tab is opened.
@@ -71,6 +74,7 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
 
   const push = () => act(async () => {
     if (!window.confirm("Push the committed changes to GitHub?")) return;
+    setDoing("push");
     const result = await send<{ commit: string }>({ action: "push", confirmed: true });
     if (result) setNotice(`Pushed ${result.commit}.`);
   });
@@ -79,6 +83,7 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
     event.preventDefault();
     void act(async () => {
       if (!window.confirm("Open a pull request on GitHub?")) return;
+      setDoing("pr");
       const result = await send<{ pullRequest: string }>({ action: "pull-request", confirmed: true, title, body });
       if (result) await load();
     });
@@ -87,6 +92,7 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
   const startIssue = (event: FormEvent) => {
     event.preventDefault();
     void act(async () => {
+      setDoing("start");
       const conversation = await send<{ id: string; title: string }>({ action: "start", number: Number(number), plan });
       if (!conversation) return;
       setNumber("");
@@ -106,15 +112,16 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
           <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} />
           Plan first
         </label>
-        <Button type="submit" variant="outline" disabled={busy}>Start task</Button>
+        <Button type="submit" variant="outline" disabled={busy}>{doing === "start" ? "Starting…" : "Start task"}</Button>
       </form>
       <h2 className="pt-3 text-sm font-semibold">Publish your work</h2>
       <p className="text-muted-foreground text-sm">Commit in the Changes tab, push, then create a pull request.</p>
       <div className="flex gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
-        <Button type="button" disabled={busy} onClick={() => void push()}>Push</Button>
+        <Button type="button" disabled={busy} onClick={() => void push()}>{doing === "push" ? "Pushing…" : "Push"}</Button>
       </div>
       {notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
+      {!status && !notice && <p className="text-muted-foreground text-sm">Loading branch status…</p>}
       {status && status.behind > 0 && (
         <p className="flex items-center gap-2 text-sm">
           {status.behind} {status.behind === 1 ? "commit" : "commits"} behind {status.baseBranch}.
@@ -136,7 +143,9 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
             aria-label="Pull request description" placeholder="Description (optional)" rows={3}
             value={body} onChange={(e) => setBody(e.target.value)} className="rounded-md border p-2"
           />
-          <Button type="submit" disabled={busy} className="self-start">Create pull request</Button>
+          <Button type="submit" disabled={busy} className="self-start">
+            {doing === "pr" ? "Creating…" : "Create pull request"}
+          </Button>
         </form>
       )}
     </div>

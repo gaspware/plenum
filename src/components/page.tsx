@@ -6,7 +6,7 @@ export const field = "mt-1 block w-full rounded-md border bg-background px-3 py-
 
 export function Page({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8 sm:px-6">
+    <main id="content" className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8 sm:px-6">
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold">{title}</h1>
         {intro && <p className="text-muted-foreground text-sm">{intro}</p>}

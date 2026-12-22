@@ -9,6 +9,7 @@ import { PROBLEMS, PROVIDER_INFO } from "@/lib/agents/providers";
 import { getCurrentUser } from "@/lib/auth/current-user";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Settings" };
 
 const SOURCES = { yours: "Your key", instance: "Server key" };
 
