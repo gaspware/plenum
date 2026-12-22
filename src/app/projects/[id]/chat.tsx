@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
+import { onAlertClick } from "@/lib/alerts/browser";
 import type { Message, Partial, StoredEvent } from "@/lib/runs/events";
 import { toolLabel } from "@/lib/ui/chat";
 import { problem } from "@/lib/ui/problem";
@@ -14,6 +15,7 @@ import { useStored, writeStored } from "@/lib/ui/stored";
 
 import { AttachButton, AttachmentTray, Thumbnail, useAttachments, useVision } from "./attachments";
 import { MessageText } from "./message";
+import { AlertPrompt } from "./alert-prompt";
 import { PlanApproval } from "./plan";
 import { RunChanges, useUndo } from "./run-changes";
 
@@ -171,6 +173,12 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
     return () => window.removeEventListener(OPEN_CONVERSATION, open);
   });
 
+  // A click on an alert while this project is already open.
+  useEffect(() => onAlertClick((id) => {
+    const known = conversations.find((c) => c.id === id);
+    window.dispatchEvent(new CustomEvent(OPEN_CONVERSATION, { detail: known ?? { id, title: "Latest run" } }));
+  }));
+
   // Ask AI in the editor. A message that cannot be sent stays in the box.
   useEffect(() => {
     const ask = async (event: Event) => {
@@ -285,6 +293,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
         </Button>
       )}
       {offline && <p role="status" className="text-muted-foreground text-sm">Connection lost. Reconnecting…</p>}
+      {running && <AlertPrompt />}
       {!hasModels && (
         <p role="alert" className="text-destructive text-sm">
           No models available. <Link className="underline" href="/settings">Add a model key</Link> to run agents.
