@@ -7,6 +7,7 @@ import type { Db } from "@/db";
 import * as schema from "@/db/schema";
 import { DEFAULT_LIMITS, saveLimits } from "@/lib/agents/budget";
 import type { ModelClient, ModelRequest, ModelResponse } from "@/lib/agents/client";
+import { MAX_REPO_FILE_CHARS } from "@/lib/agents/instructions";
 import { saveModelKey } from "@/lib/agents/keys";
 import { saveAgentSlot } from "@/lib/agents/slots";
 
@@ -121,6 +122,41 @@ describe("runs", () => {
     await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "look" })).done;
     expect(files.get("a.txt")).toBe("hello world");
     expect(await events()).toContainEqual(expect.objectContaining({ type: "tool_result", ok: false }));
+  });
+
+  it("refuses writes and tests in plan mode", async () => {
+    const fake = script(
+      delegate("builder"),
+      delegate("scout"), edit, say("read only"),
+      delegate("reviewer"), say("", ["shell", { command: "npm test" }]), say("no tests"),
+      say("1. Change a.txt."),
+    );
+    const run = await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "plan it", mode: "plan" });
+    await run.done;
+    expect(files.get("a.txt")).toBe("hello world");
+    expect(sandbox.exec).not.toHaveBeenCalled();
+    expect((await events()).filter((e) => e.type === "tool_result" && !e.ok)).toHaveLength(3);
+    expect(Object.keys(fake.requests[2].tools!)).toEqual(["list", "read", "search", "git_status"]);
+    expect(await events()).toContainEqual(expect.objectContaining({ type: "plan", content: "1. Change a.txt." }));
+  });
+
+  it("puts the sets, the repository file and custom text in order", async () => {
+    files.set("CLAUDE.md", "not this one");
+    files.set("AGENTS.md", `Use tabs.\n${"x".repeat(MAX_REPO_FILE_CHARS)}END`);
+    await db.update(schema.projects).set({
+      instructions: {
+        project: { disabled: ["lean-replies"], custom: "PROJECT RULE" },
+        orchestrator: { disabled: ["stop-when-done"], custom: "AGENT RULE" },
+      },
+    });
+    const fake = script(say("Done."));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "go" })).done;
+    const prompt = fake.requests[0].instructions!;
+    expect(prompt).not.toMatch(/Lean replies|Stop when done|not this one|END/);
+    const order = ["You lead", "Targeted reads", "> Use tabs.", "left out", "PROJECT RULE", "AGENT RULE"]
+      .map((part) => prompt.indexOf(part));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
   it("allows one active run, stops it, and starts again", async () => {

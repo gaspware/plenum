@@ -1,5 +1,5 @@
 {
-  "id": "e61e3af6-a0fe-4c42-b09b-0e8a784ca8bb",
+  "id": "c93de33a-8b3c-47a2-bad0-52bb56eeaecf",
   "prevId": "66c4a823-f805-43fd-a948-097e5af1d990",
   "version": "7",
   "dialect": "postgresql",
@@ -643,11 +643,12 @@
           "primaryKey": false,
           "notNull": true
         },
-        "test_command": {
-          "name": "test_command",
-          "type": "text",
+        "instructions": {
+          "name": "instructions",
+          "type": "jsonb",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "created_at": {
           "name": "created_at",

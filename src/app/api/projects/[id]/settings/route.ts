@@ -19,6 +19,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   if (!settings) return new Response("Invalid settings", { status: 400 });
   for (const slot of settings.slots) await saveAgentSlot(db, project.id, slot);
   await saveLimits(db, project.id, settings.limits);
-  await db.update(projects).set({ testCommand: settings.testCommand }).where(eq(projects.id, project.id));
+  const { testCommand, instructions } = settings;
+  await db.update(projects).set({ testCommand, instructions }).where(eq(projects.id, project.id));
   return NextResponse.redirect(appUrl(`/projects/${project.id}/settings`), 303);
 }

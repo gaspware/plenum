@@ -5,6 +5,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import type { Message, Partial, StoredEvent } from "@/lib/runs/events";
 
+import { PlanApproval } from "./plan";
+
 export function Chat({ projectId, initialConversationId }: { projectId: string; initialConversationId?: string }) {
   const [conversationId, setConversationId] = useState(initialConversationId);
   const [events, setEvents] = useState<StoredEvent[]>([]);
@@ -12,6 +14,12 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const running = events.findLast((e) => e.type === "status")?.status === "running";
+  const [chosenPlanMode, setPlanMode] = useState<boolean>();
+  const lastUser = events.findLast((e) => e.type === "user");
+  const planMode = chosenPlanMode ?? lastUser?.mode === "plan";
+  // A plan can be approved until the next message is sent.
+  const plan = events.findLast((e) => e.type === "plan");
+  const openPlan = plan && plan.id > (lastUser?.id ?? 0) && !running ? plan : undefined;
 
   useEffect(() => {
     if (!conversationId) return;
@@ -29,15 +37,22 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
 
   async function send(event: FormEvent) {
     event.preventDefault();
+    if (await start(draft, planMode ? "plan" : "implement")) setDraft("");
+  }
+
+  async function start(message: string, mode: "plan" | "implement") {
     setError("");
     const response = await fetch(`/api/projects/${projectId}/runs`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message: draft, conversationId }),
+      body: JSON.stringify({ message, mode, conversationId }),
     }).catch(() => null);
-    if (!response?.ok) return setError((await response?.text()) || "Could not start the run.");
+    if (!response?.ok) {
+      setError((await response?.text()) || "Could not start the run.");
+      return false;
+    }
     setConversationId((await response.json()).conversationId);
-    setDraft("");
+    return true;
   }
 
   return (
@@ -51,12 +66,25 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
           </li>
         )}
       </ol>
+      {openPlan && (
+        <PlanApproval
+          key={openPlan.id}
+          content={openPlan.content}
+          onApprove={async (content) => {
+            if (await start(`Implement this approved plan:\n\n${content}`, "implement")) setPlanMode(false);
+          }}
+        />
+      )}
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <form onSubmit={send} className="flex items-end gap-2">
         <textarea
           aria-label="Message" value={draft} onChange={(e) => setDraft(e.target.value)} required rows={3}
           className="grow rounded-md border p-2"
         />
+        <label className="flex items-center gap-1 text-sm">
+          <input type="checkbox" checked={planMode} onChange={(e) => setPlanMode(e.target.checked)} />
+          Plan mode
+        </label>
         {running ? (
           <Button
             type="button" variant="outline"
@@ -100,6 +128,8 @@ function Entry({ event }: { event: StoredEvent }) {
       );
     case "notice":
       return <li role="status" className="text-sm italic">{event.text}</li>;
+    case "plan":
+      return null; // The answer is already listed; PlanApproval offers it for editing.
     case "status":
       return event.status === "stopped" ? <li className="text-sm italic">Stopped.</li> : null;
   }

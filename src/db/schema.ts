@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { bigint, bigserial, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
+import type { InstructionSettings } from "../lib/agents/instructions";
+
 const id = () => uuid().primaryKey().defaultRandom();
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 
@@ -48,6 +50,7 @@ export const projects = pgTable("projects", {
   workingBranch: text().notNull(),
   /** Null until one is suggested or the user sets one. */
   testCommand: text(),
+  instructions: jsonb().$type<InstructionSettings>().notNull().default({}),
   createdAt: createdAt(),
 });
 

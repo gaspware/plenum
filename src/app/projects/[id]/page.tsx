@@ -6,6 +6,7 @@ import { findOwnProject } from "@/lib/agents/project";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { findConversation } from "@/lib/runs/engine";
 
+import { Changes } from "./changes";
 import { Chat } from "./chat";
 import { Terminal } from "./terminal";
 
@@ -26,6 +27,7 @@ export default async function Workspace({ params }: PageProps<"/projects/[id]">)
         <a className="ml-auto underline" href={`/projects/${project.id}/settings`}>Settings</a>
         <Link className="underline" href="/">Projects</Link>
       </header>
+      <Changes projectId={project.id} />
       <Chat projectId={project.id} initialConversationId={conversation?.id} />
       <Terminal projectId={project.id} />
     </main>
