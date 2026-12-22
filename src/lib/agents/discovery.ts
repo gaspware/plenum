@@ -8,7 +8,8 @@ import { PROVIDERS, type Provider } from "./models";
 
 /** What a provider answered when asked for its models. */
 export type Discovery =
-  | { ok: true; models: string[] }
+  /** `vision` says which models accept images, where the provider tells. */
+  | { ok: true; models: string[]; vision?: Record<string, boolean> }
   | { ok: false; reason: "no-key" | "rejected" | "unreachable" | "empty" | "blocked" };
 
 export type ProviderModels = { provider: Provider; source: "yours" | "instance" | null; result: Discovery };
@@ -17,7 +18,9 @@ const TIMEOUT_MS = 8_000;
 const TTL_MS = 5 * 60_000;
 const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 
-type ModelList = { data?: { id?: unknown; supported_parameters?: unknown }[] };
+type ModelList = {
+  data?: { id?: unknown; supported_parameters?: unknown; architecture?: { input_modalities?: unknown } }[];
+};
 
 // OpenAI lists everything on the account; only these can run an agent.
 const isOpenAIChat = (id: string) =>
@@ -58,7 +61,12 @@ export async function listModels(
         .flatMap((m) => (typeof m.id === "string" ? [m.id] : []))
         .filter((id) => provider !== "openai" || isOpenAIChat(id))
         .sort();
-      return models.length ? { ok: true, models } : { ok: false, reason: "empty" };
+      const vision = Object.fromEntries(data.flatMap((m) => {
+        const inputs = m.architecture?.input_modalities;
+        return typeof m.id === "string" && Array.isArray(inputs) ? [[m.id, inputs.includes("image")]] : [];
+      }));
+      if (!models.length) return { ok: false, reason: "empty" };
+      return Object.keys(vision).length ? { ok: true, models, vision } : { ok: true, models };
     }
   } catch (error) {
     // Undici wraps a refused lookup as the cause of its own error.
@@ -91,7 +99,8 @@ export async function providerModels(
     else cache.delete(id);
   }
   if (!typed.length || (!result.ok && result.reason === "blocked")) return result;
-  return { ok: true, models: [...new Set([...typed, ...(result.ok ? result.models : [])])] };
+  const listed = result.ok ? result : undefined;
+  return { ...listed, ok: true, models: [...new Set([...typed, ...(listed?.models ?? [])])] };
 }
 
 /** Every provider, with the models the user's key (or the instance's) can reach right now. */

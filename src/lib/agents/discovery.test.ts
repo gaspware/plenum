@@ -16,6 +16,13 @@ describe("listModels", () => {
     expect(await listModels("openrouter", "k", answering(200, { data }))).toEqual({ ok: true, models: ["a/tools"] });
   });
 
+  it("notes which models see images", async () => {
+    const model = (id: string, ...input_modalities: string[]) => ({ id, architecture: { input_modalities } });
+    const data = [model("a/eyes", "text", "image"), model("a/text", "text")];
+    expect(await listModels("openrouter", "k", answering(200, { data })))
+      .toMatchObject({ vision: { "a/eyes": true, "a/text": false } });
+  });
+
   it("says why there are none", async () => {
     expect(await listModels("anthropic", "k", answering(401))).toEqual({ ok: false, reason: "rejected" });
     expect(await listModels("anthropic", "k", answering(500))).toEqual({ ok: false, reason: "unreachable" });
