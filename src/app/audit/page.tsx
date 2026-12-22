@@ -1,6 +1,7 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { AppHeader } from "@/components/app-header";
+import { Card, Page } from "@/components/page";
 import { getDb } from "@/db";
 import { listAudit } from "@/lib/audit";
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -12,21 +13,27 @@ export default async function Audit() {
   if (!user) redirect("/");
   const entries = await listAudit(getDb(), user.id);
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-4 p-6">
-      <header className="flex items-baseline gap-4">
-        <h1 className="text-2xl font-semibold">Audit trail</h1>
-        <Link className="ml-auto underline" href="/">Projects</Link>
-      </header>
-      {entries.length === 0 && <p>Nothing yet.</p>}
-      <ul className="space-y-1 text-sm">
-        {entries.map((entry) => (
-          <li key={entry.id} className="break-all">
-            <time dateTime={entry.createdAt.toISOString()}>{entry.createdAt.toISOString().slice(0, 19)}Z</time>
-            {" · "}{user.login}{" · "}{entry.repository}{" · "}{entry.type.replace("_", " ")}
-            {entry.detail && ` · ${entry.detail}`}
-          </li>
-        ))}
-      </ul>
-    </main>
+    <>
+      <AppHeader current="/audit" login={user.login} />
+      <Page title="Activity" intro="What Plenum has changed in your projects.">
+        {entries.length === 0 && <p className="text-muted-foreground">Nothing yet.</p>}
+        {entries.length > 0 && (
+          <Card className="divide-y py-0 sm:py-0">
+            {entries.map((entry) => (
+              <div key={entry.id} className="py-3 text-sm break-words">
+                <p>
+                  <span className="font-medium capitalize">{entry.type.replace("_", " ")}</span>
+                  {" in "}{entry.repository}
+                </p>
+                {entry.detail && <p className="text-muted-foreground font-mono text-xs break-all">{entry.detail}</p>}
+                <time dateTime={entry.createdAt.toISOString()} className="text-muted-foreground text-xs">
+                  {entry.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC
+                </time>
+              </div>
+            ))}
+          </Card>
+        )}
+      </Page>
+    </>
   );
 }

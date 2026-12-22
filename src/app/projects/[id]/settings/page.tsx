@@ -5,13 +5,14 @@ import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { runs } from "@/db/schema";
 import { getLimits, usageTotals, type Limits } from "@/lib/agents/budget";
+import { discoverModels } from "@/lib/agents/discovery";
 import { BUILT_INS, MAX_CUSTOM_CHARS, SCOPES } from "@/lib/agents/instructions";
-import { PROVIDERS } from "@/lib/agents/models";
 import { findOwnProject } from "@/lib/agents/project";
 import { getAgentSlots } from "@/lib/agents/slots";
 import { getCurrentUser } from "@/lib/auth/current-user";
 
 import { DeleteProject } from "./delete";
+import { ModelPicker } from "./model-picker";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,9 @@ export default async function ProjectSettings({ params }: PageProps<"/projects/[
   const project = await findOwnProject(db, (await params).id, user.id);
   if (!project) notFound();
   const slots = await getAgentSlots(db, project.id, user.id);
+  const available = Object.fromEntries(
+    (await discoverModels(db, user.id)).map((p) => [p.provider, p.result.ok ? p.result.models : []]),
+  );
   const limits = await getLimits(db, project.id);
   const [run] = await db.select().from(runs).where(eq(runs.projectId, project.id))
     .orderBy(desc(runs.createdAt)).limit(1);
@@ -68,13 +72,7 @@ export default async function ProjectSettings({ params }: PageProps<"/projects/[
           <fieldset key={slot.slot} className="grid gap-2 sm:grid-cols-3">
             <legend className="font-semibold capitalize">{slot.slot}</legend>
             <label>Name<input name={`${slot.slot}.name`} defaultValue={slot.name} required className={field} /></label>
-            <label>
-              Provider
-              <select name={`${slot.slot}.provider`} defaultValue={slot.provider} className={field}>
-                {PROVIDERS.map((p) => <option key={p}>{p}</option>)}
-              </select>
-            </label>
-            <label>Model<input name={`${slot.slot}.model`} defaultValue={slot.model} required className={field} /></label>
+            <ModelPicker slot={slot.slot} provider={slot.provider} model={slot.model} available={available} />
           </fieldset>
         ))}
         <fieldset className="grid gap-2 sm:grid-cols-2">

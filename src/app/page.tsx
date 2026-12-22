@@ -1,10 +1,13 @@
 import { eq } from "drizzle-orm";
 import Link from "next/link";
 
-import { ThemeToggle } from "@/components/theme-toggle";
+import { AppHeader } from "@/components/app-header";
+import { Alert, Card, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { githubTokens } from "@/db/schema";
+import { countModels, discoverModels } from "@/lib/agents/discovery";
+import { PROBLEMS, PROVIDER_INFO } from "@/lib/agents/providers";
 import { pendingRequests, type User } from "@/lib/auth/access";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { missingSignInConfig } from "@/lib/config";
@@ -17,38 +20,53 @@ const errors: Record<string, string> = {
   failed: "GitHub sign-in failed. Try again.",
 };
 
+const VARIABLES: Record<ReturnType<typeof missingSignInConfig>[number], string> = {
+  DATABASE_URL: "Postgres connection string.",
+  APP_URL: "The public address of this site, such as https://plenum.example.com.",
+  APP_ENCRYPTION_KEY: "At least 32 random characters. Generate with: openssl rand -hex 32",
+  GITHUB_APP_CLIENT_ID: "Client ID from your GitHub App's settings.",
+  GITHUB_APP_CLIENT_SECRET: "A client secret generated in your GitHub App's settings.",
+  ALLOWED_GITHUB_LOGINS: "GitHub usernames that may sign in, separated by commas.",
+};
+
 export default async function Home({ searchParams }: PageProps<"/">) {
   const user = await getCurrentUser();
+  if (user) return <SignedIn user={user} />;
   const { error } = await searchParams;
-  return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
-      <h1 className="text-3xl font-semibold">Plenum</h1>
-      <p className="text-muted-foreground">A self-hosted coding agent by Gaspware.</p>
-      {user ? <SignedIn user={user} /> : <SignIn error={typeof error === "string" ? errors[error] : undefined} />}
-    </main>
-  );
+  return <SignIn error={typeof error === "string" ? errors[error] : undefined} />;
 }
 
 function SignIn({ error }: { error?: string }) {
   const missing = missingSignInConfig();
-  if (missing.length > 0) {
-    return (
-      <div className="max-w-md">
-        <p>Sign-in is closed. Set these variables and restart:</p>
-        <ul className="mt-2 font-mono text-sm">
-          {missing.map((name) => <li key={name}>{name}</li>)}
-        </ul>
-      </div>
-    );
-  }
   return (
-    <>
-      {error && <p role="alert" className="text-destructive">{error}</p>}
-      <Button asChild>
-        {/* A plain link: the route sets a cookie, so it must not be prefetched. */}
-        <a href="/api/auth/login">Sign in with GitHub</a>
-      </Button>
-    </>
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 p-6">
+      <div className="space-y-1 text-center">
+        <h1 className="text-3xl font-semibold">Plenum</h1>
+        <p className="text-muted-foreground">A self-hosted coding agent by Gaspware.</p>
+      </div>
+      {missing.length > 0 ? (
+        <Card className="space-y-3">
+          <h2 className="font-semibold">Finish setting up the server</h2>
+          <p className="text-sm">Set these environment variables, then restart Plenum.</p>
+          <dl className="space-y-3 text-sm">
+            {missing.map((name) => (
+              <div key={name}>
+                <dt className="font-mono break-all">{name}</dt>
+                <dd className="text-muted-foreground">{VARIABLES[name]}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+      ) : (
+        <>
+          {error && <Alert>{error}</Alert>}
+          <Button asChild size="lg">
+            {/* A plain link: the route sets a cookie, so it must not be prefetched. */}
+            <a href="/api/auth/login">Sign in with GitHub</a>
+          </Button>
+        </>
+      )}
+    </main>
   );
 }
 
@@ -57,50 +75,81 @@ async function SignedIn({ user }: { user: User }) {
   const [token] = await db.select({ expires: githubTokens.refreshExpiresAt }).from(githubTokens)
     .where(eq(githubTokens.userId, user.id));
   const requests = user.role === "owner" ? await pendingRequests(db) : [];
-  const projects = await listProjects(db, user.id);
+  const [projects, providers] = await Promise.all([listProjects(db, user.id), discoverModels(db, user.id)]);
+  const problems = providers.flatMap(({ provider, result }) =>
+    !result.ok && result.reason !== "no-key" ? [`${PROVIDER_INFO[provider].label}: ${PROBLEMS[result.reason]}`] : [],
+  );
+  const hasModels = countModels(providers) > 0;
   return (
     <>
-      <p>Signed in as {user.login}</p>
-      {(!token || token.expires < new Date()) && (
-        <p role="alert" className="text-destructive">
-          Your GitHub authorization has expired. <a className="underline" href="/api/auth/login">Sign in again</a>.
-        </p>
-      )}
-      {requests.length > 0 && (
-        <section>
-          <h2 className="font-semibold">Waiting for approval</h2>
-          <ul className="mt-2 space-y-2">
-            {requests.map((request) => (
-              <li key={request.githubId}>
-                <form method="post" action="/api/access" className="flex items-center justify-between gap-4">
-                  <span>{request.login}</span>
-                  <input type="hidden" name="githubId" value={request.githubId} />
-                  <Button type="submit" size="sm">Approve</Button>
-                </form>
+      <AppHeader current="/" login={user.login} />
+      <Page title="Projects">
+        {(!token || token.expires < new Date()) && (
+          <Alert>
+            Your GitHub authorization has expired. <a className="underline" href="/api/auth/login">Sign in again</a>.
+          </Alert>
+        )}
+        {!hasModels && (
+          <Alert>
+            <p><strong>No models available,</strong> so agents cannot run.</p>
+            {problems.map((problem) => <p key={problem}>{problem}</p>)}
+            <Link className="underline" href="/settings">Add a model key</Link>
+          </Alert>
+        )}
+        {requests.length > 0 && (
+          <Card>
+            <h2 className="font-semibold">Waiting for approval</h2>
+            <ul className="mt-2 space-y-2">
+              {requests.map((request) => (
+                <li key={request.githubId}>
+                  <form method="post" action="/api/access" className="flex items-center justify-between gap-4">
+                    <span>{request.login}</span>
+                    <input type="hidden" name="githubId" value={request.githubId} />
+                    <Button type="submit" size="sm">Approve</Button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        {projects.length === 0 ? (
+          <Card className="space-y-3">
+            <h2 className="font-semibold">Get started</h2>
+            <ol className="list-decimal space-y-1 pl-5 text-sm">
+              <li>
+                {hasModels ? "Model key added." : <Link className="underline" href="/settings">Add a model key.</Link>}
               </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <section>
-        <h2 className="font-semibold">Projects</h2>
-        <ul className="mt-2">
-          {projects.map((project) => (
-            <li key={project.id}>
-              <a className="underline" href={`/projects/${project.id}`}>{project.repository}</a>
-              : {project.workingBranch} from {project.baseBranch}{" · "}
-              <a className="underline" href={`/projects/${project.id}/settings`}>Settings</a>
-            </li>
-          ))}
-        </ul>
-        <Link className="underline" href="/projects/new">New project</Link>
-      </section>
-      <ThemeToggle />
-      <a className="underline" href="/settings">Account settings</a>
-      <Link className="underline" href="/audit">Audit trail</Link>
-      <form method="post" action="/api/auth/logout">
-        <Button type="submit" variant="outline">Sign out</Button>
-      </form>
+              <li>Install your GitHub App on the repositories Plenum may use.</li>
+              <li>Create a project from one of them.</li>
+            </ol>
+            <Button asChild><Link href="/projects/new">Create your first project</Link></Button>
+          </Card>
+        ) : (
+          <>
+            <ul className="space-y-3">
+              {projects.map((project) => (
+                <li key={project.id}>
+                  <Card className="flex flex-wrap items-center gap-3">
+                    <div className="min-w-0 grow">
+                      <a className="font-semibold break-all hover:underline" href={`/projects/${project.id}`}>
+                        {project.repository}
+                      </a>
+                      <p className="text-muted-foreground font-mono text-xs break-all">
+                        {project.workingBranch} from {project.baseBranch}
+                      </p>
+                    </div>
+                    <Button asChild size="sm"><a href={`/projects/${project.id}`}>Open</a></Button>
+                    <Button asChild size="sm" variant="outline">
+                      <a href={`/projects/${project.id}/settings`}>Settings</a>
+                    </Button>
+                  </Card>
+                </li>
+              ))}
+            </ul>
+            <Button asChild variant="outline"><Link href="/projects/new">New project</Link></Button>
+          </>
+        )}
+      </Page>
     </>
   );
 }

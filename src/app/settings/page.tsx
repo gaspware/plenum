@@ -1,39 +1,78 @@
 import { redirect } from "next/navigation";
 
+import { AppHeader } from "@/components/app-header";
+import { Alert, Card, field, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
-import { keySources } from "@/lib/agents/keys";
-import { PROVIDERS } from "@/lib/agents/models";
+import { countModels, discoverModels } from "@/lib/agents/discovery";
+import { PROBLEMS, PROVIDER_INFO } from "@/lib/agents/providers";
 import { getCurrentUser } from "@/lib/auth/current-user";
 
 export const dynamic = "force-dynamic";
 
-const status = { yours: "Your key is saved", instance: "Using the instance key", none: "No key" };
+const SOURCES = { yours: "Your key", instance: "Server key" };
 
-export default async function AccountSettings() {
+export default async function AccountSettings({ searchParams }: PageProps<"/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const sources = await keySources(getDb(), user.id);
+  const { check } = await searchParams;
+  const providers = await discoverModels(getDb(), user.id, { refresh: check !== undefined });
+  const total = countModels(providers);
   return (
-    <main className="mx-auto w-full max-w-xl space-y-6 p-6">
-      <h1 className="text-2xl font-semibold">Account settings</h1>
-      <p>GitHub account: {user.login}</p>
-      <h2 className="font-semibold">Model API keys</h2>
-      {PROVIDERS.map((provider) => (
-        <form key={provider} method="post" action="/api/settings/keys" className="space-y-2">
-          <input type="hidden" name="provider" value={provider} />
-          <label className="block">
-            {provider} <span className="text-muted-foreground text-sm">({status[sources[provider] ?? "none"]})</span>
-            <input type="password" name="key" autoComplete="off" className="mt-1 block w-full rounded-md border p-2" />
-          </label>
-          <div className="flex gap-2">
-            <Button type="submit" size="sm">Save</Button>
-            {sources[provider] === "yours" && (
-              <Button type="submit" size="sm" variant="outline" name="remove" value="1">Remove</Button>
+    <>
+      <AppHeader current="/settings" login={user.login} />
+      <Page title="Settings" intro="Plenum needs one working model key. Keys are stored encrypted and never shown again.">
+        {total === 0 ? (
+          <Alert>
+            <strong>No models available.</strong> Add a key for one of the providers below before running an agent.
+          </Alert>
+        ) : (
+          <p role="status" className="text-sm">
+            {total} {total === 1 ? "model" : "models"} available.
+          </p>
+        )}
+        {providers.map(({ provider, source, result }) => (
+          <Card key={provider} className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-semibold">{PROVIDER_INFO[provider].label}</h2>
+              {source && <span className="bg-secondary rounded-full px-2 py-0.5 text-xs">{SOURCES[source]}</span>}
+              <a
+                href={PROVIDER_INFO[provider].keyUrl} target="_blank" rel="noreferrer"
+                className="text-muted-foreground ml-auto text-sm underline"
+              >
+                Get a key
+              </a>
+            </div>
+            {result.ok ? (
+              <details className="text-sm">
+                <summary className="cursor-pointer">Connected, {result.models.length} models</summary>
+                <ul className="mt-2 max-h-48 overflow-y-auto font-mono text-xs">
+                  {result.models.map((model) => <li key={model}>{model}</li>)}
+                </ul>
+              </details>
+            ) : (
+              <p className={result.reason === "no-key" ? "text-muted-foreground text-sm" : "text-destructive text-sm"}>
+                {PROBLEMS[result.reason]}
+              </p>
             )}
-          </div>
-        </form>
-      ))}
-    </main>
+            <form method="post" action="/api/settings/keys" className="flex flex-wrap items-end gap-2">
+              <input type="hidden" name="provider" value={provider} />
+              <label className="min-w-48 grow text-sm">
+                {source === "yours" ? "Replace your key" : "API key"}
+                <input type="password" name="key" autoComplete="off" className={field} />
+              </label>
+              <Button type="submit">Save</Button>
+              {source === "yours" && (
+                <Button type="submit" variant="outline" name="remove" value="1">Remove</Button>
+              )}
+            </form>
+          </Card>
+        ))}
+        <Button asChild variant="outline" size="sm">
+          {/* A plain link, so the providers are asked again. */}
+          <a href="/settings?check">Check again</a>
+        </Button>
+      </Page>
+    </>
   );
 }
