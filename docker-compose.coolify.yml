@@ -4,6 +4,8 @@ services:
   web:
     build: .
     restart: unless-stopped
+    volumes:
+      - backups:/backups
     environment:
       # Routes the web service's domain to port 3000 through Coolify's Traefik.
       SERVICE_URL_WEB_3000:
@@ -79,6 +81,7 @@ services:
 
 volumes:
   postgres-data:
+  backups:
 
 networks:
   database:

@@ -1,7 +1,7 @@
 /** What an alert can say. Safe to import in the browser. */
 export const CATEGORIES = {
   finished: { label: "A run finishes", hint: "Including a pushed CI fix." },
-  failed: { label: "A run fails", hint: "Errors, spent budgets, and runs cut off by a restart." },
+  failed: { label: "A run fails", hint: "Errors, spent budgets, runs cut off by a restart, and failed database backups." },
   needsYou: { label: "Plenum needs you", hint: "A plan to approve, or CI repair giving up." },
 } as const;
 
@@ -13,6 +13,7 @@ export const ALERTS = {
   failed: { category: "failed", title: "Run failed" },
   interrupted: { category: "failed", title: "Run interrupted by a restart" },
   plan: { category: "needsYou", title: "Plan ready for your review" },
+  backup_failed: { category: "failed", title: "Database backup failed" },
   repair_pushed: { category: "finished", title: "CI repair pushed a fix" },
   repair_failed: { category: "failed", title: "CI repair failed" },
   repair_limit: { category: "needsYou", title: "CI repair needs you" },

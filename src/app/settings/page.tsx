@@ -37,6 +37,11 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
         <p className="text-sm">
           <a className="underline" href="#alerts">Alerts</a> for finished and failed runs are at the bottom of this page.
         </p>
+        {user.role === "owner" && (
+          <p className="text-sm">
+            <a className="underline" href="/backups">Database backups</a>: daily copies, downloads and test restores.
+          </p>
+        )}
         {total === 0 ? (
           <Alert>
             <strong>No models available.</strong> Add a key for one of the providers below before running an agent.
