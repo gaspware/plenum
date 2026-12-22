@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 
 const LINKS = [
   ["/", "Projects"],
+  ["/usage", "Usage"],
   ["/settings", "Settings"],
   ["/audit", "Activity"],
 ] as const;
@@ -21,7 +22,7 @@ export function AppHeader({ current, login }: { current?: (typeof LINKS)[number]
           <Logo className="h-4" />
           Plenum
         </Link>
-        <nav className="flex gap-1 text-sm">
+        <nav className="order-last flex w-full gap-1 text-sm sm:order-none sm:w-auto">
           {LINKS.map(([href, label]) => (
             <Link
               key={href} href={href} aria-current={current === href ? "page" : undefined}

@@ -67,6 +67,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
           </li>
         ))}
       </ul>
+      <a className="block text-sm underline" href="/usage">Usage across projects and monthly cap →</a>
       <a className="block text-sm underline" href="#variables">Environment variables and secrets ↓</a>
       <a className="block text-sm underline" href="#mcp">MCP servers ↓</a>
       <SettingsForm action={`/api/projects/${project.id}/settings`}>
