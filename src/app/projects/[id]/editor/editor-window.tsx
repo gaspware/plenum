@@ -107,7 +107,7 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
             {tabs.paths.length ? (
               <EditorTabs
                 projectId={projectId} scope={scope} tabs={tabs}
-                onAsk={(message) => askOtherWindow(projectId, scope, message)}
+                onAsk={(message) => askOtherWindow(projectId, scope, message)} status={files.status}
               />
             ) : (
               <p className="text-muted-foreground m-auto text-sm">

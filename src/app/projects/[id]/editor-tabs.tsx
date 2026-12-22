@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 
+import type { GitStatus } from "@/lib/files/git";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { useStored, writeStored } from "@/lib/ui/stored";
 import { closeTab, moveTabs, NO_TABS, openTab, tabLabels, within, type Tabs } from "@/lib/ui/tabs";
 
 import { Editor, type Reveal } from "./editor";
+import { GitMark } from "./git-marks";
 import type { Place } from "./search";
 
 /**
@@ -84,9 +86,10 @@ export function useTabs(projectId: string, scope: string) {
 type Props = {
   projectId: string; scope: string; tabs: ReturnType<typeof useTabs>;
   onAsk?: (message: string) => Promise<boolean>;
+  status: GitStatus;
 };
 
-export function EditorTabs({ projectId, scope, tabs, onAsk }: Props) {
+export function EditorTabs({ projectId, scope, tabs, onAsk, status }: Props) {
   const { paths, active } = tabs;
   const labels = tabLabels(paths);
   useShortcut("closeTab", () => active && tabs.close(active));
@@ -118,6 +121,7 @@ export function EditorTabs({ projectId, scope, tabs, onAsk }: Props) {
             >
               {labels[i]}
               {tabs.dirty(path) && <span aria-label="unsaved"> •</span>}
+              {status[path] && <GitMark mark={status[path].mark} />}
             </button>
             <button
               type="button" aria-label={`Close ${path}`} title={`Close (${SHORTCUTS.closeTab.label})`}
@@ -135,7 +139,7 @@ export function EditorTabs({ projectId, scope, tabs, onAsk }: Props) {
             projectId={projectId} scope={scope} path={path} active={path === active} onAsk={onAsk}
             reveal={tabs.reveal?.path === path ? tabs.reveal : undefined}
             onDirty={(value) => tabs.setDirty(path, value)}
-            unsaved={paths.filter(tabs.dirty)} onOpen={tabs.openAt}
+            unsaved={paths.filter(tabs.dirty)} onOpen={tabs.openAt} status={status[path]}
           />
         </div>
       ))}
