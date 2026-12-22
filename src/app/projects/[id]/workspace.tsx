@@ -30,9 +30,10 @@ const MAX_RECENT = 10;
 type Props = {
   projectId: string; repository: string; branch: string; conversations: { id: string; title: string }[];
   linked?: string;
+  hasModels: boolean;
 };
 
-export function Workspace({ projectId, repository, branch, conversations, linked }: Props) {
+export function Workspace({ projectId, repository, branch, conversations, linked, hasModels }: Props) {
   const [mobile, setMobile] = useState<(typeof MOBILE)[number]>("chat");
   const [view, setView] = useState<(typeof VIEWS)[number]>("editor");
   const [path, setPath] = useState<string>();
@@ -89,12 +90,12 @@ export function Workspace({ projectId, repository, branch, conversations, linked
   return (
     <main className="flex h-dvh w-full flex-col overflow-hidden">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-2">
+        <Link className="text-sm underline" href="/">← Projects</Link>
         <h1 className="min-w-0 truncate font-semibold">{repository}</h1>
         <span className="text-muted-foreground truncate text-sm">{branch}</span>
         <span className="ml-auto" />
         <ThemeToggle />
         <a className="text-sm underline" href={`/projects/${projectId}/settings`}>Settings</a>
-        <Link className="text-sm underline" href="/">Projects</Link>
       </header>
       <nav aria-label="Panels" className="grid grid-cols-4 border-b lg:hidden">
         {MOBILE.map((name) => (
@@ -143,12 +144,14 @@ export function Workspace({ projectId, repository, branch, conversations, linked
               {path ? (
                 <Editor key={path} projectId={projectId} path={path} onDirty={setDirty} />
               ) : (
-                <p className="text-muted-foreground text-sm">Select a file to open it.</p>
+                <p className="text-muted-foreground text-sm">
+                  Pick a file from Files, or press {SHORTCUTS.quickOpen.label} to search.
+                </p>
               )}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "plan" && "hidden")}>
               <div ref={setPlanTarget} />
-              {!hasPlan && <p className="text-muted-foreground text-sm">No plan is waiting for approval.</p>}
+              {!hasPlan && <p className="text-muted-foreground text-sm">No plan is waiting. Turn on Plan mode in the chat to approve a plan before any file changes.</p>}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "changes" && "hidden")}>
               <Changes projectId={projectId} active={view === "changes"} />
@@ -170,7 +173,7 @@ export function Workspace({ projectId, repository, branch, conversations, linked
           onResize={(size) => writeStored("plenum:size:chat", size)} />
         <section aria-label="Chat" className={cn(panel(mobile === "chat"), "flex-1 gap-2 p-2")}>
           <Chat
-            projectId={projectId} initialConversations={conversations} linked={linked}
+            projectId={projectId} initialConversations={conversations} linked={linked} hasModels={hasModels}
             planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan}
           />
         </section>

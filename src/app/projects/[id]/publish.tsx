@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { OPEN_CONVERSATION } from "@/lib/files/signals";
+import { problem } from "@/lib/ui/problem";
 
 type Status = { behind: number; dirty: boolean; baseBranch: string; pullRequest: string | null };
 
@@ -23,7 +24,7 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
       body: JSON.stringify(payload),
     }).catch(() => null);
     if (response?.ok) return response.json();
-    setNotice((await response?.text()) || "Request failed.");
+    setNotice(await problem(response, "Request failed"));
     return null;
   }
 
@@ -47,11 +48,11 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
     })
       .then(async (response) => {
         if (closed) return;
-        if (!response.ok) return setNotice((await response.text()) || "Request failed.");
+        if (!response.ok) return setNotice(await problem(response, "Could not load the branch status"));
         setStatus(await response.json());
         setNotice("");
       })
-      .catch(() => setNotice("Request failed."));
+      .catch(async () => setNotice(await problem(null, "")));
     return () => { closed = true; };
   }, [active, projectId]);
 
@@ -95,6 +96,7 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
 
   return (
     <div className="space-y-2">
+      <h2 className="text-sm font-semibold">Work on an issue or pull request</h2>
       <form onSubmit={startIssue} className="flex flex-wrap items-center gap-2">
         <input
           type="number" min={1} required aria-label="Issue or pull request number" placeholder="Issue or PR #"
@@ -106,6 +108,8 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
         </label>
         <Button type="submit" variant="outline" disabled={busy}>Start task</Button>
       </form>
+      <h2 className="pt-3 text-sm font-semibold">Publish your work</h2>
+      <p className="text-muted-foreground text-sm">Commit in the Changes tab, push, then create a pull request.</p>
       <div className="flex gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
         <Button type="button" disabled={busy} onClick={() => void push()}>Push</Button>

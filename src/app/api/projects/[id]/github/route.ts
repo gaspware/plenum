@@ -2,7 +2,7 @@ import { recordAudit } from "@/lib/audit";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { ChangesError, commitAuthor } from "@/lib/changes";
 import { github } from "@/lib/github";
-import { githubApp, GitHubRequestError } from "@/lib/github-app";
+import { githubApp, GitHubConfigError, GitHubRequestError } from "@/lib/github-app";
 import { branchStatus, openPullRequest, pushBranch, updateBranch } from "@/lib/publish";
 import { startFromIssue } from "@/lib/issues/start";
 import { isRunActive, RunActiveError } from "@/lib/runs/engine";
@@ -60,6 +60,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     return Response.json(updated);
   } catch (error) {
     if (error instanceof ReauthRequiredError) return new Response(error.message, { status: 401 });
+    if (error instanceof GitHubConfigError) return new Response(error.message, { status: 500 });
     if (error instanceof RunActiveError || error instanceof GitHubRequestError) {
       return new Response(error.message, { status: 409 });
     }

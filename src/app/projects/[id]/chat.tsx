@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
 import type { Message, Partial, StoredEvent } from "@/lib/runs/events";
+import { problem } from "@/lib/ui/problem";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 
 import { PlanApproval } from "./plan";
@@ -14,18 +16,26 @@ type Conversation = { id: string; title: string };
 
 const ENDED = { done: "Run finished.", failed: "Run failed.", stopped: "Run stopped." };
 
+/** Shown in an empty conversation; choosing one only fills the message box. */
+const EXAMPLES = [
+  "Explain how this project is put together.",
+  "Run the tests and fix what fails.",
+  "Find a bug and suggest a fix.",
+];
+
 type Props = {
   projectId: string;
   initialConversations: Conversation[];
   /** From a link to one conversation; the newest otherwise. */
   linked?: string;
+  hasModels: boolean;
   /** Where the editor area's Plan tab wants the plan. */
   planTarget: HTMLElement | null;
   onPlanChange: (open: boolean) => void;
   onShowPlan: () => void;
 };
 
-export function Chat({ projectId, initialConversations, linked, planTarget, onPlanChange, onShowPlan }: Props) {
+export function Chat({ projectId, initialConversations, linked, hasModels, planTarget, onPlanChange, onShowPlan }: Props) {
   const [conversations, setConversations] = useState(initialConversations);
   // Undefined: a new conversation, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -36,6 +46,9 @@ export function Chat({ projectId, initialConversations, linked, planTarget, onPl
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [sending, setSending] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
   /** False while a stored conversation is being replayed, so old runs raise no notice. */
   const live = useRef(!initialConversations.length);
   const list = useRef<HTMLOListElement>(null);
@@ -52,6 +65,9 @@ export function Chat({ projectId, initialConversations, linked, planTarget, onPl
   useEffect(() => {
     if (!conversationId) return;
     const source = new EventSource(`/api/projects/${projectId}/events?conversation=${conversationId}`);
+    // The browser reconnects by itself.
+    source.onerror = () => setOffline(true);
+    source.onopen = () => setOffline(false);
     source.onmessage = ({ data }) => {
       const message = JSON.parse(data) as Message;
       if ("partial" in message) {
@@ -91,13 +107,17 @@ export function Chat({ projectId, initialConversations, linked, planTarget, onPl
     setPlanMode(undefined);
     setError("");
     setNotice("");
+    setOffline(false);
     live.current = !id;
     follow.current = true;
   }
 
   async function send(event: FormEvent) {
     event.preventDefault();
+    if (running || sending || !draft.trim()) return;
+    setSending(true);
     if (await start(draft, planMode ? "plan" : "implement")) setDraft("");
+    setSending(false);
   }
 
   async function start(message: string, mode: "plan" | "implement") {
@@ -108,7 +128,7 @@ export function Chat({ projectId, initialConversations, linked, planTarget, onPl
       body: JSON.stringify({ message, mode, conversationId }),
     }).catch(() => null);
     if (!response?.ok) {
-      setError((await response?.text()) || "Could not start the run.");
+      setError(await problem(response, "Could not start the run"));
       return false;
     }
     const { conversationId: id } = (await response.json()) as { conversationId: string };
@@ -158,6 +178,23 @@ export function Chat({ projectId, initialConversations, linked, planTarget, onPl
         ref={list} className="min-h-0 flex-1 space-y-3 overflow-auto" aria-live="polite"
         onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
       >
+        {!conversationId && (
+          <li className="space-y-2 text-sm">
+            <p className="font-semibold">What should Plenum do?</p>
+            <p className="text-muted-foreground">
+              Describe a change or ask a question. Turn on Plan mode to approve a plan before any file changes.
+            </p>
+            {EXAMPLES.map((example) => (
+              <Button
+                key={example} type="button" variant="outline" size="sm"
+                className="h-auto w-full justify-start py-1.5 text-left whitespace-normal"
+                onClick={() => { setDraft(example); input.current?.focus(); }}
+              >
+                {example}
+              </Button>
+            ))}
+          </li>
+        )}
         {events.map((e) => <Entry key={e.id} event={e} />)}
         {partial && (
           <li>
@@ -165,7 +202,14 @@ export function Chat({ projectId, initialConversations, linked, planTarget, onPl
             <p className="whitespace-pre-wrap">{partial.text}</p>
           </li>
         )}
+        {running && !partial && <li className="text-muted-foreground animate-pulse text-sm">Working…</li>}
       </ol>
+      {offline && <p role="status" className="text-muted-foreground text-sm">Connection lost. Reconnecting…</p>}
+      {!hasModels && (
+        <p role="alert" className="text-destructive text-sm">
+          No models available. <Link className="underline" href="/settings">Add a model key</Link> to run agents.
+        </p>
+      )}
       {openPlan && (
         <Button type="button" variant="outline" onClick={onShowPlan}>Review plan</Button>
       )}
@@ -189,7 +233,13 @@ export function Chat({ projectId, initialConversations, linked, planTarget, onPl
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <form onSubmit={send} className="flex flex-wrap items-center justify-end gap-2">
         <textarea
-          aria-label="Message" value={draft} onChange={(e) => setDraft(e.target.value)} required rows={3}
+          ref={input} aria-label="Message" value={draft} onChange={(e) => setDraft(e.target.value)} required rows={3}
+          placeholder="Message Plenum. Ctrl/⌘+Enter sends."
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
+            e.preventDefault();
+            e.currentTarget.form?.requestSubmit();
+          }}
           className="w-full rounded-md border p-2"
         />
         <label className="mr-auto flex items-center gap-1 text-sm" title={SHORTCUTS.planMode.label}>
@@ -201,7 +251,7 @@ export function Chat({ projectId, initialConversations, linked, planTarget, onPl
             Stop
           </Button>
         ) : (
-          <Button type="submit">Send</Button>
+          <Button type="submit" disabled={sending}>{sending ? "Sending…" : "Send"}</Button>
         )}
       </form>
     </>

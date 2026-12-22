@@ -5,7 +5,7 @@ import { admit } from "@/lib/auth/access";
 import { cookieOptions, createSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { saveUserTokens } from "@/lib/auth/tokens";
 import { allowedLogins, appUrl, missingSignInConfig } from "@/lib/config";
-import { github } from "@/lib/github";
+import { github, GitHubAuthError } from "@/lib/github";
 
 export async function GET(request: NextRequest) {
   if (missingSignInConfig().length > 0) return new Response("Sign-in is not configured", { status: 503 });
@@ -33,6 +33,6 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     // Message only: request details could carry a token.
     console.error("GitHub sign-in failed:", error instanceof Error ? error.message : "unknown error");
-    return finish("/?error=failed");
+    return finish(error instanceof GitHubAuthError ? "/?error=app" : "/?error=failed");
   }
 }

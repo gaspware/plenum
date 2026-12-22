@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { problem } from "@/lib/ui/problem";
 
 export function DeleteProject({ projectId, repository }: { projectId: string; repository: string }) {
   const [error, setError] = useState("");
@@ -22,14 +23,14 @@ export function DeleteProject({ projectId, repository }: { projectId: string; re
       body: JSON.stringify({ confirmed: true }),
     }).catch(() => null);
     if (response?.ok) return router.push("/");
-    setError((await response?.text()) || "Could not delete the project.");
+    setError(await problem(response, "Could not delete the project"));
     setBusy(false);
   }
 
   return (
     <section className="space-y-2">
       {error && <p role="alert" className="text-destructive">{error}</p>}
-      <Button type="button" variant="outline" disabled={busy} onClick={() => void remove()}>Delete project</Button>
+      <Button type="button" variant="destructive" disabled={busy} onClick={() => void remove()}>Delete project</Button>
     </section>
   );
 }

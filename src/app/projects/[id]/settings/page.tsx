@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 
+import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { runs } from "@/db/schema";
@@ -28,12 +29,13 @@ const LIMITS: [keyof Limits, string][] = [
 
 const field = "mt-1 block w-full rounded-md border p-2";
 
-export default async function ProjectSettings({ params }: PageProps<"/projects/[id]/settings">) {
+export default async function ProjectSettings({ params, searchParams }: PageProps<"/projects/[id]/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const db = getDb();
   const project = await findOwnProject(db, (await params).id, user.id);
   if (!project) notFound();
+  const { saved: justSaved } = await searchParams;
   const slots = await getAgentSlots(db, project.id, user.id);
   const available = Object.fromEntries(
     (await discoverModels(db, user.id)).map((p) => [p.provider, p.result.ok ? p.result.models : []]),
@@ -46,8 +48,12 @@ export default async function ProjectSettings({ params }: PageProps<"/projects/[
     ["Project", await usageTotals(db, "projectId", project.id)] as const,
   ];
   return (
+    <>
+    <AppHeader login={user.login} />
     <main className="mx-auto w-full max-w-xl space-y-6 p-6">
+      <a className="text-sm underline" href={`/projects/${project.id}`}>← Back to project</a>
       <h1 className="text-2xl font-semibold">{project.repository} settings</h1>
+      {justSaved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Settings saved.</p>}
       <ul className="text-sm">
         {totals.map(([label, t]) => (
           <li key={label}>
@@ -126,5 +132,6 @@ export default async function ProjectSettings({ params }: PageProps<"/projects/[
       </form>
       <DeleteProject projectId={project.id} repository={project.repository} />
     </main>
+    </>
   );
 }

@@ -13,7 +13,13 @@ export async function POST(request: Request) {
   const provider = String(form.get("provider"));
   if (!isProvider(provider)) return new Response("Unknown provider", { status: 400 });
   const key = String(form.get("key") ?? "").trim();
-  if (form.has("remove")) await deleteModelKey(getDb(), user.id, provider);
-  else if (key) await saveModelKey(getDb(), user.id, provider, key);
-  return NextResponse.redirect(appUrl("/settings"), 303);
+  let done = "";
+  if (form.has("remove")) {
+    await deleteModelKey(getDb(), user.id, provider);
+    done = "?removed";
+  } else if (key) {
+    await saveModelKey(getDb(), user.id, provider, key);
+    done = "?saved";
+  }
+  return NextResponse.redirect(appUrl(`/settings${done}`), 303);
 }

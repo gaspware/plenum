@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { FILES_CHANGED } from "@/lib/files/signals";
+import { problem } from "@/lib/ui/problem";
 
 type Node = Map<string, Node | null>;
 
@@ -31,7 +32,7 @@ export function useFiles(projectId: string) {
   useEffect(() => {
     const load = async () => {
       const response = await fetch(`/api/projects/${projectId}/files`).catch(() => null);
-      if (!response?.ok) return setError((await response?.text()) || "Could not list the files.");
+      if (!response?.ok) return setError(await problem(response, "Could not list the files"));
       setListing(await response.json());
       setError("");
     };
