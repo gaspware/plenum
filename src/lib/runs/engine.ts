@@ -2,7 +2,7 @@
 import { and, desc, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { conversations, projects, runs } from "@/db/schema";
+import { conversations, projects, runs, type Checkpoint } from "@/db/schema";
 import { BudgetError } from "@/lib/agents/budget";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
@@ -13,6 +13,7 @@ import { recordAudit } from "@/lib/audit";
 import { Sandboxes } from "@/sandbox";
 
 import { runAgent, type RunContext } from "./agent";
+import { closeCheckpoint, takeCheckpoint } from "./checkpoints";
 import { emit } from "./events";
 import { appendHistory, compactHistory, loadHistory } from "./history";
 import type { Mode, Workspace } from "./tools";
@@ -60,8 +61,12 @@ export async function holdProject(projectId: string) {
     stopRun(projectId);
     await held.ended;
   }
-  return claim(projectId).end;
+  const { end } = claim(projectId);
+  return end;
 }
+
+/** Tells listeners that the project is free, after a run or a hold that queued work waited on. */
+export const notifyIdle = (projectId: string) => shared.plenumIdle?.forEach((listener) => listener(projectId));
 
 /** Called whenever a run ends, for work that was waiting on the project. One listener per name. */
 export function onIdle(name: string, listener: (projectId: string) => void) {
@@ -115,7 +120,7 @@ export async function startRun(
   }
   const done = execute(context, message, deps.after).finally(() => {
     end();
-    shared.plenumIdle?.forEach((listener) => listener(projectId));
+    notifyIdle(projectId);
   });
   done.catch((error: Error) => console.error("Run could not be closed:", error.message));
   return { runId: context.runId, conversationId: context.conversationId, done };
@@ -124,8 +129,18 @@ export async function startRun(
 async function execute(context: RunContext, message: string, after?: RunDeps["after"]) {
   const { db, sandbox, projectId, userId, runId, conversationId, signal } = context;
   let status: "done" | "stopped" | "failed" = "done";
+  let checkpoint: Checkpoint | undefined;
   try {
     await sandbox.ensure(projectId);
+    // Plan mode cannot change files.
+    if (context.mode === "implement") {
+      checkpoint = await takeCheckpoint(sandbox, projectId, runId).catch((error: Error) => {
+        console.error("No checkpoint for this run:", error.message);
+        return undefined;
+      });
+      // Stored now, so that a run cut off by a restart can still be undone.
+      if (checkpoint) await db.update(runs).set({ checkpoint }).where(eq(runs.id, runId));
+    }
     const summarizer = { projectId, userId, runId, slot: "orchestrator" as const, abortSignal: signal };
     if (await compactHistory(db, conversationId, summarizer, context.client)) {
       await emit(db, conversationId, { type: "notice", text: "Older messages were summarized to save tokens." });
@@ -145,8 +160,23 @@ async function execute(context: RunContext, message: string, after?: RunDeps["af
       await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}` });
     }
   }
+  if (checkpoint) await recordChanges(context, checkpoint);
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
+}
+
+const MAX_LISTED_FILES = 50;
+
+/** Also for failed and stopped runs, which are the ones most worth undoing. */
+async function recordChanges({ db, sandbox, projectId, runId, conversationId }: RunContext, before: Checkpoint) {
+  try {
+    const { checkpoint, files } = await closeCheckpoint(sandbox, projectId, runId, before);
+    await db.update(runs).set({ checkpoint: files.length ? checkpoint : null }).where(eq(runs.id, runId));
+    if (!files.length) return;
+    await emit(db, conversationId, { type: "changes", runId, files: files.slice(0, MAX_LISTED_FILES), total: files.length });
+  } catch (error) {
+    console.error("Could not record the run's changes:", (error as Error).message);
+  }
 }
 
 /** `AGENTS.md`, else `CLAUDE.md`. Read once, so a run keeps the file it started with. */

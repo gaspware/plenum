@@ -5,6 +5,8 @@ import type { Db } from "@/db";
 import { runEvents } from "@/db/schema";
 import type { Slot } from "@/lib/agents/models";
 
+import type { FileChange } from "./checkpoints";
+
 export type Speaker = { agent: string; slot: Slot; model: string };
 
 export type RunEvent =
@@ -15,6 +17,9 @@ export type RunEvent =
   | ({ type: "tool"; tool: string; input: string } & Speaker)
   | ({ type: "tool_result"; ok: boolean; output: string } & Speaker)
   | { type: "notice"; text: string }
+  /** What a run changed. `files` is capped; `total` counts them all. */
+  | { type: "changes"; runId: string; files: FileChange[]; total: number }
+  | { type: "undo"; runId: string; redo: boolean; count: number }
   | { type: "status"; status: "running" | "done" | "stopped" | "failed" };
 
 export type StoredEvent = RunEvent & { id: number };

@@ -2,6 +2,7 @@ import { recordAudit } from "@/lib/audit";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { ChangesError, commitAuthor, commitChanges, diffChanges, discardChanges } from "@/lib/changes";
 import { github } from "@/lib/github";
+import { dropCheckpoints } from "@/lib/runs/checkpoints";
 import { isRunActive } from "@/lib/runs/engine";
 import { ownProject } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
@@ -30,9 +31,10 @@ export function GET(_request: Request, context: Context) {
 }
 
 export function DELETE(_request: Request, context: Context) {
-  return handle(context, async ({ project }) => {
+  return handle(context, async ({ db, project }) => {
     if (isRunActive(project.id)) return busy();
     await discardChanges(new Sandboxes(), project);
+    await dropCheckpoints(db, project.id);
     return new Response(null, { status: 204 });
   });
 }

@@ -1,5 +1,5 @@
 {
-  "id": "1daf2db5-3f1e-4c3b-843b-ba113e655048",
+  "id": "03519779-34cf-43eb-bea0-09933e23ddea",
   "prevId": "1a9fcb2c-05d4-4e7b-ac62-393a6dcb6898",
   "version": "7",
   "dialect": "postgresql",
@@ -908,73 +908,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.project_variables": {
-      "name": "project_variables",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "value": {
-          "name": "value",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "secret": {
-          "name": "secret",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "project_variables_project_id_projects_id_fk": {
-          "name": "project_variables_project_id_projects_id_fk",
-          "tableFrom": "project_variables",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "project_variables_projectId_name_unique": {
-          "name": "project_variables_projectId_name_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "project_id",
-            "name"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.projects": {
       "name": "projects",
       "schema": "",
@@ -1183,6 +1116,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "checkpoint": {
+          "name": "checkpoint",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
