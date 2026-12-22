@@ -9,6 +9,7 @@ export const SHORTCUTS = {
   stop: { code: "Period", key: ".", mod: true, label: "Ctrl/⌘+." },
   // Browsers keep Ctrl+W for themselves.
   closeTab: { code: "KeyW", alt: true, label: "Alt+W" },
+  search: { code: "KeyF", key: "f", mod: true, shift: true, label: "Ctrl/⌘+Shift+F" },
   planMode: { code: "KeyP", alt: true, label: "Alt+P" },
   terminal: { code: "Backquote", ctrl: true, label: "Ctrl+`" },
 } as const;
@@ -18,8 +19,8 @@ export type Shortcut = keyof typeof SHORTCUTS;
 type Keys = Pick<KeyboardEvent, "code" | "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
 
 export function matches(name: Shortcut, event: Keys) {
-  const wanted: { code: string; key?: string; mod?: boolean; ctrl?: boolean; alt?: boolean } = SHORTCUTS[name];
-  if (event.shiftKey || event.altKey !== Boolean(wanted.alt)) return false;
+  const wanted: { code: string; key?: string; mod?: boolean; ctrl?: boolean; alt?: boolean; shift?: boolean } = SHORTCUTS[name];
+  if (event.shiftKey !== Boolean(wanted.shift) || event.altKey !== Boolean(wanted.alt)) return false;
   const modifiers = wanted.mod
     ? event.ctrlKey !== event.metaKey
     : event.ctrlKey === Boolean(wanted.ctrl) && !event.metaKey;

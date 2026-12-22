@@ -50,7 +50,29 @@ const THEME = EditorView.theme({
 
 const MAX_ASK = 45_000;
 
+/** Selects the waiting place and scrolls to it, once the editor shows the file. */
+function goTo(view: EditorView | null, jump: { current: Reveal | undefined }) {
+  const place = jump.current;
+  if (!view || !place) return;
+  jump.current = undefined;
+  // After this render, so that a panel that was hidden has a size to scroll in.
+  requestAnimationFrame(() => {
+    if (!view.dom.isConnected) return;
+    const { doc } = view.state;
+    const line = doc.line(Math.min(Math.max(place.line, 1), doc.lines));
+    const anchor = Math.min(line.from + place.column, line.to);
+    view.dispatch({
+      selection: { anchor, head: Math.min(anchor + place.length, line.to) },
+      effects: EditorView.scrollIntoView(anchor, { y: "center" }),
+    });
+    view.focus();
+  });
+}
+
 type Selection = { from: number; to: number; text: string };
+
+/** A place to jump to; a new `id` jumps again. `column` and `length` count UTF-16 units. */
+export type Reveal = { id: number; line: number; column: number; length: number };
 
 type Props = {
   projectId: string; scope: string; path: string;
@@ -59,9 +81,10 @@ type Props = {
   onDirty: (dirty: boolean) => void;
   /** Where a question goes; in the workspace it is the chat beside the editor. */
   onAsk?: (message: string) => Promise<boolean>;
+  reveal?: Reveal;
 };
 
-export function Editor({ projectId, scope, path, active, onDirty, onAsk }: Props) {
+export function Editor({ projectId, scope, path, active, onDirty, onAsk, reveal }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   /** The content on disk as far as this editor knows. */
@@ -72,6 +95,8 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk }: Props
   const shown = useRef(active);
   /** A change arrived while hidden. */
   const stale = useRef(false);
+  /** A jump that waits for the file to load. */
+  const jump = useRef<Reveal>(undefined);
   const [notice, setNotice] = useState("Loading…");
   const [dirty, setDirty] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -82,6 +107,11 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk }: Props
   useShortcut("save", () => shown.current && actions.current?.save());
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
+
+  useEffect(() => {
+    jump.current = reveal;
+    goTo(view.current, jump);
+  }, [reveal]);
 
   useEffect(() => {
     shown.current = active;
@@ -130,6 +160,7 @@ export function Editor({ projectId, scope, path, active, onDirty, onAsk }: Props
       saved.current = { doc: state.doc, version };
       setDirty(false);
       setSelection(undefined);
+      goTo(view.current, jump);
     }
 
     /** `discard` replaces unsaved edits; otherwise a newer version on disk only raises a warning. */

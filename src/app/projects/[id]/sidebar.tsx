@@ -1,0 +1,65 @@
+"use client";
+
+import { useRef, useState, type RefObject } from "react";
+
+import { Button } from "@/components/ui/button";
+import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
+
+import type { useTabs } from "./editor-tabs";
+import type { useFileActions } from "./file-actions";
+import { FileTree, NewButtons, type useFiles } from "./files";
+import { SearchPanel, type Place } from "./search";
+
+type Props = {
+  projectId: string; scope: string; tabs: ReturnType<typeof useTabs>;
+  files: ReturnType<typeof useFiles>;
+  actions: ReturnType<typeof useFileActions>;
+  onOpen: (path: string) => void;
+  onReveal: (path: string, place: Place) => void;
+  onQuickOpen: () => void;
+  /** The search shortcut was used: bring the sidebar on screen. */
+  onSearch: () => void;
+};
+
+const VIEWS = ["files", "search"] as const;
+
+/** The file tree and the search, one at a time. */
+export function Sidebar({ projectId, scope, tabs, files, actions, onOpen, onReveal, onQuickOpen, onSearch }: Props) {
+  const [view, setView] = useState<(typeof VIEWS)[number]>("files");
+  const input: RefObject<HTMLInputElement | null> = useRef(null);
+
+  useShortcut("search", () => {
+    setView("search");
+    onSearch();
+    requestAnimationFrame(() => input.current?.select());
+  });
+
+  return (
+    <>
+      <div className="flex gap-1">
+        {VIEWS.map((name) => (
+          <button
+            key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)}
+            title={name === "search" ? SHORTCUTS.search.label : undefined}
+            className="aria-pressed:border-foreground text-muted-foreground aria-pressed:text-foreground grow border-b-2 border-transparent text-sm capitalize"
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <div className={view === "files" ? "flex min-h-0 flex-1 flex-col gap-2" : "hidden"}>
+        <div className="grid grid-cols-2 gap-1">
+          <Button type="button" variant="outline" size="sm" className="col-span-2" title={SHORTCUTS.quickOpen.label} onClick={onQuickOpen}>
+            Quick open
+          </Button>
+          <NewButtons create={actions.create} />
+        </div>
+        <FileTree listing={files.listing} error={files.error} selected={tabs.active} onOpen={onOpen} onMenu={actions.onMenu} />
+      </div>
+      {/* Hidden rather than removed, so the results stay. */}
+      <div className={view === "search" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+        <SearchPanel projectId={projectId} scope={scope} tabs={tabs} inputRef={input} onReveal={onReveal} />
+      </div>
+    </>
+  );
+}
