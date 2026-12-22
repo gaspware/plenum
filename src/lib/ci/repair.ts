@@ -161,7 +161,7 @@ async function publish(
 export async function startRepairs(deps = defaultDeps()) {
   const next = (projectId: string) =>
     void repairNext(projectId, deps).catch((e: Error) => console.error("CI repair failed:", e.message));
-  onIdle(next);
+  onIdle("repairs", next);
   const waiting = await deps.db.selectDistinct({ projectId: ciFailures.projectId }).from(ciFailures)
     .where(eq(ciFailures.status, "pending"));
   for (const { projectId } of waiting) next(projectId);

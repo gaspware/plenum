@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { OPEN_CONVERSATION } from "@/lib/files/signals";
 
 type Status = { behind: number; dirty: boolean; baseBranch: string; pullRequest: string | null };
 
@@ -12,6 +13,8 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
   const [body, setBody] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [number, setNumber] = useState("");
+  const [plan, setPlan] = useState(false);
 
   async function send<T>(payload: object): Promise<T | null> {
     const response = await fetch(`/api/projects/${projectId}/github`, {
@@ -80,8 +83,29 @@ export function Publish({ projectId, active }: { projectId: string; active: bool
     });
   };
 
+  const startIssue = (event: FormEvent) => {
+    event.preventDefault();
+    void act(async () => {
+      const conversation = await send<{ id: string; title: string }>({ action: "start", number: Number(number), plan });
+      if (!conversation) return;
+      setNumber("");
+      window.dispatchEvent(new CustomEvent(OPEN_CONVERSATION, { detail: conversation }));
+    });
+  };
+
   return (
     <div className="space-y-2">
+      <form onSubmit={startIssue} className="flex flex-wrap items-center gap-2">
+        <input
+          type="number" min={1} required aria-label="Issue or pull request number" placeholder="Issue or PR #"
+          value={number} onChange={(e) => setNumber(e.target.value)} className="w-36 rounded-md border p-2"
+        />
+        <label className="flex items-center gap-1 text-sm">
+          <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} />
+          Plan first
+        </label>
+        <Button type="submit" variant="outline" disabled={busy}>Start task</Button>
+      </form>
       <div className="flex gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
         <Button type="button" disabled={busy} onClick={() => void push()}>Push</Button>
