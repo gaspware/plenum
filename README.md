@@ -53,6 +53,10 @@ Coolify generates the rest and shows them under **Environment Variables**:
 
 Database migrations run when the server starts.
 
+## The agents' browser
+
+Builder and Reviewer can use the running app in a headless Chromium inside the task's sandbox: open a page, click, type and take screenshots that show up in the chat. It starts the app with the preview's command, needs no `PREVIEW_URL`, has the sandbox's network limits and no Plenum session, and closes after five idle minutes. A sandbox created before the image had a browser is recreated the first time it is needed: the workspace stays, other files in the container do not.
+
 ## Live app preview
 
 The workspace's **Preview** tab runs a project's app in its sandbox and shows it beside the chat. The app is untrusted code, so it gets its own origin:

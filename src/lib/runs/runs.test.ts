@@ -133,6 +133,47 @@ describe("runs", () => {
     expect(JSON.stringify(fake.requests[0].messages)).not.toContain("PIXELS");
   });
 
+  /** A sandbox whose app is already running and whose browser answers every call. */
+  function browsing() {
+    sandbox.exec = vi.fn<Workspace["exec"]>(async (_, command) => {
+      const reply = {
+        ok: true, done: "", screen: "desktop", url: "/", title: "App", text: "[1] button \"Save\"", problems: [],
+        ...(command[0] === "node" && { shot: { data: "PIXELS", width: 1024, height: 640 } }),
+      };
+      const stdout = command[0] === "node" ? JSON.stringify(reply) : "running\nopen\n";
+      return { exitCode: 0, stdout: Buffer.from(stdout), stderr: Buffer.alloc(0), truncated: false, timedOut: false };
+    });
+  }
+  const capture = say("", ["browser", { action: "screenshot" }]);
+
+  it("shows a screenshot to the user and, if it can see, to the agent", async () => {
+    browsing();
+    const fake = script(delegate("builder"), capture, capture, say("ok"), say("Done."));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "look" })).done;
+    // Only the newest of the two is sent as pixels.
+    expect(JSON.stringify(fake.requests[3].messages).match(/PIXELS/g)).toHaveLength(1);
+    expect((await events()).filter((e) => e.type === "screenshot")).toHaveLength(2);
+  });
+
+  it("gives a model that cannot see the page as text", async () => {
+    browsing();
+    await saveModelKey(db, ids.userId, "openai", "openai-key");
+    await saveAgentSlot(db, ids.projectId, { slot: "builder", name: "Builder", provider: "openai", model: "o3-mini" });
+    const fake = script(delegate("builder"), capture, say("ok"), say("Done."));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "look" })).done;
+    const sent = JSON.stringify(fake.requests[2].messages);
+    expect(sent).not.toContain("PIXELS");
+    expect(sent).toContain("Save");
+  });
+
+  it("opens nothing but the app in the sandbox", async () => {
+    browsing();
+    const open = say("", ["browser", { action: "open", url: "https://example.com" }]);
+    const fake = script(delegate("builder"), open, say("ok"), say("Done."));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "look" })).done;
+    expect(JSON.stringify(fake.requests[2].messages)).toContain("Only the app in the sandbox");
+  });
+
   it("delegates, edits a file and stores the conversation", async () => {
     const fake = script(delegate("builder"), edit, say("edited"), say("Done."), say("Still done."));
     const run = await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "edit it" });

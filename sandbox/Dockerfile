@@ -1,9 +1,11 @@
 FROM node:22-bookworm-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
-    build-essential ca-certificates curl git python3 python3-pip python3-venv ripgrep unzip \
+    build-essential ca-certificates chromium-headless-shell curl fonts-liberation git python3 python3-pip python3-venv ripgrep unzip \
+  # The browser draws without a GPU, so Mesa's drivers and LLVM (about 160 MB) can go.
+  && dpkg --purge --force-depends libgl1-mesa-dri libllvm15 libz3-4 \
   && rm -rf /var/lib/apt/lists/*
-COPY fsop.mjs /usr/local/lib/plenum/fsop.mjs
+COPY fsop.mjs browser.mjs /usr/local/lib/plenum/
 # A new volume copies this ownership.
 RUN mkdir /workspace && chown node:node /workspace
 USER node

@@ -32,8 +32,22 @@ const VERBS: Record<string, [verb: string, key?: string]> = {
   remember: ["Save a note:", "note"],
 };
 
+function browserLabel(input: string) {
+  try {
+    const { action, url, text, key, direction } = JSON.parse(input) as Record<string, string | undefined>;
+    const labels: Record<string, string> = {
+      open: `Open ${url || "/"} in the browser`, click: "Click in the browser", type: `Type “${text}”`,
+      press: `Press ${key}`, scroll: `Scroll ${direction || "down"}`, read: "Read the page", screenshot: "Take a screenshot",
+    };
+    return labels[action ?? ""] ?? "Use the browser";
+  } catch {
+    return "Use the browser";
+  }
+}
+
 /** One line for a tool call. `input` is JSON, possibly cut off; then it is shown as it is. */
 export function toolLabel(tool: string, input: string) {
+  if (tool === "browser") return browserLabel(input);
   const [verb, key] = VERBS[tool] ?? [tool];
   if (!key) return verb;
   try {
