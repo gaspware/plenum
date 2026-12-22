@@ -64,7 +64,7 @@ function Counts({ added, removed }: { added: number | null; removed: number | nu
   );
 }
 
-type Props = { projectId: string; scope: string; event: Changes; state?: State; reload: () => void; onReview: () => void };
+type Props = { projectId: string; scope: string; event: Changes; state?: State; reload: () => void; onReview?: () => void };
 
 export function RunChanges({ projectId, scope, event, state, reload, onReview }: Props) {
   const [all, setAll] = useState(false);
@@ -107,7 +107,7 @@ export function RunChanges({ projectId, scope, event, state, reload, onReview }:
         <span className="font-medium">{undone ? "Undone: " : "Changed "}{count}</span>
         {total === files.length && <span className="text-xs"><Counts added={sum("added")} removed={sum("removed")} /></span>}
         <span className="ml-auto flex gap-2">
-          {!undone && <Button type="button" variant="ghost" size="sm" onClick={onReview}>Review</Button>}
+          {!undone && onReview && <Button type="button" variant="ghost" size="sm" onClick={onReview}>Review</Button>}
           {(canUndo || canRedo) && !edited && (
             <Button
               type="button" variant="outline" size="sm" disabled={busy} onClick={() => void apply(false)}

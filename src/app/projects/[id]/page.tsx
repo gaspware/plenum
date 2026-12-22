@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
 import { getDb } from "@/db";
@@ -5,6 +6,7 @@ import { countModels, discoverModels } from "@/lib/agents/discovery";
 import { findOwnProject } from "@/lib/agents/project";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { listTasks } from "@/lib/tasks";
+import { VIBE_COOKIE } from "@/lib/ui/vibe";
 
 import { Workspace } from "./workspace";
 
@@ -25,10 +27,11 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const tasks = await listTasks(db, project);
   const hasModels = countModels(await discoverModels(db, user.id)) > 0;
   const { conversation } = await searchParams;
+  const vibe = (await cookies()).get(VIBE_COOKIE)?.value === "1";
   return (
     <Workspace
       key={project.id} projectId={project.id} repository={project.repository} branch={project.workingBranch}
-      initialTasks={tasks} hasModels={hasModels} linked={typeof conversation === "string" ? conversation : undefined}
+      initialTasks={tasks} hasModels={hasModels} initialVibe={vibe} linked={typeof conversation === "string" ? conversation : undefined}
     />
   );
 }
