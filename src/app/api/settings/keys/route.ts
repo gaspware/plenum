@@ -7,13 +7,14 @@ import { assertReachable, BlockedAddressError } from "@/lib/agents/guarded-fetch
 import { isProvider } from "@/lib/agents/models";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { appUrl } from "@/lib/config";
+import { isLocalProvider } from "@/lib/local/shared";
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return new Response("Forbidden", { status: 403 });
   const form = await request.formData();
   const provider = String(form.get("provider"));
-  if (!isProvider(provider)) return new Response("Unknown provider", { status: 400 });
+  if (!isProvider(provider) || isLocalProvider(provider)) return new Response("Unknown provider", { status: 400 });
   const key = String(form.get("key") ?? "").trim();
   let done = "";
   if (form.has("remove")) {

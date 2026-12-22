@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { agentSettings } from "@/db/schema";
 
+import { isLocalProvider } from "@/lib/local/shared";
+
 import { providerModels } from "./discovery";
 import { getCredential, keySources } from "./keys";
 import { DEFAULT_MODELS, DEFAULT_NAMES, isProvider, PROVIDERS, SLOTS, type Slot, type Target } from "./models";
@@ -16,7 +18,7 @@ export async function getAgentSlots(db: Db, projectId: string, userId: string): 
   const fallback = PROVIDERS.find((p) => sources[p]) ?? "anthropic";
   // An endpoint has no known model names, so its first one is the default.
   let first = "";
-  if (fallback === "openai-compatible" && rows.length < SLOTS.length) {
+  if ((fallback === "openai-compatible" || isLocalProvider(fallback)) && rows.length < SLOTS.length) {
     const credential = (await getCredential(db, userId, fallback))!;
     first = credential.models?.[0] ?? "";
     if (!first) {

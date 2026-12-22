@@ -13,6 +13,7 @@ import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { redact } from "@/lib/agents/redact";
 import { listFiles } from "@/lib/files";
+import { LocalUnavailableError } from "@/lib/local/relay";
 import { openMcp } from "@/lib/mcp";
 import { notePrompt } from "@/lib/memory";
 import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
@@ -28,6 +29,7 @@ import { markBusy } from "@/sandbox/limit";
 import { runAgent, type RunContext } from "./agent";
 import { closeCheckpoint, takeCheckpoint } from "./checkpoints";
 import { emit } from "./events";
+import { waitNotice } from "./waiting";
 import { hasWaiting, holdQueued, takeSteering } from "./followups";
 import { appendHistory, compactHistory, loadHistory } from "./history";
 import type { Mode, Workspace } from "./tools";
@@ -42,6 +44,8 @@ export type RunDeps = {
   cloneDeps?: CloneDeps;
   /** The caller sends its own alert, because the run's status does not say how the work ended. */
   quiet?: boolean;
+  /** Nobody started this from a page, so a local model that is not there fails the run instead of pausing it. */
+  unattended?: boolean;
 };
 
 export class RunActiveError extends Error {
@@ -157,6 +161,7 @@ export async function startRun(
       db, sandbox, client, projectId, workspace, userId, mode, settings: project.instructions,
       runId: run.id, conversationId: conversation.id, signal: controller.signal, saves: { count: 0 },
       steer: () => steer(context), steered: [], delivered: 0,
+      unattended: deps.unattended ?? deps.quiet,
     };
     const attached = [
       ...(await findImages(db, conversation.id, input.imageIds ?? [])),
@@ -199,7 +204,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
       // Stored now, so that a run cut off by a restart can still be undone.
       if (checkpoint) await db.update(runs).set({ checkpoint }).where(eq(runs.id, runId));
     }
-    const summarizer = { projectId, userId, runId, slot: "orchestrator" as const, abortSignal: signal };
+    const summarizer = { projectId, userId, runId, slot: "orchestrator" as const, abortSignal: signal, onWait: waitNotice(context) };
     if (await compactHistory(db, conversationId, summarizer, context.client)) {
       await emit(db, conversationId, { type: "notice", text: "Older messages were summarized to save tokens." });
     }
@@ -218,7 +223,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   } catch (error) {
     status = signal.aborted ? "stopped" : "failed";
     if (!signal.aborted) {
-      const known = [BudgetError, MissingKeyError, ProviderError].some((type) => error instanceof type);
+      const known = [BudgetError, LocalUnavailableError, MissingKeyError, ProviderError].some((type) => error instanceof type);
       const { scrub } = await projectEnv(db, projectId);
       const reason = redact(scrub(error instanceof Error ? error.message : String(error)));
       await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}` });
