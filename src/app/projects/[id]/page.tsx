@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { findOwnProject } from "@/lib/agents/project";
 import { getCurrentUser } from "@/lib/auth/current-user";
-import { findConversation } from "@/lib/runs/engine";
+import { listConversations } from "@/lib/runs/conversations";
 
 import { Workspace } from "./workspace";
 
@@ -15,11 +15,11 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[id]"
   const db = getDb();
   const project = await findOwnProject(db, (await params).id, user.id);
   if (!project) notFound();
-  const conversation = await findConversation(db, project.id);
+  const conversations = await listConversations(db, project.id);
   return (
     <Workspace
       key={project.id} projectId={project.id} repository={project.repository} branch={project.workingBranch}
-      conversationId={conversation?.id}
+      conversations={conversations}
     />
   );
 }

@@ -26,9 +26,9 @@ const MOBILE = ["files", "editor", "terminal", "chat"] as const;
 const VIEWS = ["editor", "plan", "changes", "github"] as const;
 const MAX_RECENT = 10;
 
-type Props = { projectId: string; repository: string; branch: string; conversationId?: string };
+type Props = { projectId: string; repository: string; branch: string; conversations: { id: string; title: string }[] };
 
-export function Workspace({ projectId, repository, branch, conversationId }: Props) {
+export function Workspace({ projectId, repository, branch, conversations }: Props) {
   const [mobile, setMobile] = useState<(typeof MOBILE)[number]>("chat");
   const [view, setView] = useState<(typeof VIEWS)[number]>("editor");
   const [path, setPath] = useState<string>();
@@ -161,7 +161,7 @@ export function Workspace({ projectId, repository, branch, conversationId }: Pro
           onResize={(size) => writeStored("plenum:size:chat", size)} />
         <section aria-label="Chat" className={cn(panel(mobile === "chat"), "flex-1 gap-2 p-2")}>
           <Chat
-            projectId={projectId} initialConversationId={conversationId}
+            projectId={projectId} initialConversations={conversations}
             planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan}
           />
         </section>

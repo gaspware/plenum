@@ -11,6 +11,8 @@ import { findOwnProject } from "@/lib/agents/project";
 import { getAgentSlots } from "@/lib/agents/slots";
 import { getCurrentUser } from "@/lib/auth/current-user";
 
+import { DeleteProject } from "./delete";
+
 export const dynamic = "force-dynamic";
 
 const LIMITS: [keyof Limits, string][] = [
@@ -120,6 +122,7 @@ export default async function ProjectSettings({ params }: PageProps<"/projects/[
         </fieldset>
         <Button type="submit">Save</Button>
       </form>
+      <DeleteProject projectId={project.id} repository={project.repository} />
     </main>
   );
 }

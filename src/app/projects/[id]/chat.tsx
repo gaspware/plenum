@@ -10,26 +10,30 @@ import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 
 import { PlanApproval } from "./plan";
 
+type Conversation = { id: string; title: string };
+
 const ENDED = { done: "Run finished.", failed: "Run failed.", stopped: "Run stopped." };
 
 type Props = {
   projectId: string;
-  initialConversationId?: string;
+  initialConversations: Conversation[];
   /** Where the editor area's Plan tab wants the plan. */
   planTarget: HTMLElement | null;
   onPlanChange: (open: boolean) => void;
   onShowPlan: () => void;
 };
 
-export function Chat({ projectId, initialConversationId, planTarget, onPlanChange, onShowPlan }: Props) {
-  const [conversationId, setConversationId] = useState(initialConversationId);
+export function Chat({ projectId, initialConversations, planTarget, onPlanChange, onShowPlan }: Props) {
+  const [conversations, setConversations] = useState(initialConversations);
+  // Undefined: a new conversation, created by its first message.
+  const [conversationId, setConversationId] = useState<string | undefined>(initialConversations[0]?.id);
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [partial, setPartial] = useState<Partial>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   /** False while a stored conversation is being replayed, so old runs raise no notice. */
-  const live = useRef(!initialConversationId);
+  const live = useRef(!initialConversations.length);
   const list = useRef<HTMLOListElement>(null);
   /** Follow new messages unless the user has scrolled up. */
   const follow = useRef(true);
@@ -76,6 +80,17 @@ export function Chat({ projectId, initialConversationId, planTarget, onPlanChang
   useShortcut("stop", () => running && stop());
   useShortcut("planMode", () => setPlanMode(!planMode));
 
+  function show(id?: string) {
+    setConversationId(id);
+    setEvents([]);
+    setPartial(null);
+    setPlanMode(undefined);
+    setError("");
+    setNotice("");
+    live.current = !id;
+    follow.current = true;
+  }
+
   async function send(event: FormEvent) {
     event.preventDefault();
     if (await start(draft, planMode ? "plan" : "implement")) setDraft("");
@@ -92,7 +107,9 @@ export function Chat({ projectId, initialConversationId, planTarget, onPlanChang
       setError((await response?.text()) || "Could not start the run.");
       return false;
     }
-    setConversationId((await response.json()).conversationId);
+    const { conversationId: id } = (await response.json()) as { conversationId: string };
+    setConversations((all) => (all.some((c) => c.id === id) ? all : [{ id, title: message.slice(0, 80) }, ...all]));
+    setConversationId(id);
     return true;
   }
 
@@ -108,6 +125,20 @@ export function Chat({ projectId, initialConversationId, planTarget, onPlanChang
 
   return (
     <>
+      <div className="flex items-center gap-2">
+        <select
+          aria-label="Conversation" value={conversationId ?? ""} onChange={(e) => show(e.target.value || undefined)}
+          className="min-w-0 grow rounded-md border p-2 text-sm"
+        >
+          <option value="">New conversation</option>
+          {conversations.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+        </select>
+        {conversationId && (
+          <a className="text-sm underline" href={`/api/projects/${projectId}/export?conversation=${conversationId}`}>
+            Export
+          </a>
+        )}
+      </div>
       <ol
         ref={list} className="min-h-0 flex-1 space-y-3 overflow-auto" aria-live="polite"
         onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}

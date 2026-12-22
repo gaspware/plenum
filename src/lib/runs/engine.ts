@@ -8,6 +8,7 @@ import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { redact } from "@/lib/agents/redact";
+import { recordAudit } from "@/lib/audit";
 import { Sandboxes } from "@/sandbox";
 
 import { runAgent, type RunContext } from "./agent";
@@ -24,9 +25,33 @@ export class RunActiveError extends Error {
   }
 }
 
-const shared = globalThis as { plenumRuns?: Map<string, AbortController> };
-/** Abort controllers of this process's runs, by project. */
+type Claim = { controller: AbortController; ended: Promise<void>; end: () => void };
+
+const shared = globalThis as { plenumRuns?: Map<string, Claim> };
+/** What holds each project in this process: a run, or its deletion. */
 const active = (shared.plenumRuns ??= new Map());
+
+function claim(projectId: string): Claim {
+  const controller = new AbortController();
+  let resolve = () => {};
+  const ended = new Promise<void>((done) => (resolve = done));
+  const end = () => {
+    active.delete(projectId);
+    resolve();
+  };
+  const held = { controller, ended, end };
+  active.set(projectId, held);
+  return held;
+}
+
+/** Stops any run, waits for it, and keeps new runs out until the returned function is called. */
+export async function holdProject(projectId: string) {
+  for (let held = active.get(projectId); held; held = active.get(projectId)) {
+    stopRun(projectId);
+    await held.ended;
+  }
+  return claim(projectId).end;
+}
 
 export async function findConversation(db: Db, projectId: string, id?: string) {
   if (id && !/^[0-9a-f-]{36}$/i.test(id)) return undefined;
@@ -45,12 +70,12 @@ export async function startRun(
   const { projectId, userId, mode = "implement" } = input;
   if (active.has(projectId)) throw new RunActiveError();
   const message = redact(input.message);
-  const controller = new AbortController();
-  active.set(projectId, controller);
+  const { controller, end } = claim(projectId);
   let context: RunContext;
   try {
+    // No id starts a new conversation.
     const conversation =
-      (await findConversation(db, projectId, input.conversationId)) ??
+      (input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined) ??
       (await db.insert(conversations).values({ projectId, title: message.slice(0, 80) }).returning())[0];
     const [run] = await db.insert(runs)
       .values({ projectId, conversationId: conversation.id, status: "running" })
@@ -61,13 +86,14 @@ export async function startRun(
       db, sandbox, client, projectId, userId, mode, settings: project.instructions,
       runId: run.id, conversationId: conversation.id, signal: controller.signal,
     };
+    await recordAudit(db, project, "run", mode);
     await emit(db, conversation.id, { type: "user", text: message, mode });
     await emit(db, conversation.id, { type: "status", status: "running" });
   } catch (error) {
-    active.delete(projectId);
+    end();
     throw error;
   }
-  const done = execute(context, message).finally(() => active.delete(projectId));
+  const done = execute(context, message).finally(end);
   done.catch((error: Error) => console.error("Run could not be closed:", error.message));
   return { runId: context.runId, conversationId: context.conversationId, done };
 }
@@ -112,7 +138,7 @@ async function loadRepoFile(sandbox: Workspace, projectId: string): Promise<Repo
 
 /** Cancels the model call and the sandbox command. Files already written stay. */
 export function stopRun(projectId: string) {
-  const controller = active.get(projectId);
+  const controller = active.get(projectId)?.controller;
   controller?.abort(new Error("Stopped by the user"));
   return Boolean(controller);
 }
