@@ -14,3 +14,9 @@ export async function getCurrentUser() {
   const user = await findSessionUser(db, cookie);
   return user && (await hasAccess(db, user, allowedLogins())) ? user : null;
 }
+
+/** The signed-in user if they own this instance, or null. */
+export async function getOwner() {
+  const user = await getCurrentUser();
+  return user?.role === "owner" ? user : null;
+}

@@ -14,5 +14,7 @@ export async function register() {
     startPreviewServer();
     const { startIdleStop } = await import("./sandbox/idle");
     startIdleStop();
+    const { startBackupSchedule } = await import("./lib/backups/jobs");
+    startBackupSchedule();
   }
 }

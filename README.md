@@ -126,16 +126,35 @@ plan for that many times `SANDBOX_MEMORY_MB`; further tasks wait. A sandbox unus
 
 ## Backups
 
-Back up `APP_ENCRYPTION_KEY` (on Coolify, `SERVICE_REALBASE64_32_ENCRYPTION`), the Postgres volume (users, projects, keys, conversations) and the sandbox workspaces (uncommitted work). Run on the Docker host:
+The owner manages database backups at **Settings > Database backups** (`/backups`): a daily `pg_dump`
+(on by default, 03:00 UTC, newest 7 kept), backups on demand, downloads, and a test restore into a
+throwaway database that never touches live data. Files are in the `backups` volume. It is on the same
+server as the database, so download copies, or copy the volume elsewhere, to survive losing the server.
+Coolify's scheduled backups do not cover a database inside a Docker Compose application.
+
+Not in a database backup:
+
+- `APP_ENCRYPTION_KEY` (on Coolify, `SERVICE_REALBASE64_32_ENCRYPTION`). Keep it separately: without it
+  the stored keys, tokens and variables cannot be read.
+- Sandbox files, including uncommitted work. To archive them, run on the Docker host:
 
 ```sh
-# Database. Find the container with `docker ps --filter name=postgres`.
-docker exec <postgres-container> pg_dump -U plenum -Fc plenum > plenum.dump
-
-# Workspaces, one archive per project.
 for v in $(docker volume ls -q --filter label=plenum.project); do
   docker run --rm -v "$v":/w:ro -v "$PWD":/b alpine:3 tar czf "/b/$v.tar.gz" -C /w .
 done
 ```
 
-To restore, use `pg_restore --clean -U plenum -d plenum` for the database, and unpack each archive into a volume of the same name. In Coolify, keep **Delete unused volumes** off.
+### Restore a backup over the live database
+
+This replaces everything. Use the same `APP_ENCRYPTION_KEY` as when the backup was made. Find the
+containers with `docker ps`, then run on the Docker host, with the downloaded file in the current folder:
+
+```sh
+docker stop <web-container>
+docker exec <postgres-container> dropdb -U plenum --force plenum
+docker exec <postgres-container> createdb -U plenum plenum
+docker exec -i <postgres-container> pg_restore -U plenum -d plenum --no-owner --exit-on-error < plenum-YYYYMMDD-HHMMSS.dump
+docker start <web-container>
+```
+
+Everyone signs in again afterwards. In Coolify, keep **Delete unused volumes** off.

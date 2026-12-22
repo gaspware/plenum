@@ -77,6 +77,16 @@ export async function sendAlert(db: Db, { projectId, conversationId, alert }: Ev
   }, send);
 }
 
+/** For what concerns the whole instance rather than one project. */
+export async function alertOwner(db: Db, userId: string, alert: Alert, send = SENDERS) {
+  const settings = await getAlertSettings(db, userId);
+  const { category, title } = ALERTS[alert];
+  if (!settings[category]) return;
+  return deliver(db, userId, settings.email, {
+    title, body: "Open Plenum to see why.", url: appUrl("/backups").href, tag: alert,
+  }, send);
+}
+
 /** An alert never delays or fails the work it reports. */
 export function alertInBackground(db: Db, event: Event) {
   void sendAlert(db, event).catch((e: Error) => console.error("Could not send an alert:", e.message));
