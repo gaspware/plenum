@@ -81,6 +81,11 @@ export function Workspace({ projectId, repository, branch, conversations, linked
     setMobile("editor");
   }, []);
 
+  const showChanges = useCallback(() => {
+    setView("changes");
+    setMobile("editor");
+  }, []);
+
   const panel = (shown: boolean) => cn("min-h-0 min-w-0 flex-col lg:flex", shown ? "flex" : "hidden");
   const sizes = {
     "--tree": `${treeWidth}px`,
@@ -185,7 +190,7 @@ export function Workspace({ projectId, repository, branch, conversations, linked
         <section aria-label="Chat" className={cn(panel(mobile === "chat"), "flex-1 gap-2 p-2")}>
           <Chat
             projectId={projectId} initialConversations={conversations} linked={linked} hasModels={hasModels}
-            planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan}
+            planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan} onShowChanges={showChanges}
           />
         </section>
       </div>

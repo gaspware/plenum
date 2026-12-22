@@ -57,6 +57,7 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [committing, setCommitting] = useState(false);
+  const [stale, setStale] = useState(0);
   const url = `/api/projects/${projectId}/changes`;
 
   async function request(init?: RequestInit) {
@@ -92,7 +93,14 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
       })
       .catch(async () => setNotice(await problem(null, "")));
     return () => { closed = true; };
-  }, [active, url]);
+  }, [active, url, stale]);
+
+  // An open tab follows runs, undo and saves.
+  useEffect(() => {
+    const reload = () => setStale((n) => n + 1);
+    window.addEventListener(FILES_CHANGED, reload);
+    return () => window.removeEventListener(FILES_CHANGED, reload);
+  }, []);
 
   const discard = () => act(async () => {
     if (!window.confirm("Discard all uncommitted changes? This cannot be undone.")) return;
@@ -114,6 +122,8 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
       if (!response) return;
       setNotice(`Committed ${(await response.json()).commit}. Push it from the GitHub tab.`);
       setMessage("");
+      // A commit ends what can be undone.
+      window.dispatchEvent(new Event(FILES_CHANGED));
       await load();
     });
   };

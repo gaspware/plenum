@@ -139,12 +139,25 @@ export const projectLimits = pgTable("project_limits", {
   ciRepairAttempts: integer().notNull(),
 });
 
+/** Snapshot commits of the workspace around a run. See lib/runs/checkpoints.ts. */
+export type Checkpoint = {
+  branch: string;
+  head: string;
+  before: string;
+  after?: string;
+  /** The workspace as it was just before the undo. */
+  redo?: string;
+  undone?: boolean;
+};
+
 export const runs = pgTable("runs", {
   id: id(),
   projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
   conversationId: uuid().references(() => conversations.id, { onDelete: "cascade" }),
   status: runStatus().notNull().default("done"),
   subagentCalls: integer().notNull().default(0),
+  /** Null when the run changed nothing, or can no longer be undone. */
+  checkpoint: jsonb().$type<Checkpoint>(),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex().on(t.projectId).where(sql`${t.status} = 'running'`)]);
 
