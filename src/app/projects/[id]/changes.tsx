@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
 import { sideBySide, type Side } from "@/lib/ui/diff";
+import { problem } from "@/lib/ui/problem";
 import { useStored, writeStored } from "@/lib/ui/stored";
 
 type Diff = { diff: string; truncated: boolean };
@@ -60,7 +61,7 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
   async function request(init?: RequestInit) {
     const response = await fetch(url, init).catch(() => null);
     if (response?.ok) return response;
-    setNotice((await response?.text()) || "Request failed.");
+    setNotice(await problem(response, "Request failed"));
     return null;
   }
 
@@ -83,12 +84,12 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
     void fetch(url)
       .then(async (response) => {
         if (closed) return;
-        if (!response.ok) return setNotice((await response.text()) || "Request failed.");
+        if (!response.ok) return setNotice(await problem(response, "Could not load the changes"));
         const diff = (await response.json()) as Diff;
         setNotice("");
         setChanges(diff);
       })
-      .catch(() => setNotice("Request failed."));
+      .catch(async () => setNotice(await problem(null, "")));
     return () => { closed = true; };
   }, [active, url]);
 
@@ -108,7 +109,7 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
         body: JSON.stringify({ message }),
       });
       if (!response) return;
-      setNotice(`Committed ${(await response.json()).commit}.`);
+      setNotice(`Committed ${(await response.json()).commit}. Push it from the GitHub tab.`);
       setMessage("");
       await load();
     });
@@ -126,7 +127,7 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
         </Button>
       </div>
       {notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
-      {changes && !changes.diff && <p className="text-sm">No uncommitted changes.</p>}
+      {changes && !changes.diff && <p className="text-muted-foreground text-sm">No uncommitted changes. Edits by you or the agents show up here.</p>}
       {changes?.diff && (
         <>
           <div className="overflow-x-auto rounded-md border p-2">

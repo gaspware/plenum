@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
 import type { CommandResult } from "@/lib/terminal";
 import { remember } from "@/lib/ui/lists";
+import { problem } from "@/lib/ui/problem";
 import { SHORTCUTS } from "@/lib/ui/shortcuts";
 import { readStored, writeStored } from "@/lib/ui/stored";
 
@@ -50,7 +51,7 @@ export function Terminal({ projectId, inputRef }: Props) {
         body: JSON.stringify({ command: line }),
         signal: controller.signal,
       });
-      if (!response.ok) return print(`${await response.text()}\n`);
+      if (!response.ok) return print(`${await problem(response, "The command could not run")}\n`);
       const { output, exitCode, timedOut } = (await response.json()) as CommandResult;
       print(output && !output.endsWith("\n") ? `${output}\n` : output);
       if (timedOut) print("[Failed: the command timed out and was stopped]\n");
@@ -97,12 +98,12 @@ export function Terminal({ projectId, inputRef }: Props) {
         </Button>
       </div>
       <pre ref={screen} className="bg-muted min-h-0 flex-1 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap">
-        {output}
+        {output || (!running && <span className="text-muted-foreground">Commands run in the project&apos;s sandbox.</span>)}
         {running && "Running…"}
       </pre>
       <form onSubmit={submit} className="flex gap-2">
         <input
-          ref={inputRef} aria-label="Command" value={command} onKeyDown={browse}
+          ref={inputRef} aria-label="Command" placeholder="Command, such as ls" value={command} onKeyDown={browse}
           onChange={(e) => { setCommand(e.target.value); recall.current.at = -1; }}
           autoComplete="off" spellCheck={false} className="min-w-0 grow rounded-md border p-2 font-mono text-sm"
         />

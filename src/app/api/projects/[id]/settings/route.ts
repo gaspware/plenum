@@ -21,5 +21,5 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   await saveLimits(db, project.id, settings.limits);
   const { testCommand, instructions, autoRepair } = settings;
   await db.update(projects).set({ testCommand, instructions, autoRepair }).where(eq(projects.id, project.id));
-  return NextResponse.redirect(appUrl(`/projects/${project.id}/settings`), 303);
+  return NextResponse.redirect(appUrl(`/projects/${project.id}/settings?saved`), 303);
 }

@@ -8,7 +8,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db";
 import * as schema from "@/db/schema";
 import { saveUserTokens } from "@/lib/auth/tokens";
-import { appJwt, type GitHubAppClient } from "@/lib/github-app";
+import { appJwt, GitHubConfigError, type GitHubAppClient } from "@/lib/github-app";
 
 import { createProject, listProjects, type ProjectDeps } from "./create";
 
@@ -94,5 +94,10 @@ describe("appJwt", () => {
     const [header, payload, signature] = appJwt("42", privateKey.replaceAll("\n", "\\n")).split(".");
     expect(JSON.parse(Buffer.from(payload, "base64url").toString()).iss).toBe("42");
     expect(createVerify("RSA-SHA256").update(`${header}.${payload}`).verify(publicKey, signature, "base64url")).toBe(true);
+  });
+
+  it("names the variable when the key cannot be read", () => {
+    expect(() => appJwt("42", "-----BEGIN RSA PRIVATE KEY-----")).toThrow(GitHubConfigError);
+    expect(() => appJwt("42", "-----BEGIN RSA PRIVATE KEY-----")).toThrow("GITHUB_APP_PRIVATE_KEY");
   });
 });

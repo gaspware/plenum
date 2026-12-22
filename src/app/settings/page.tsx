@@ -15,13 +15,15 @@ const SOURCES = { yours: "Your key", instance: "Server key" };
 export default async function AccountSettings({ searchParams }: PageProps<"/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const { check } = await searchParams;
+  const { check, saved, removed } = await searchParams;
   const providers = await discoverModels(getDb(), user.id, { refresh: check !== undefined });
   const total = countModels(providers);
   return (
     <>
       <AppHeader current="/settings" login={user.login} />
       <Page title="Settings" intro="Plenum needs one working model key. Keys are stored encrypted and never shown again.">
+        {saved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Key saved.</p>}
+        {removed !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Key removed.</p>}
         {total === 0 ? (
           <Alert>
             <strong>No models available.</strong> Add a key for one of the providers below before running an agent.
