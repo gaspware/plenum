@@ -8,6 +8,8 @@ import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { redact } from "@/lib/agents/redact";
+import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
+import { MAX_IMAGES } from "@/lib/images/shared";
 import { projectEnv } from "@/lib/variables";
 import { recordAudit } from "@/lib/audit";
 import { Sandboxes } from "@/sandbox";
@@ -88,6 +90,9 @@ export async function startRun(
     projectId: string; userId: string; conversationId?: string; message: string; mode?: Mode;
     /** For a new conversation; defaults to the start of the message. */
     title?: string;
+    images?: Upload[];
+    /** Images from earlier in the conversation, to show again, as when a plan is approved. */
+    imageIds?: string[];
   },
 ) {
   const { db, sandbox = new Sandboxes(), client } = deps;
@@ -111,8 +116,13 @@ export async function startRun(
       db, sandbox, client, projectId, userId, mode, settings: project.instructions,
       runId: run.id, conversationId: conversation.id, signal: controller.signal,
     };
+    const attached = [
+      ...(await findImages(db, conversation.id, input.imageIds ?? [])),
+      ...(await saveImages(db, conversation.id, input.images ?? [])),
+    ].slice(0, MAX_IMAGES);
+    if (attached.length) context.images = attached;
     await recordAudit(db, project, "run", mode);
-    await emit(db, conversation.id, { type: "user", text: message, mode });
+    await emit(db, conversation.id, { type: "user", text: message, mode, images: context.images?.map(imageInfo) });
     await emit(db, conversation.id, { type: "status", status: "running" });
   } catch (error) {
     end();
@@ -145,7 +155,10 @@ async function execute(context: RunContext, message: string, after?: RunDeps["af
     if (await compactHistory(db, conversationId, summarizer, context.client)) {
       await emit(db, conversationId, { type: "notice", text: "Older messages were summarized to save tokens." });
     }
-    await appendHistory(db, conversationId, [{ role: "user", content: message }]);
+    const content = context.images
+      ? [{ type: "text" as const, text: message }, ...context.images.map(imageReference)]
+      : message;
+    await appendHistory(db, conversationId, [{ role: "user", content }]);
     context.repoFile = await loadRepoFile(sandbox, projectId);
     const answer = await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
     if (context.mode === "plan") await emit(db, conversationId, { type: "plan", content: redact((await projectEnv(db, projectId)).scrub(answer)) });

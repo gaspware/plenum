@@ -17,7 +17,7 @@ const code = (text: string) => text.replace(/^/gm, "    ");
 function section(event: StoredEvent) {
   switch (event.type) {
     case "user":
-      return `## You\n\n${event.text}`;
+      return [`## You\n\n${event.text}`, ...(event.images ?? []).map((i) => `_Attached image: ${i.name}_`)].join("\n\n");
     case "text":
       return `## ${event.agent} (${event.model})\n\n${event.text}`;
     case "tool":
