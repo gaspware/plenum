@@ -20,6 +20,8 @@ export const metadata = { title: "New project" };
 const errors: Record<string, string> = {
   repository: "That repository is not available to you.",
   branch: "Enter a valid branch name.",
+  "default-branch": "Plenum does not push to the default branch. Start a new branch from it instead.",
+  "branch-exists": "That branch already exists. Pick it in the Branch list, or use another name.",
   "missing-branch": "That branch does not exist in the repository.",
   clone: "Could not clone the repository. Check that Docker is running on the server. The server log has the reason.",
   github: "The request to GitHub failed. Try again. If it keeps failing, the server log has the reason.",
@@ -50,7 +52,7 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
   return (
     <>
       <AppHeader login={user.login} />
-      <Page title="New project" intro="Pick a repository. Plenum clones it and works on its own branch.">
+      <Page title="New project" intro="Pick a repository and a branch. Plenum clones it and works there.">
         {noModels && (
           <Alert>
             <strong>No models available.</strong> You can create the project, but agents cannot run until you{" "}

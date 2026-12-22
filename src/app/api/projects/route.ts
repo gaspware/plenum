@@ -8,13 +8,18 @@ import { github, GitHubAuthError } from "@/lib/github";
 import { githubApp, GitHubConfigError } from "@/lib/github-app";
 import { createProject, ProjectError } from "@/lib/projects/create";
 
+const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
+
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return new Response("Forbidden", { status: 403 });
   const form = await request.formData();
   const input = {
     repositoryId: Number(form.get("repositoryId")),
-    baseBranch: String(form.get("baseBranch") ?? "").trim(),
+    branch: text(form, "branch"),
+    // Ignored when an existing branch is picked.
+    newBranch: text(form, "branch") ? "" : text(form, "newBranch"),
+    from: text(form, "from"),
   };
   try {
     await createProject({ db: getDb(), github, app: githubApp }, user.id, input);

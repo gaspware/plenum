@@ -43,6 +43,20 @@ describe("CLONE_SCRIPT", () => {
       expect(content).not.toContain(encoded);
     }
   });
+
+  it("stays on an existing branch when that is the working branch", () => {
+    const origin = path.join(root, "origin");
+    const workspace = path.join(root, "existing");
+    mkdirSync(workspace);
+    git(origin, "branch", "dev");
+
+    execFileSync("sh", ["-c", CLONE_SCRIPT, "clone", `file://${origin}`, "dev", "dev"], {
+      cwd: workspace,
+      input: `${TOKEN}\n`,
+    });
+
+    expect(git(workspace, "branch", "--show-current")).toBe("dev");
+  });
 });
 
 /** Needs Docker, the sandbox image, and github.com; CI's compose job sets SANDBOX_IT. */

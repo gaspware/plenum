@@ -21,10 +21,10 @@ if [ -n "$token" ]; then
 fi
 `;
 
-/** Clones into the current directory and creates the working branch. */
+/** Clones into the current directory and creates the working branch, unless that is the one cloned. */
 export const CLONE_SCRIPT = `${AUTH}
 git -c core.hooksPath=/dev/null clone --quiet --branch "$2" -- "$1" .
-git -c core.hooksPath=/dev/null switch --quiet -c "$3"
+[ "$2" = "$3" ] || git -c core.hooksPath=/dev/null switch --quiet -c "$3"
 `;
 
 /**

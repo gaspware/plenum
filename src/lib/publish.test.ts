@@ -40,7 +40,7 @@ const sandbox: ChangesSandbox = {
 };
 
 const app: PublishClient = {
-  listRepositories: async () => [{ id: 1, installationId: 2, fullName: "ada/app", defaultBranch }],
+  listRepositories: async () => [{ id: 1, installationId: 2, fullName: "ada/app", defaultBranch, private: false, pushedAt: null }],
   createCloneToken: async () => "read-token",
   createPushToken: async () => "write-token",
   revokeToken: vi.fn(async () => {}),

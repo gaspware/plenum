@@ -71,6 +71,13 @@
       "when": 1797929816754,
       "tag": "0009_sad_christian_walker",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797931356073,
+      "tag": "0010_smart_thor",
+      "breakpoints": true
     }
   ]
 }
