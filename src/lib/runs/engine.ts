@@ -11,6 +11,7 @@ import { BudgetError } from "@/lib/agents/budget";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
+import { repoMap } from "@/lib/agents/repo-map";
 import { redact } from "@/lib/agents/redact";
 import { listFiles } from "@/lib/files";
 import { LocalUnavailableError } from "@/lib/local/relay";
@@ -214,6 +215,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
       : text;
     await appendHistory(db, conversationId, [{ role: "user", content }]);
     context.repoFile = await loadRepoFile(sandbox, workspace);
+    context.repoMap = await loadRepoMap(context);
     context.notes = await notePrompt(db, projectId);
     context.mcp = await openMcp(db, projectId);
     const answer = await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
@@ -297,6 +299,20 @@ async function loadRepoFile(sandbox: Workspace, workspace: string): Promise<Repo
     } catch {
       // Missing or unreadable.
     }
+  }
+}
+
+async function loadRepoMap({ db, sandbox, projectId, workspace, signal }: RunContext) {
+  try {
+    const command = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+    const { exitCode, stdout } = await sandbox.exec(workspace, command, { signal });
+    if (exitCode !== 0) return undefined;
+    // Before the map is cut, which could otherwise split a secret.
+    const { scrub } = await projectEnv(db, projectId);
+    return repoMap(scrub(String(stdout)));
+  } catch {
+    // Agents can still explore on their own.
+    return undefined;
   }
 }
 

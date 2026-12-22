@@ -227,10 +227,20 @@ describe("runs", () => {
     const run = await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "plan it", mode: "plan" });
     await run.done;
     expect(files.get("a.txt")).toBe("hello world");
-    expect(sandbox.exec).not.toHaveBeenCalled();
+    // Only the file list for the map.
+    expect(vi.mocked(sandbox.exec).mock.calls.map(([, command]) => command[1])).toEqual(["ls-files"]);
     expect((await events()).filter((e) => e.type === "tool_result" && !e.ok)).toHaveLength(3);
     expect(Object.keys(fake.requests[2].tools!)).toEqual(["list", "read", "search", "git_status"]);
     expect(await events()).toContainEqual(expect.objectContaining({ type: "plan", content: "1. Change a.txt." }));
+  });
+
+  it("shows agents where the files are, except the reviewer", async () => {
+    const exec = sandbox.exec;
+    sandbox.exec = async (id, command, options) =>
+      command[1] === "ls-files" ? ({ stdout: "src/a.ts\0", stderr: "", exitCode: 0 } as never) : exec(id, command, options);
+    const fake = script(delegate("reviewer"), say("fine"), say("done"));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "go" })).done;
+    expect(fake.requests.map((r) => r.instructions!.includes("> src/ a.ts"))).toEqual([true, false, true]);
   });
 
   it("puts the sets, the repository file and custom text in order", async () => {
@@ -267,7 +277,8 @@ describe("runs", () => {
   });
 
   it("stops the sandbox command and keeps files already written", async () => {
-    sandbox.exec = (_, __, options) => new Promise((_, reject) => {
+    sandbox.exec = (_, command, options) => new Promise((_, reject) => {
+      if (command[1] === "ls-files") return reject(new Error("no file list"));
       options!.signal!.addEventListener("abort", () => reject(options!.signal!.reason));
       stopRun(ids.projectId);
     });
