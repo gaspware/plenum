@@ -12,7 +12,7 @@ type Project = { id: string; workingBranch: string };
 export class ChangesError extends Error {}
 
 /** The repository is writable by agents, so none of its hooks or helper programs run here. */
-const GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgsign=false"];
+export const GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgsign=false"];
 
 /** Stages everything into a throwaway index, so new files show and the real index stays untouched. */
 const DIFF_SCRIPT = `
@@ -25,7 +25,7 @@ git -c core.hooksPath=/dev/null -c core.fsmonitor=false add -A
 git -c core.fsmonitor=false diff --cached --no-color --no-ext-diff --no-textconv HEAD --
 `;
 
-async function run(sandbox: ChangesSandbox, projectId: string, command: string[], stdin?: string) {
+export async function run(sandbox: ChangesSandbox, projectId: string, command: string[], stdin?: string) {
   const result = await sandbox.exec(projectId, command, stdin === undefined ? {} : { stdin: Buffer.from(stdin) });
   if (result.exitCode !== 0) {
     throw new ChangesError(result.stderr.toString().trim() || result.stdout.toString().trim() || "Git failed");
@@ -34,7 +34,7 @@ async function run(sandbox: ChangesSandbox, projectId: string, command: string[]
 }
 
 /** Holds the write lock and checks that the workspace is still on the working branch. */
-async function onWorkingBranch<T>(sandbox: ChangesSandbox, project: Project, task: () => Promise<T>) {
+export async function onWorkingBranch<T>(sandbox: ChangesSandbox, project: Project, task: () => Promise<T>) {
   await sandbox.ensure(project.id);
   return withWriteLock(project.id, async () => {
     const head = await run(sandbox, project.id, [...GIT, "branch", "--show-current"]);
@@ -75,16 +75,17 @@ export async function commitAuthor(db: Db, userId: string, client: GitHubClient)
   }
 }
 
+/** Environment variables outrank any identity set in the repository's own config. */
+export const asAuthor = (author: Author) => [
+  "env",
+  `GIT_AUTHOR_NAME=${author.name}`, `GIT_AUTHOR_EMAIL=${author.email}`,
+  `GIT_COMMITTER_NAME=${author.name}`, `GIT_COMMITTER_EMAIL=${author.email}`,
+];
+
 export function commitChanges(sandbox: ChangesSandbox, project: Project, author: Author, message: string) {
-  // Environment variables outrank any identity set in the repository's own config.
-  const identity = [
-    "env",
-    `GIT_AUTHOR_NAME=${author.name}`, `GIT_AUTHOR_EMAIL=${author.email}`,
-    `GIT_COMMITTER_NAME=${author.name}`, `GIT_COMMITTER_EMAIL=${author.email}`,
-  ];
   return onWorkingBranch(sandbox, project, async () => {
     await run(sandbox, project.id, [...GIT, "add", "-A"]);
-    await run(sandbox, project.id, [...identity, ...GIT, "commit", "--quiet", "-F", "-"], message);
+    await run(sandbox, project.id, [...asAuthor(author), ...GIT, "commit", "--quiet", "-F", "-"], message);
     const head = await run(sandbox, project.id, [...GIT, "rev-parse", "--short", "HEAD"]);
     return head.stdout.toString().trim();
   });

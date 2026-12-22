@@ -8,6 +8,7 @@ import { findConversation } from "@/lib/runs/engine";
 
 import { Changes } from "./changes";
 import { Chat } from "./chat";
+import { Publish } from "./publish";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ export default async function Workspace({ params }: PageProps<"/projects/[id]">)
         <Link className="underline" href="/">Projects</Link>
       </header>
       <Changes projectId={project.id} />
+      <Publish projectId={project.id} />
       <Chat projectId={project.id} initialConversationId={conversation?.id} />
     </main>
   );
