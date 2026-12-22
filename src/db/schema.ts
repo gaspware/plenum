@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { InstructionSettings } from "../lib/agents/instructions";
+import type { McpTool } from "@/lib/mcp/rules";
 
 const id = () => uuid().primaryKey().defaultRandom();
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
@@ -178,6 +179,28 @@ export const projectVariables = pgTable(
     value: text().notNull(),
     /** A secret is never shown again, and is removed from everything sent to a model. */
     secret: boolean().notNull(),
+  },
+  (t) => [unique().on(t.projectId, t.name)],
+);
+
+/** A remote MCP server a project's agents may use. */
+export const mcpServers = pgTable(
+  "mcp_servers",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    /** Short, and part of the tool names the model sees. */
+    name: text().notNull(),
+    url: text().notNull(),
+    transport: text().$type<"http" | "sse">().notNull(),
+    /** The header that carries the credential. Null when the server needs none. */
+    headerName: text(),
+    /** The header's value, encrypted with APP_ENCRYPTION_KEY. */
+    secret: text(),
+    enabled: boolean().notNull().default(true),
+    /** As listed at the last connect, so a run never picks up a changed definition unseen. */
+    tools: jsonb().$type<McpTool[]>().notNull().default([]),
+    createdAt: createdAt(),
   },
   (t) => [unique().on(t.projectId, t.name)],
 );

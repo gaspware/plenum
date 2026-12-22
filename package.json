@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.127",
+    "@ai-sdk/mcp": "^2.0.121",
     "@ai-sdk/openai": "^4.0.143",
     "@ai-sdk/openai-compatible": "^3.0.111",
     "@codemirror/lang-css": "^6.3.1",

@@ -9,6 +9,7 @@ import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { redact } from "@/lib/agents/redact";
+import { openMcp } from "@/lib/mcp";
 import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
 import { MAX_IMAGES } from "@/lib/images/shared";
 import { projectEnv } from "@/lib/variables";
@@ -163,6 +164,7 @@ async function execute(context: RunContext, message: string, { after, quiet }: R
       : message;
     await appendHistory(db, conversationId, [{ role: "user", content }]);
     context.repoFile = await loadRepoFile(sandbox, projectId);
+    context.mcp = await openMcp(db, projectId);
     const answer = await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
     if (context.mode === "plan") await emit(db, conversationId, { type: "plan", content: redact((await projectEnv(db, projectId)).scrub(answer)) });
     signal.throwIfAborted();
@@ -176,6 +178,7 @@ async function execute(context: RunContext, message: string, { after, quiet }: R
       await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}` });
     }
   }
+  await context.mcp?.close();
   if (checkpoint) await recordChanges(context, checkpoint);
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
