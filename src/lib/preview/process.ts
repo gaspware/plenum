@@ -31,7 +31,11 @@ export async function startPreview(
 ) {
   // The command and port belong to the project; the app runs in the checkout.
   await db.update(projects).set({ previewCommand: command, previewPort: port }).where(eq(projects.id, project.id));
-  const projectId = project.workspace ?? project.id;
+  await launchPreview(sandbox, project.workspace ?? project.id, command, port, env);
+}
+
+/** Starts, or restarts, the app in a checkout. */
+export async function launchPreview(sandbox: Workspace, projectId: string, command: string, port: number, env: string[] = []) {
   await sandbox.ensure(projectId);
   // The project's variables come last, so they win over these defaults.
   const result = await sandbox.exec(projectId, ["sh", "-c", START, command], {

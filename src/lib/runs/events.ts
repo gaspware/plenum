@@ -20,6 +20,8 @@ export type RunEvent =
   | ({ type: "tool"; tool: string; input: string } & Speaker)
   | ({ type: "tool_result"; ok: boolean; output: string } & Speaker)
   | { type: "notice"; text: string }
+  /** What an agent saw in its browser. The image is stored like an attached one. */
+  | ({ type: "screenshot"; imageId: string; path: string; screen: "desktop" | "phone"; width: number; height: number } & Speaker)
   /** An agent saved a project note, or changed one. */
   | ({ type: "memory"; noteId: string; kind: Kind; text: string; previous?: { kind: Kind; text: string } } & Speaker)
   /** What a run changed. `files` is capped; `total` counts them all. */

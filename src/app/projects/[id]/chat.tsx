@@ -257,6 +257,22 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
               />
             );
           }
+          if (e.type === "screenshot") {
+            const name = `Screenshot of ${e.path}`;
+            return (
+              <li key={e.id} className="space-y-1">
+                <p className="text-muted-foreground truncate text-xs">
+                  {e.agent} looked at {e.path}{e.screen === "phone" && " on a phone screen"}
+                </p>
+                {/* The shape is set up front, so the list does not jump when the image loads. */}
+                <Thumbnail
+                  name={name} src={`/api/projects/${projectId}/images/${e.imageId}`}
+                  onReuse={() => void attachAgain(e.imageId, name)}
+                  className={e.screen === "phone" ? "aspect-[390/844] h-56" : "aspect-[1024/640] w-full max-w-sm"}
+                />
+              </li>
+            );
+          }
           if (e.type === "memory") return <MemoryCard key={e.id} projectId={projectId} event={e} {...memory} />;
           if (e.type === "user" && e.images) {
             return (
@@ -468,6 +484,7 @@ function Entry({ event, files }: { event: StoredEvent; files: FileLinks }) {
     // RunChanges and MemoryCard show these.
     case "changes":
     case "memory":
+    case "screenshot":
     // Tool calls are Steps. PlanApproval offers the plan, which is already listed as an answer.
     case "tool":
     case "plan":

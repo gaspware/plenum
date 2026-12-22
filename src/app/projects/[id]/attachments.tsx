@@ -127,12 +127,14 @@ export function AttachButton({ onPick }: { onPick: (files: File[]) => void }) {
 }
 
 /** A thumbnail that opens at full size. */
-export function Thumbnail({ src, name, onReuse }: { src: string; name: string; onReuse?: () => void }) {
+export function Thumbnail({ src, name, onReuse, className = "size-16" }: {
+  src: string; name: string; onReuse?: () => void; className?: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <>
       <button type="button" aria-label={`View ${name}`} title={name} onClick={() => dialog.current?.showModal()}
-        className="focus-visible:ring-ring block size-16 overflow-hidden rounded-md border focus-visible:ring-2 focus-visible:outline-none">
+        className={`focus-visible:ring-ring block overflow-hidden rounded-md border focus-visible:ring-2 focus-visible:outline-none ${className}`}>
         {/* Data URLs and private files, which next/image cannot optimize. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={name} className="bg-background size-full object-contain" />
