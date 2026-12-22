@@ -67,6 +67,11 @@ The workspace's **Preview** tab runs a project's app in its sandbox and shows it
 
 Only the project's owner, signed in to Plenum, can open a preview. Traffic reaches the sandbox through `docker exec`, so the firewall and networks stay as they are. All projects share the preview origin: opening another project's preview clears the previous app's browser storage, and one project's preview works at a time per browser. Service workers are refused.
 
+## Server page
+
+The owner finds health checks (sandbox firewall, webhooks, disk, backups) and each checkout's disk usage at
+**Settings > Server** (`/server`). Disk usage needs `SYSTEM=1` on the socket proxy, which the compose files set.
+
 ## Health endpoint
 
 `GET /api/health` returns `200 {"status":"ok"}`, or `503` when the database is unreachable.
@@ -141,9 +146,10 @@ plan for that many times `SANDBOX_MEMORY_MB`; further tasks wait. A sandbox unus
 ## Backups
 
 The owner manages database backups at **Settings > Database backups** (`/backups`): a daily `pg_dump`
-(on by default, 03:00 UTC, newest 7 kept), backups on demand, downloads, and a test restore into a
-throwaway database that never touches live data. Files are in the `backups` volume. It is on the same
-server as the database, so download copies, or copy the volume elsewhere, to survive losing the server.
+(on by default, 03:00 UTC, newest 7 kept), backups on demand, downloads, copies to S3-compatible storage, and a test
+restore into a throwaway database that never touches live data. Files are in the `backups` volume. It is on the same
+server as the database, so set up **Off-server storage** (any S3-compatible bucket) there, or download copies, to
+survive losing the server.
 Coolify's scheduled backups do not cover a database inside a Docker Compose application.
 
 Not in a database backup:
