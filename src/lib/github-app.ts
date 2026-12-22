@@ -18,6 +18,13 @@ export interface GitHubAppClient {
   revokeToken(token: string): Promise<void>;
 }
 
+export type FailedCheck = { name: string; log: string };
+
+export interface CiClient {
+  /** The commit's failed checks, each with the end of its log or its summary. */
+  failedChecks(installationId: number, repositoryId: number, repository: string, sha: string): Promise<FailedCheck[]>;
+}
+
 export interface PublishClient extends GitHubAppClient {
   /** An installation token that can write one repository's contents. */
   createPushToken(installationId: number, repositoryId: number): Promise<string>;
@@ -74,7 +81,7 @@ async function pages<T>(path: string, token: string, key: string): Promise<T[]> 
   }
 }
 
-async function installationToken(installationId: number, repositoryId: number, contents: "read" | "write") {
+async function installationToken(installationId: number, repositoryId: number, permissions: Record<string, string>) {
   const { GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY } = process.env;
   if (!GITHUB_APP_ID || !GITHUB_APP_PRIVATE_KEY) {
     throw new Error("Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY");
@@ -82,12 +89,25 @@ async function installationToken(installationId: number, repositoryId: number, c
   const { token } = await api(
     `/app/installations/${installationId}/access_tokens`,
     appJwt(GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY),
-    { method: "POST", body: { repository_ids: [repositoryId], permissions: { contents } } },
+    { method: "POST", body: { repository_ids: [repositoryId], permissions } },
   );
   return token as string;
 }
 
-export const githubApp: PublishClient = {
+const MAX_CHECKS = 3;
+export const FAILED_CONCLUSIONS = ["failure", "timed_out", "startup_failure"];
+
+/** The end of an Actions job log, where the error usually is. Empty when GitHub no longer has it. */
+async function jobLog(repository: string, jobId: number, token: string) {
+  // The redirect to the log's storage drops the Authorization header.
+  const response = await fetch(`https://api.github.com/repos/${repository}/actions/jobs/${jobId}/logs`, {
+    signal: AbortSignal.timeout(30_000),
+    headers: { Authorization: `Bearer ${token}`, "User-Agent": "Plenum" },
+  });
+  return response.ok ? (await response.text()).slice(-6_000) : "";
+}
+
+export const githubApp: PublishClient & CiClient = {
   async listRepositories(userToken) {
     const installations = await pages<{ id: number; suspended_at: string | null }>(
       "/user/installations",
@@ -114,8 +134,26 @@ export const githubApp: PublishClient = {
     return lists.flat().sort((a, b) => a.fullName.localeCompare(b.fullName));
   },
 
-  createCloneToken: (installationId, repositoryId) => installationToken(installationId, repositoryId, "read"),
-  createPushToken: (installationId, repositoryId) => installationToken(installationId, repositoryId, "write"),
+  createCloneToken: (installationId, repositoryId) => installationToken(installationId, repositoryId, { contents: "read" }),
+  createPushToken: (installationId, repositoryId) => installationToken(installationId, repositoryId, { contents: "write" }),
+
+  async failedChecks(installationId, repositoryId, repository, sha) {
+    const token = await installationToken(installationId, repositoryId, { actions: "read", checks: "read" });
+    try {
+      const { check_runs } = await api(`/repos/${repository}/commits/${sha}/check-runs?per_page=100`, token);
+      const failed = (check_runs as {
+        id: number; name: string; conclusion: string | null; app: { slug: string } | null;
+        output: { title: string | null; summary: string | null; text: string | null };
+      }[]).filter((run) => FAILED_CONCLUSIONS.includes(run.conclusion ?? ""));
+      return await Promise.all(failed.slice(0, MAX_CHECKS).map(async (run) => {
+        const { title, summary, text } = run.output;
+        const log = run.app?.slug === "github-actions" ? await jobLog(repository, run.id, token) : "";
+        return { name: run.name, log: log || [title, summary, text].filter(Boolean).join("\n").slice(0, 4_000) };
+      }));
+    } finally {
+      await this.revokeToken(token).catch((e: Error) => console.error("Token revoke failed:", e.message));
+    }
+  },
 
   async findPullRequest(userToken, repository, branch) {
     const head = encodeURIComponent(`${repository.split("/")[0]}:${branch}`);

@@ -16,7 +16,13 @@ import { emit } from "./events";
 import { appendHistory, compactHistory, loadHistory } from "./history";
 import type { Mode, Workspace } from "./tools";
 
-export type RunDeps = { db: Db; sandbox?: Workspace; client?: ModelClient };
+export type RunDeps = {
+  db: Db;
+  sandbox?: Workspace;
+  client?: ModelClient;
+  /** Runs after the agents succeed, while the project is still busy. A throw fails the run. */
+  after?: (signal: AbortSignal) => Promise<void>;
+};
 
 export class RunActiveError extends Error {
   constructor() {
@@ -27,7 +33,10 @@ export class RunActiveError extends Error {
 
 type Claim = { controller: AbortController; ended: Promise<void>; end: () => void };
 
-const shared = globalThis as { plenumRuns?: Map<string, Claim> };
+const shared = globalThis as {
+  plenumRuns?: Map<string, Claim>;
+  plenumIdle?: (projectId: string) => void;
+};
 /** What holds each project in this process: a run, or its deletion. */
 const active = (shared.plenumRuns ??= new Map());
 
@@ -51,6 +60,11 @@ export async function holdProject(projectId: string) {
     await held.ended;
   }
   return claim(projectId).end;
+}
+
+/** Called whenever a run ends, for work that was waiting on the project. */
+export function onIdle(listener: (projectId: string) => void) {
+  shared.plenumIdle = listener;
 }
 
 export async function findConversation(db: Db, projectId: string, id?: string) {
@@ -93,12 +107,15 @@ export async function startRun(
     end();
     throw error;
   }
-  const done = execute(context, message).finally(end);
+  const done = execute(context, message, deps.after).finally(() => {
+    end();
+    shared.plenumIdle?.(projectId);
+  });
   done.catch((error: Error) => console.error("Run could not be closed:", error.message));
   return { runId: context.runId, conversationId: context.conversationId, done };
 }
 
-async function execute(context: RunContext, message: string) {
+async function execute(context: RunContext, message: string, after?: RunDeps["after"]) {
   const { db, sandbox, projectId, userId, runId, conversationId, signal } = context;
   let status: "done" | "stopped" | "failed" = "done";
   try {
@@ -111,6 +128,8 @@ async function execute(context: RunContext, message: string) {
     context.repoFile = await loadRepoFile(sandbox, projectId);
     const answer = await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
     if (context.mode === "plan") await emit(db, conversationId, { type: "plan", content: redact(answer) });
+    signal.throwIfAborted();
+    await after?.(signal);
   } catch (error) {
     status = signal.aborted ? "stopped" : "failed";
     if (!signal.aborted) {

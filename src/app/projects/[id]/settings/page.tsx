@@ -60,6 +60,10 @@ export default async function ProjectSettings({ params }: PageProps<"/projects/[
             placeholder="Suggested from the repository when empty" className={field}
           />
         </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" name="autoRepair" defaultChecked={project.autoRepair} />
+          Repair failing CI automatically (commits and pushes to {project.workingBranch})
+        </label>
         {slots.map((slot) => (
           <fieldset key={slot.slot} className="grid gap-2 sm:grid-cols-3">
             <legend className="font-semibold capitalize">{slot.slot}</legend>

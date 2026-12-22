@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 
 import { Changes } from "./changes";
 import { Chat } from "./chat";
+import { CiNotice, CiPanel, useCi } from "./ci";
 import { Editor } from "./editor";
 import { FileTree, useFiles } from "./files";
 import { Publish } from "./publish";
@@ -23,7 +24,7 @@ import { Terminal } from "./terminal";
 /** What a narrow screen shows, one at a time. */
 const MOBILE = ["files", "editor", "terminal", "chat"] as const;
 /** The tabs of the editor area. */
-const VIEWS = ["editor", "plan", "changes", "github"] as const;
+const VIEWS = ["editor", "plan", "changes", "github", "ci"] as const;
 const MAX_RECENT = 10;
 
 type Props = { projectId: string; repository: string; branch: string; conversations: { id: string; title: string }[] };
@@ -38,6 +39,7 @@ export function Workspace({ projectId, repository, branch, conversations }: Prop
   const [hasPlan, setHasPlan] = useState(false);
   const terminalInput = useRef<HTMLInputElement>(null);
   const { listing, error } = useFiles(projectId);
+  const ci = useCi(projectId);
 
   const recentKey = `plenum:recent:${projectId}`;
   const recent = useStored<string[]>(recentKey, []);
@@ -120,7 +122,7 @@ export function Workspace({ projectId, repository, branch, conversations }: Prop
                   key={name} type="button" role="tab" aria-selected={view === name} onClick={() => setView(name)}
                   className="aria-selected:border-foreground border-b-2 border-transparent px-2 py-1 text-sm capitalize"
                 >
-                  {name === "github" ? "GitHub" : name}{name === "plan" && hasPlan && " •"}
+                  {name === "github" ? "GitHub" : name === "ci" ? "CI" : name}{name === "plan" && hasPlan && " •"}
                 </button>
               ))}
             </div>
@@ -150,6 +152,9 @@ export function Workspace({ projectId, repository, branch, conversations }: Prop
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "github" && "hidden")}>
               <Publish projectId={projectId} active={view === "github"} />
             </div>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "ci" && "hidden")}>
+              <CiPanel projectId={projectId} failures={ci.failures} />
+            </div>
           </section>
           <ResizeHandle label="Terminal height" axis="y" direction={-1} size={terminalHeight} min={96} max={640}
             onResize={(size) => writeStored("plenum:size:terminal", size)} />
@@ -166,6 +171,7 @@ export function Workspace({ projectId, repository, branch, conversations }: Prop
           />
         </section>
       </div>
+      <CiNotice text={ci.notice} onDismiss={ci.dismiss} />
       {quickOpen && <QuickOpen paths={listing?.paths ?? []} onOpen={open} onClose={() => setQuickOpen(false)} />}
     </main>
   );

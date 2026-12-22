@@ -4,5 +4,7 @@ export async function register() {
     await runMigrations();
     const { recoverRuns } = await import("./lib/runs/recover");
     await recoverRuns();
+    const { startRepairs } = await import("./lib/ci/repair");
+    await startRepairs();
   }
 }
