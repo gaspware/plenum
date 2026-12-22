@@ -24,6 +24,8 @@
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
+  --chart: #2a78d6;
+  --warning: #c98500;
 }
 
 .dark {
@@ -46,6 +48,8 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
+  --chart: #3987e5;
+  --warning: #fab219;
 }
 
 @theme inline {
@@ -67,6 +71,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-chart: var(--chart);
+  --color-warning: var(--warning);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
 }

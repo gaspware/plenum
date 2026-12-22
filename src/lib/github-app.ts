@@ -26,6 +26,25 @@ export interface BranchClient {
   listBranches(userToken: string, repository: string): Promise<string[]>;
 }
 
+/** An account the app is installed on, where a repository could be created. */
+export type Owner = {
+  installationId: number;
+  login: string;
+  organization: boolean;
+  /** Whether the installation has a permission that allows creating repositories. */
+  canCreate: boolean;
+  /** The installation's settings on GitHub, where new permissions are accepted. */
+  settingsUrl: string;
+};
+
+export type NewRepository = { name: string; description: string; private: boolean };
+
+export interface RepositoryCreator {
+  listOwners(userToken: string): Promise<Owner[]>;
+  /** Created as the user, with a first commit so there is a branch to work from. Resolves to its id and name. */
+  createRepository(userToken: string, owner: Owner, repository: NewRepository): Promise<{ id: number; fullName: string }>;
+}
+
 export type FailedCheck = { name: string; log: string };
 
 export interface CiClient {
@@ -165,7 +184,7 @@ async function jobLog(repository: string, jobId: number, token: string) {
   return response.ok ? (await response.text()).slice(-6_000) : "";
 }
 
-export const githubApp: PublishClient & CiClient & IssueClient & BranchClient = {
+export const githubApp: PublishClient & CiClient & IssueClient & BranchClient & RepositoryCreator = {
   async appSlug() {
     return (slug ??= (await asApp("/app")).slug as string);
   },
@@ -224,6 +243,28 @@ export const githubApp: PublishClient & CiClient & IssueClient & BranchClient = 
       if (batch.length < 100) break;
     }
     return names;
+  },
+
+  async listOwners(userToken) {
+    const installations = await pages<{
+      id: number; suspended_at: string | null; html_url: string;
+      account: { login: string; type: string }; permissions: Record<string, string>;
+    }>("/user/installations", userToken, "installations");
+    return installations
+      .filter((installation) => !installation.suspended_at)
+      .map(({ id, account, permissions, html_url }) => ({
+        installationId: id,
+        login: account.login,
+        organization: account.type === "Organization",
+        canCreate: permissions.repository_creation === "write" || permissions.administration === "write",
+        settingsUrl: html_url,
+      }));
+  },
+
+  async createRepository(userToken, owner, repository) {
+    const path = owner.organization ? `/orgs/${owner.login}/repos` : "/user/repos";
+    const created = await api(path, userToken, { method: "POST", body: { ...repository, auto_init: true } });
+    return { id: created.id, fullName: created.full_name };
   },
 
   async listRepositories(userToken) {

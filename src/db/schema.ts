@@ -259,13 +259,18 @@ export const runs = pgTable("runs", {
   createdAt: createdAt(),
 }, (t) => [uniqueIndex().on(t.projectId).where(sql`${t.status} = 'running'`)]);
 
-/** One row per model call. Written with estimates before the call, then settled. */
+/**
+ * One row per model call. Written with estimates before the call, then settled. Kept after its project is
+ * deleted, so that deleting one does not free up the monthly cap; hence no project or run foreign key.
+ */
 export const modelUsage = pgTable(
   "model_usage",
   {
     id: id(),
-    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
-    runId: uuid().notNull().references(() => runs.id, { onDelete: "cascade" }),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    projectId: uuid().notNull(),
+    repository: text().notNull(),
+    runId: uuid().notNull(),
     slot: agentSlot().notNull(),
     provider: text().notNull(),
     model: text().notNull(),
@@ -275,8 +280,15 @@ export const modelUsage = pgTable(
     costUsd: doublePrecision(),
     createdAt: createdAt(),
   },
-  (t) => [index().on(t.projectId), index().on(t.runId)],
+  (t) => [index().on(t.projectId), index().on(t.runId), index().on(t.userId, t.createdAt)],
 );
+
+/** Monthly caps over all of a user's projects. No row or null means no cap. */
+export const accountLimits = pgTable("account_limits", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  monthlyUsd: doublePrecision(),
+  monthlyTokens: bigint({ mode: "number" }),
+});
 
 export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair"]);
 

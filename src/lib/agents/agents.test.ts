@@ -7,7 +7,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db";
 import * as schema from "@/db/schema";
 
-import { BudgetError, countSubagentCall, createRun, DEFAULT_LIMITS, saveLimits, usageTotals } from "./budget";
+import {
+  BudgetError, countSubagentCall, createRun, DEFAULT_LIMITS, saveAccountLimits, saveLimits, usageTotals,
+} from "./budget";
 import { callAgent, MissingKeyError, ProviderError, type AgentCall } from "./call";
 import type { ModelClient, ModelResponse } from "./client";
 import { deleteModelKey, getCredential, keySources, saveEndpoint, saveModelKey } from "./keys";
@@ -131,6 +133,29 @@ describe("usage and budgets", () => {
     const client = fake();
     await expect(callAgent(db, call, client)).rejects.toMatchObject({ name: "BudgetError", limit });
     expect(client).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["monthly cost cap", { monthlyUsd: 0.000001, monthlyTokens: null }],
+    ["monthly token cap", { monthlyUsd: null, monthlyTokens: 100 }],
+  ])("stops before the call at the %s", async (limit, caps) => {
+    await saveAccountLimits(db, call.userId, caps);
+    const client = fake();
+    await expect(callAgent(db, call, client)).rejects.toMatchObject({ name: "BudgetError", limit });
+    expect(client).not.toHaveBeenCalled();
+  });
+
+  it("counts other and deleted projects toward the monthly cap, but not earlier months", async () => {
+    const row = {
+      userId: call.userId, projectId: crypto.randomUUID(), repository: "a/gone", runId: crypto.randomUUID(),
+      slot: "scout" as const, provider: "openai-compatible", model: "local", inputTokens: 50_000,
+      outputTokens: 0, costUsd: null,
+    };
+    await db.insert(schema.modelUsage).values({ ...row, createdAt: new Date("2020-01-31T23:59:59Z") });
+    await saveAccountLimits(db, call.userId, { monthlyUsd: null, monthlyTokens: 40_000 });
+    await expect(callAgent(db, call, fake())).resolves.toBeDefined();
+    await db.insert(schema.modelUsage).values(row);
+    await expect(callAgent(db, call, fake())).rejects.toMatchObject({ limit: "monthly token cap" });
   });
 
   it("continues once the budget is raised", async () => {

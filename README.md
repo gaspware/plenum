@@ -75,6 +75,7 @@ Create a GitHub App (Settings → Developer settings → GitHub Apps) named Plen
 - Webhook URL: `APP_URL` + `/api/github/webhook`, with a secret
 - Keep "Expire user authorization tokens" enabled
 - Repository permissions: Contents, Pull requests and Issues (read and write); Metadata, Checks, Commit statuses and Actions (read). No Workflows access.
+- Optional: Repository creation (read and write), to create repositories from the New project page. Each existing installation has to accept it.
 - Events: check suite, check run, workflow run, status, issue comment, pull request review comment
 - Generate a private key, and install the app on the repositories Plenum should work on
 
