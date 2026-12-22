@@ -27,22 +27,25 @@ For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm tes
 
 ## Deploy on Coolify
 
-1. Create an application from the `gaspware/plenum` repository, branch `main`, with the **Docker Compose** build strategy and `/docker-compose.yml`.
-2. Add a domain for the `web` service with the container port, such as `https://plenum.example.com:3000`. Give no other service a domain.
+1. Create an application from the `gaspware/plenum` repository, branch `main`, with the **Docker Compose** build strategy and `/docker-compose.coolify.yml`.
+2. Set the domain of the `web` service, such as `https://plenum.example.com:3000`. Coolify's Traefik serves it with TLS. Give no other service a domain, and leave **Connect to predefined network** off.
 3. Set the environment variables below.
 4. Install the [host firewall](#host-firewall-required) on the server.
 5. Deploy, then check the health endpoint.
 
 | Variable | Value |
 | --- | --- |
-| `APP_URL` | The public URL, without port or trailing slash |
-| `POSTGRES_PASSWORD` | `openssl rand -hex 24` |
-| `DATABASE_URL` | `postgres://plenum:<POSTGRES_PASSWORD>@postgres:5432/plenum` |
-| `APP_ENCRYPTION_KEY` | `openssl rand -base64 32`. Keep a copy: stored keys and tokens cannot be read without it |
 | `ALLOWED_GITHUB_LOGINS` | Comma-separated GitHub logins |
-| `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET` | From the [GitHub App](#github-app-sign-in) |
+| `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | From the [GitHub App](#github-app-sign-in) |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | Optional instance-wide keys. Users can save their own in Settings |
 | `OPENROUTER_BASE_URL` | Optional, for another OpenRouter-compatible endpoint |
+
+Coolify generates the rest and shows them under **Environment Variables**:
+
+- `SERVICE_URL_WEB`: the public URL, from the domain (the app's `APP_URL`).
+- `SERVICE_HEX_64_WEBHOOK`: use it as the GitHub App's webhook secret.
+- `SERVICE_PASSWORD_64_POSTGRES`: the database password.
+- `SERVICE_REALBASE64_32_ENCRYPTION`: the app's `APP_ENCRYPTION_KEY`. Keep a copy: stored keys and tokens cannot be read without it.
 
 Database migrations run when the server starts.
 
@@ -104,7 +107,7 @@ Limits per sandbox: `SANDBOX_MEMORY_MB` (2048), `SANDBOX_CPUS` (2), `SANDBOX_COM
 
 ## Backups
 
-Back up `APP_ENCRYPTION_KEY`, the Postgres volume (users, projects, keys, conversations) and the sandbox workspaces (uncommitted work). Run on the Docker host:
+Back up `APP_ENCRYPTION_KEY` (on Coolify, `SERVICE_REALBASE64_32_ENCRYPTION`), the Postgres volume (users, projects, keys, conversations) and the sandbox workspaces (uncommitted work). Run on the Docker host:
 
 ```sh
 # Database. Find the container with `docker ps --filter name=postgres`.
