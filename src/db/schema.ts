@@ -123,6 +123,10 @@ export const modelKeys = pgTable(
     userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
     provider: text().notNull(),
     apiKey: text().notNull(),
+    /** Only for openai-compatible, whose key may be empty. */
+    baseUrl: text(),
+    /** Model names the user typed, for APIs that cannot list them. */
+    models: text().array().notNull().default([]),
   },
   (t) => [unique().on(t.userId, t.provider)],
 );
