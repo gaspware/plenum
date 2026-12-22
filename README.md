@@ -2,6 +2,54 @@
 
 Self-hosted coding agent web app, developed by Gaspware.
 
+Plenum runs as a Compose stack: the web app, PostgreSQL, a Docker socket proxy and the sandbox image. **It is for a trusted Docker host and trusted users** (see [Sandboxes](#sandboxes)).
+
+## Local Compose
+
+Needs Docker with Compose, on Linux.
+
+```sh
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+cat > .env <<EOF
+POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+DATABASE_URL=postgres://plenum:$POSTGRES_PASSWORD@postgres:5432/plenum
+APP_ENCRYPTION_KEY=$(openssl rand -base64 32)
+APP_URL=http://localhost:3000
+EOF
+printf 'services:\n  web:\n    ports: ["127.0.0.1:3000:3000"]\n' > compose.override.yml
+docker compose up -d --build --wait
+sudo sandbox/firewall.sh
+```
+
+Without the GitHub variables the app starts and shows the setup state.
+
+For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm test`.
+
+## Deploy on Coolify
+
+1. Create an application from the `gaspware/plenum` repository, branch `main`, with the **Docker Compose** build strategy and `/docker-compose.yml`.
+2. Add a domain for the `web` service with the container port, such as `https://plenum.example.com:3000`. Give no other service a domain.
+3. Set the environment variables below.
+4. Install the [host firewall](#host-firewall-required) on the server.
+5. Deploy, then check the health endpoint.
+
+| Variable | Value |
+| --- | --- |
+| `APP_URL` | The public URL, without port or trailing slash |
+| `POSTGRES_PASSWORD` | `openssl rand -hex 24` |
+| `DATABASE_URL` | `postgres://plenum:<POSTGRES_PASSWORD>@postgres:5432/plenum` |
+| `APP_ENCRYPTION_KEY` | `openssl rand -base64 32`. Keep a copy: stored keys and tokens cannot be read without it |
+| `ALLOWED_GITHUB_LOGINS` | Comma-separated GitHub logins |
+| `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET` | From the [GitHub App](#github-app-sign-in) |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | Optional instance-wide keys. Users can save their own in Settings |
+| `OPENROUTER_BASE_URL` | Optional, for another OpenRouter-compatible endpoint |
+
+Database migrations run when the server starts.
+
+## Health endpoint
+
+`GET /api/health` returns `200 {"status":"ok"}`, or `503` when the database is unreachable.
+
 ## GitHub App (sign-in)
 
 Create a GitHub App (Settings → Developer settings → GitHub Apps) named Plenum, developed by Gaspware.
@@ -11,8 +59,14 @@ Create a GitHub App (Settings → Developer settings → GitHub Apps) named Plen
 - Keep "Expire user authorization tokens" enabled
 - Repository permissions: Contents, Pull requests and Issues (read and write); Metadata, Checks, Commit statuses and Actions (read). No Workflows access.
 - Events: check suite, check run, workflow run, status, issue comment, pull request review comment
+- Generate a private key, and install the app on the repositories Plenum should work on
 
-Set `APP_URL`, `APP_ENCRYPTION_KEY` (`openssl rand -base64 32`), `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET` and `ALLOWED_GITHUB_LOGINS` (comma separated). Sign-in stays closed until the allowlist is set. The first allowlisted user to sign in becomes the owner, who can approve other accounts.
+Sign-in stays closed until the allowlist is set. The first allowlisted user to sign in becomes the owner, who can approve other accounts.
+
+### CI repair and mentions
+
+- **CI repair:** a failed check, workflow run or status on a commit that Plenum's agent pushed starts a repair run, up to the project's attempt limit. Failures on other commits start nothing. It needs the Checks, Commit statuses and Actions read permissions.
+- **Mentions:** `@<app-slug>` in an issue, pull request or review comment starts a run only if the author can sign in to Plenum and has write access to the repository. Mentions in quotes and code are ignored.
 
 ## Sandboxes
 
@@ -47,3 +101,19 @@ sudo systemctl daemon-reload && sudo systemctl enable --now plenum-firewall
 Each project uses one Docker network. Docker's default address pools allow about 30; for more, add smaller `default-address-pools` in `/etc/docker/daemon.json`.
 
 Limits per sandbox: `SANDBOX_MEMORY_MB` (2048), `SANDBOX_CPUS` (2), `SANDBOX_COMMAND_TIMEOUT_SECONDS` (600, the maximum).
+
+## Backups
+
+Back up `APP_ENCRYPTION_KEY`, the Postgres volume (users, projects, keys, conversations) and the sandbox workspaces (uncommitted work). Run on the Docker host:
+
+```sh
+# Database. Find the container with `docker ps --filter name=postgres`.
+docker exec <postgres-container> pg_dump -U plenum -Fc plenum > plenum.dump
+
+# Workspaces, one archive per project.
+for v in $(docker volume ls -q --filter label=plenum.project); do
+  docker run --rm -v "$v":/w:ro -v "$PWD":/b alpine:3 tar czf "/b/$v.tar.gz" -C /w .
+done
+```
+
+To restore, use `pg_restore --clean -U plenum -d plenum` for the database, and unpack each archive into a volume of the same name. In Coolify, keep **Delete unused volumes** off.
