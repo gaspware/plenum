@@ -1,0 +1,206 @@
+"use client";
+
+import { css } from "@codemirror/lang-css";
+import { go } from "@codemirror/lang-go";
+import { html } from "@codemirror/lang-html";
+import { javascript } from "@codemirror/lang-javascript";
+import { json } from "@codemirror/lang-json";
+import { markdown } from "@codemirror/lang-markdown";
+import { python } from "@codemirror/lang-python";
+import { yaml } from "@codemirror/lang-yaml";
+import { StreamLanguage } from "@codemirror/language";
+import { shell } from "@codemirror/legacy-modes/mode/shell";
+import { EditorState, Text, type Extension } from "@codemirror/state";
+import { basicSetup, EditorView } from "codemirror";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+
+import { Button } from "@/components/ui/button";
+import type { OpenFile } from "@/lib/files";
+import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
+
+const LANGUAGES: [RegExp, () => Extension][] = [
+  [/\.[cm]?js$|\.jsx$/i, () => javascript({ jsx: true })],
+  [/\.[cm]?ts$/i, () => javascript({ typescript: true })],
+  [/\.tsx$/i, () => javascript({ typescript: true, jsx: true })],
+  [/\.py$/i, python],
+  [/\.json$/i, json],
+  [/\.(md|markdown)$/i, markdown],
+  [/\.ya?ml$/i, yaml],
+  [/\.css$/i, css],
+  [/\.html?$/i, html],
+  [/\.(sh|bash|zsh)$/i, () => StreamLanguage.define(shell)],
+  [/\.go$/i, go],
+];
+
+const MAX_ASK = 45_000;
+
+type Selection = { from: number; to: number; text: string };
+
+type Props = { projectId: string; path: string; onDirty: (dirty: boolean) => void };
+
+export function Editor({ projectId, path, onDirty }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView>(null);
+  /** The content on disk as far as this editor knows. */
+  const saved = useRef<{ doc: Text; version: string }>(null);
+  /** Loads and saves run one at a time, so a slow load cannot undo a save. */
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const actions = useRef<{ save: (overwrite?: boolean) => void; reload: () => void }>(null);
+  const [notice, setNotice] = useState("Loading…");
+  const [dirty, setDirty] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [error, setError] = useState("");
+  const [selection, setSelection] = useState<Selection>();
+  const [question, setQuestion] = useState("");
+
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+
+  useEffect(() => {
+    let closed = false;
+    const url = `/api/projects/${projectId}/file`;
+    const isDirty = () => Boolean(view.current && saved.current && !view.current.state.doc.eq(saved.current.doc));
+    const run = (task: () => Promise<void>) => {
+      queue.current = queue.current.then(task).catch(() => setError("Could not reach the server."));
+    };
+
+    function show(content: string, version: string) {
+      const separator = content.includes("\r\n") ? "\r\n" : "\n";
+      const language = LANGUAGES.find(([pattern]) => pattern.test(path))?.[1];
+      const state = EditorState.create({
+        doc: content,
+        extensions: [
+          basicSetup,
+          EditorState.lineSeparator.of(separator),
+          language?.() ?? [],
+          EditorView.contentAttributes.of({ "aria-label": path }),
+          EditorView.theme({ "&": { maxHeight: "65vh", fontSize: "13px" } }),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) setDirty(isDirty());
+            if (!update.selectionSet && !update.docChanged) return;
+            const { from, to } = update.state.selection.main;
+            const { doc } = update.state;
+            // A selection ending at the start of a line does not include that line.
+            const last = doc.lineAt(to).from === to ? to - 1 : to;
+            setSelection(
+              from === to
+                ? undefined
+                : { from: doc.lineAt(from).number, to: doc.lineAt(last).number, text: update.state.sliceDoc(from, to) },
+            );
+          }),
+        ],
+      });
+      if (view.current) view.current.setState(state);
+      else view.current = new EditorView({ state, parent: host.current! });
+      saved.current = { doc: state.doc, version };
+      setDirty(false);
+      setSelection(undefined);
+    }
+
+    /** `discard` replaces unsaved edits; otherwise a newer version on disk only raises a warning. */
+    const load = (discard: boolean) =>
+      run(async () => {
+        const response = await fetch(`${url}?path=${encodeURIComponent(path)}`);
+        if (closed) return;
+        if (!response.ok) return setError(await response.text());
+        const file = (await response.json()) as OpenFile;
+        if (closed) return;
+        setError("");
+        if ("notice" in file) {
+          view.current?.destroy();
+          view.current = saved.current = null;
+          setDirty(false);
+          setSelection(undefined);
+          return setNotice(file.notice);
+        }
+        if (!discard && file.version === saved.current?.version) return;
+        if (!discard && isDirty()) return setConflict(true);
+        setNotice("");
+        setConflict(false);
+        show(file.content, file.version);
+      });
+
+    const save = (overwrite = false) =>
+      run(async () => {
+        if (!view.current || !saved.current) return;
+        const { doc } = view.current.state;
+        const content = view.current.state.sliceDoc();
+        const response = await fetch(url, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ path, content, version: overwrite ? undefined : saved.current.version }),
+        });
+        if (response.status === 409) return setConflict(true);
+        if (!response.ok) return setError(await response.text());
+        saved.current = { doc, version: (await response.json()).version };
+        setError("");
+        setConflict(false);
+        setDirty(isDirty());
+      });
+
+    actions.current = { save, reload: () => load(true) };
+    load(false);
+    const refresh = () => load(false);
+    const warn = (event: BeforeUnloadEvent) => isDirty() && event.preventDefault();
+    window.addEventListener(FILES_CHANGED, refresh);
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      closed = true;
+      window.removeEventListener(FILES_CHANGED, refresh);
+      window.removeEventListener("beforeunload", warn);
+      view.current?.destroy();
+      view.current = saved.current = null;
+    };
+  }, [projectId, path]);
+
+  function ask(event: FormEvent) {
+    event.preventDefault();
+    if (!selection) return;
+    const { from, to, text } = selection;
+    if (text.length > MAX_ASK) return setError("The selection is too long to send.");
+    // A fence longer than any run of backticks in the selection.
+    const fence = "`".repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
+    const message =
+      `${question.trim().slice(0, 4000) || "Explain this code."}\n\n` +
+      `Selected from ${path}, lines ${from}-${to}:\n${fence}\n${text}\n${fence}`;
+    window.dispatchEvent(new CustomEvent(ASK_AI, { detail: message }));
+    setQuestion("");
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2 text-sm">
+        <span className="truncate font-mono">{path}{dirty && " •"}</span>
+        <Button
+          type="button" size="sm" variant="outline" className="ml-auto"
+          disabled={!dirty} onClick={() => actions.current?.save()}
+        >
+          Save
+        </Button>
+      </div>
+      {conflict && (
+        <div role="alert" className="border-destructive flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm">
+          <span>This file changed in the sandbox since you opened it.</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => actions.current?.reload()}>
+            Reload and lose my edits
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => actions.current?.save(true)}>
+            Overwrite
+          </Button>
+        </div>
+      )}
+      {error && <p role="alert" className="text-destructive text-sm">{error}</p>}
+      {notice && <p className="text-muted-foreground text-sm">{notice}</p>}
+      <div ref={host} className="overflow-hidden rounded-md border empty:hidden" />
+      {selection && (
+        <form onSubmit={ask} className="flex gap-2">
+          <input
+            aria-label="Question about the selection" placeholder="Question (optional)"
+            value={question} onChange={(e) => setQuestion(e.target.value)}
+            className="grow rounded-md border px-2 text-sm"
+          />
+          <Button type="submit" size="sm">Ask AI about lines {selection.from}-{selection.to}</Button>
+        </form>
+      )}
+    </div>
+  );
+}

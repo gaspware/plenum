@@ -1,5 +1,5 @@
 /** One long-lived container per project, on its own network, with the repository on a volume. */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { sandboxConfig, type SandboxConfig } from "./config";
 import { Docker, type ExecResult } from "./docker";
@@ -13,6 +13,16 @@ const MAX_OUTPUT_BYTES = 1024 * 1024;
 export const RECORD_GROUP = 'echo "$PPID" > "$0"; exec "$@"';
 export const KILL_GROUP = 'for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$0" ] && break; sleep 0.2; done; kill -s KILL -- "-$(cat "$0")"';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Identifies a file's content, so a save can tell whether it changed since it was read. */
+export const fileVersion = (content: Buffer) => createHash("sha256").update(content).digest("hex");
+
+export class ConflictError extends Error {
+  constructor() {
+    super("The file changed since it was read. Read it again.");
+    this.name = "ConflictError";
+  }
+}
 
 export function sandboxNames(projectId: string) {
   if (!UUID.test(projectId)) throw new Error("Invalid project id");
@@ -141,11 +151,16 @@ export class Sandboxes {
     return result.stdout;
   }
 
-  async writeFile(projectId: string, file: string, content: string | Buffer): Promise<void> {
+  /** With `expected`, writes only if the file still has that version. */
+  async writeFile(projectId: string, file: string, content: string | Buffer, expected?: string): Promise<void> {
     const data = Buffer.from(content);
     if (data.length > MAX_FILE_BYTES) throw new Error("File is too large");
     const command = ["node", FSOP, "write", WORKSPACE, workspacePath(file), String(data.length)];
     await withWriteLock(projectId, async () => {
+      if (expected !== undefined) {
+        const current = await this.readFile(projectId, file).catch(() => null);
+        if (!current || fileVersion(current) !== expected) throw new ConflictError();
+      }
       const result = await this.exec(projectId, command, { stdin: data });
       if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not write the file");
     });

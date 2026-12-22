@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
 import type { Message, Partial, StoredEvent } from "@/lib/runs/events";
 
 import { PlanApproval } from "./plan";
@@ -35,6 +36,12 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
     return () => source.close();
   }, [projectId, conversationId]);
 
+  // The file browser reloads after anything that may have changed files.
+  const changed = events.findLast((e) => e.type === "tool_result" || e.type === "status")?.id;
+  useEffect(() => {
+    if (changed) window.dispatchEvent(new Event(FILES_CHANGED));
+  }, [changed]);
+
   async function send(event: FormEvent) {
     event.preventDefault();
     if (await start(draft, planMode ? "plan" : "implement")) setDraft("");
@@ -54,6 +61,16 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
     setConversationId((await response.json()).conversationId);
     return true;
   }
+
+  // Ask AI in the editor. A message that cannot be sent stays in the box.
+  useEffect(() => {
+    const ask = async (event: Event) => {
+      const { detail } = event as CustomEvent<string>;
+      if (!(await start(detail, planMode ? "plan" : "implement"))) setDraft(detail);
+    };
+    window.addEventListener(ASK_AI, ask);
+    return () => window.removeEventListener(ASK_AI, ask);
+  });
 
   return (
     <>
