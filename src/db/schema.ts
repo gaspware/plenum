@@ -76,12 +76,18 @@ export const instructionSets = pgTable("instruction_sets", {
   createdAt: createdAt(),
 });
 
+/** The pull request a waiting message was written on: the run starts on its branch. */
+export type PendingPull = {
+  installationId: number; repositoryId: number; number: number; branch: string; replyTo?: number;
+};
+
 export const conversations = pgTable("conversations", {
   id: id(),
   projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
   title: text().notNull(),
   /** A message waiting for the project to be free, from a GitHub mention. */
   pendingMessage: text(),
+  pendingPull: jsonb().$type<PendingPull>(),
   createdAt: createdAt(),
 });
 

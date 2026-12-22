@@ -64,6 +64,13 @@
       "when": 1797925057957,
       "tag": "0008_easy_the_renegades",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797929816754,
+      "tag": "0009_sad_christian_walker",
+      "breakpoints": true
     }
   ]
 }

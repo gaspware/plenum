@@ -46,7 +46,11 @@ export interface IssueClient {
   appSlug(): Promise<string>;
   /** An installation token that can read and comment on one repository's issues and pull requests. */
   createIssueToken(installationId: number, repositoryId: number): Promise<string>;
+  /** A read-only installation token for one repository. */
+  createCloneToken(installationId: number, repositoryId: number): Promise<string>;
   revokeToken(token: string): Promise<void>;
+  /** The pull request's branch, and whether it lives in another repository. */
+  getPull(token: string, repository: string, number: number): Promise<{ branch: string; fork: boolean }>;
   canWrite(token: string, repository: string, login: string): Promise<boolean>;
   /** The title, body and newest comments of an issue or pull request. `token` may be the user's. */
   getIssue(token: string, repository: string, number: number): Promise<Issue>;
@@ -145,6 +149,12 @@ export const githubApp: PublishClient & CiClient & IssueClient = {
     const { permission } = await api(`/repos/${repository}/collaborators/${encodeURIComponent(login)}/permission`, token);
     // "maintain" is reported as "write".
     return permission === "admin" || permission === "write";
+  },
+
+  async getPull(token, repository, number) {
+    const { head } = await api(`/repos/${repository}/pulls/${number}`, token);
+    // `repo` is null once a fork is deleted.
+    return { branch: head.ref, fork: head.repo?.full_name !== repository };
   },
 
   async getIssue(token, repository, number) {
