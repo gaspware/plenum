@@ -1,0 +1,27 @@
+import { NextResponse } from "next/server";
+
+import { getDb } from "@/db";
+import { removeDevice, saveAlertSettings } from "@/lib/alerts";
+import { emailConfigured, isEmail } from "@/lib/alerts/email";
+import { getCurrentUser } from "@/lib/auth/current-user";
+import { appUrl } from "@/lib/config";
+
+export async function POST(request: Request) {
+  const user = await getCurrentUser();
+  if (!user) return new Response("Forbidden", { status: 403 });
+  const form = await request.formData();
+  const back = (result: string) => NextResponse.redirect(appUrl(`/settings?alerts=${result}#alerts`), 303);
+  const device = String(form.get("remove") ?? "");
+  if (device) {
+    if (/^[0-9a-f-]{36}$/i.test(device)) await removeDevice(getDb(), user.id, { id: device });
+    return back("removed");
+  }
+  const email = String(form.get("email") ?? "").trim();
+  if (email && !isEmail(email)) return back("email");
+  await saveAlertSettings(getDb(), user.id, {
+    finished: form.has("finished"), failed: form.has("failed"), needsYou: form.has("needsYou"),
+    // Without SMTP the field is not shown, so a saved address stays.
+    ...(emailConfigured() && { email: email || null }),
+  });
+  return back("saved");
+}

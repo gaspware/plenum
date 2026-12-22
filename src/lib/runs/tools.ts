@@ -56,13 +56,16 @@ const PLAN_AGENTS: SubagentSlot[] = ["scout", "reviewer"];
 export const SUBAGENTS: Record<Mode, SubagentSlot[]> = { plan: PLAN_AGENTS, implement: ["scout", "builder", "reviewer"] };
 
 /** The tools an agent is offered, and the only ones the server runs for it. */
-export function toolSet(slot: Slot, mode: Mode): ToolSet {
-  if (mode === "implement") return Object.fromEntries(TOOLS[slot].map((name) => [name, DEFINITIONS[name]]));
-  if (slot === "orchestrator") {
-    const agent = { type: "string", enum: PLAN_AGENTS };
+export function toolSet(slot: Slot, mode: Mode, hasImages = false): ToolSet {
+  if (slot === "orchestrator" && (mode === "plan" || hasImages)) {
+    const agent = { type: "string", enum: SUBAGENTS[mode] };
     const { description } = DEFINITIONS.delegate;
-    return { delegate: define(description as string, { agent, task: string }, ["agent", "task"]) };
+    const images: Record<string, object> = hasImages
+      ? { images: { type: "boolean", description: "Also show the sub-agent the user's attached images." } }
+      : {};
+    return { delegate: define(description as string, { agent, task: string, ...images }, ["agent", "task"]) };
   }
+  if (mode === "implement") return Object.fromEntries(TOOLS[slot].map((name) => [name, DEFINITIONS[name]]));
   if (slot === "builder") return {};
   return Object.fromEntries(PLAN_TOOLS.map((name) => [name, DEFINITIONS[name]]));
 }

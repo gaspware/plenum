@@ -41,6 +41,7 @@ For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm tes
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | Optional instance-wide keys. Users can save their own in Settings |
 | `OPENROUTER_BASE_URL` | Optional, for another OpenRouter-compatible endpoint |
 | `MODEL_ALLOWED_HOSTS` | Optional. Private `host:port` pairs that OpenAI-compatible APIs and MCP servers set in Settings may use. Public addresses always work |
+| `SMTP_URL`, `SMTP_FROM` | Optional, for email alerts, such as `smtps://user:password@smtp.example.com:465` and `plenum@example.com`. Browser alerts need no setup |
 
 Coolify generates the rest and shows them under **Environment Variables**:
 

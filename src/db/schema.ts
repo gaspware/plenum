@@ -43,6 +43,27 @@ export const accessRequests = pgTable("access_requests", {
   createdAt: createdAt(),
 });
 
+/** No row means every kind of alert is on, by push only. See lib/alerts. */
+export const alertSettings = pgTable("alert_settings", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  finished: boolean().notNull().default(true),
+  failed: boolean().notNull().default(true),
+  needsYou: boolean().notNull().default(true),
+  /** Null sends no email. */
+  email: text(),
+});
+
+/** One per browser that turned alerts on. The endpoint is that browser's push address. */
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: id(),
+  userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+  endpoint: text().notNull().unique(),
+  p256dh: text().notNull(),
+  auth: text().notNull(),
+  device: text().notNull(),
+  createdAt: createdAt(),
+});
+
 export const projects = pgTable("projects", {
   id: id(),
   userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -96,6 +117,22 @@ export const conversations = pgTable("conversations", {
   pendingPull: jsonb().$type<PendingPull>(),
   createdAt: createdAt(),
 });
+
+/** Images attached to chat messages, already scaled down by the browser. `data` is base64. */
+export const messageImages = pgTable(
+  "message_images",
+  {
+    id: id(),
+    conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    mediaType: text().notNull(),
+    data: text().notNull(),
+    width: integer().notNull(),
+    height: integer().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.conversationId)],
+);
 
 export const plans = pgTable("plans", {
   id: id(),

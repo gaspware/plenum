@@ -1,6 +1,8 @@
 import { APICallError, RetryError, type ModelMessage } from "ai";
 
 import type { Db } from "@/db";
+import type { Attachment } from "@/lib/images";
+import { imageTokens } from "@/lib/images/shared";
 import { projectEnv } from "@/lib/variables";
 import { scrubDeep, type Scrub } from "@/lib/variables/scrub";
 
@@ -10,6 +12,7 @@ import { getCredential, type Credential } from "./keys";
 import type { Slot, Target } from "./models";
 import { redact, redactDeep } from "./redact";
 import { getAgentSlots } from "./slots";
+import { visionOf } from "./vision";
 
 export const MAX_OUTPUT_TOKENS = 8_000;
 
@@ -52,6 +55,8 @@ export type AgentCall = Omit<ModelRequest, "maxOutputTokens"> & {
   userId: string;
   runId: string;
   slot: Slot;
+  /** This run's images, put where the messages refer to them if the model can see. */
+  images?: Attachment[];
   /** The first model failed and `to` is being tried. Text already streamed should be discarded. */
   onRetry?: (failed: ProviderError, to: Target) => void;
 };
@@ -71,9 +76,29 @@ const redactMessages = (messages: ModelMessage[], scrub: Scrub) =>
     return { ...message, content };
   });
 
+/** Swaps references for pixels. Done after redaction, which must not rewrite image data. */
+function showImages(messages: ModelMessage[], images: Attachment[]) {
+  let tokens = 0;
+  const shown = messages.map((message): ModelMessage => {
+    if (message.role !== "user" || typeof message.content === "string") return message;
+    const content = message.content.flatMap((part) => {
+      const id = part.type === "text" ? part.providerOptions?.plenum?.imageId : undefined;
+      const image = images.find((i) => i.id === id);
+      if (!image) return [part];
+      tokens += imageTokens(image);
+      return [
+        { type: "text" as const, text: `[Image "${image.name}"]` },
+        { type: "file" as const, data: image.data, mediaType: image.mediaType },
+      ];
+    });
+    return { ...message, content };
+  });
+  return { messages: shown, tokens };
+}
+
 /** The only way to reach a model: redacts, enforces budgets, records usage, retries once. */
 export async function callAgent(db: Db, call: AgentCall, client: ModelClient = callProvider) {
-  const { projectId, userId, runId, slot, onRetry, ...rest } = call;
+  const { projectId, userId, runId, slot, onRetry, images = [], ...rest } = call;
   const { scrub } = await projectEnv(db, projectId);
   const request: ModelRequest = {
     ...rest,
@@ -88,20 +113,25 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
 
   async function attempt(target: Target, { apiKey, baseUrl }: Credential): Promise<ModelResponse & { target: Target }> {
     request.abortSignal?.throwIfAborted();
+    // A fallback model may not see images, and then gets only the references.
+    const sees = images.length > 0 && (await visionOf(target, { apiKey, baseUrl })) !== false;
+    const shown = showImages(request.messages, sees ? images : []);
+    const estimate = inputEstimate + shown.tokens;
     const id = await reserveCall(db, {
-      ...target, projectId, runId, slot, inputTokens: inputEstimate, outputTokens: request.maxOutputTokens,
+      ...target, projectId, runId, slot, inputTokens: estimate, outputTokens: request.maxOutputTokens,
     });
     let streamed = false;
     try {
       const response = await client(target, apiKey, {
         ...request,
+        messages: shown.messages,
         baseURL: baseUrl,
         onText: (delta) => {
           streamed = true;
           request.onText?.(delta);
         },
       });
-      const { inputTokens = inputEstimate, outputTokens = request.maxOutputTokens } = response.usage;
+      const { inputTokens = estimate, outputTokens = request.maxOutputTokens } = response.usage;
       await settleCall(db, id, target, inputTokens, outputTokens);
       return { ...response, target };
     } catch (error) {

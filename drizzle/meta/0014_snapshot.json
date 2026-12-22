@@ -1,5 +1,5 @@
 {
-  "id": "e0e22b2e-e632-496c-8f1b-4b646c551f7f",
+  "id": "076dd8e8-3f60-405f-ab3c-ed5d7c84553a",
   "prevId": "df193710-d084-4dba-9a75-3dcfa9d0334c",
   "version": "7",
   "dialect": "postgresql",
@@ -572,8 +572,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.mcp_servers": {
-      "name": "mcp_servers",
+    "public.message_images": {
+      "name": "message_images",
       "schema": "",
       "columns": {
         "id": {
@@ -583,8 +583,8 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "project_id": {
-          "name": "project_id",
+        "conversation_id": {
+          "name": "conversation_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -595,43 +595,29 @@
           "primaryKey": false,
           "notNull": true
         },
-        "url": {
-          "name": "url",
+        "media_type": {
+          "name": "media_type",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "transport": {
-          "name": "transport",
+        "data": {
+          "name": "data",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "header_name": {
-          "name": "header_name",
-          "type": "text",
+        "width": {
+          "name": "width",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "secret": {
-          "name": "secret",
-          "type": "text",
+        "height": {
+          "name": "height",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": false
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "tools": {
-          "name": "tools",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
+          "notNull": true
         },
         "created_at": {
           "name": "created_at",
@@ -641,14 +627,30 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "message_images_conversation_id_index": {
+          "name": "message_images_conversation_id_index",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "mcp_servers_project_id_projects_id_fk": {
-          "name": "mcp_servers_project_id_projects_id_fk",
-          "tableFrom": "mcp_servers",
-          "tableTo": "projects",
+        "message_images_conversation_id_conversations_id_fk": {
+          "name": "message_images_conversation_id_conversations_id_fk",
+          "tableFrom": "message_images",
+          "tableTo": "conversations",
           "columnsFrom": [
-            "project_id"
+            "conversation_id"
           ],
           "columnsTo": [
             "id"
@@ -658,16 +660,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "mcp_servers_projectId_name_unique": {
-          "name": "mcp_servers_projectId_name_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "project_id",
-            "name"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

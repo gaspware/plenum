@@ -3,12 +3,15 @@ import { and, desc, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { conversations, projects, runs, type Checkpoint } from "@/db/schema";
+import { alertInBackground } from "@/lib/alerts";
 import { BudgetError } from "@/lib/agents/budget";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { redact } from "@/lib/agents/redact";
 import { openMcp } from "@/lib/mcp";
+import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
+import { MAX_IMAGES } from "@/lib/images/shared";
 import { projectEnv } from "@/lib/variables";
 import { recordAudit } from "@/lib/audit";
 import { Sandboxes } from "@/sandbox";
@@ -25,6 +28,8 @@ export type RunDeps = {
   client?: ModelClient;
   /** Runs after the agents succeed, while the project is still busy. A throw fails the run. */
   after?: (signal: AbortSignal) => Promise<void>;
+  /** The caller sends its own alert, because the run's status does not say how the work ended. */
+  quiet?: boolean;
 };
 
 export class RunActiveError extends Error {
@@ -89,6 +94,9 @@ export async function startRun(
     projectId: string; userId: string; conversationId?: string; message: string; mode?: Mode;
     /** For a new conversation; defaults to the start of the message. */
     title?: string;
+    images?: Upload[];
+    /** Images from earlier in the conversation, to show again, as when a plan is approved. */
+    imageIds?: string[];
   },
 ) {
   const { db, sandbox = new Sandboxes(), client } = deps;
@@ -112,14 +120,19 @@ export async function startRun(
       db, sandbox, client, projectId, userId, mode, settings: project.instructions,
       runId: run.id, conversationId: conversation.id, signal: controller.signal,
     };
+    const attached = [
+      ...(await findImages(db, conversation.id, input.imageIds ?? [])),
+      ...(await saveImages(db, conversation.id, input.images ?? [])),
+    ].slice(0, MAX_IMAGES);
+    if (attached.length) context.images = attached;
     await recordAudit(db, project, "run", mode);
-    await emit(db, conversation.id, { type: "user", text: message, mode });
+    await emit(db, conversation.id, { type: "user", text: message, mode, images: context.images?.map(imageInfo) });
     await emit(db, conversation.id, { type: "status", status: "running" });
   } catch (error) {
     end();
     throw error;
   }
-  const done = execute(context, message, deps.after).finally(() => {
+  const done = execute(context, message, deps).finally(() => {
     end();
     notifyIdle(projectId);
   });
@@ -127,7 +140,7 @@ export async function startRun(
   return { runId: context.runId, conversationId: context.conversationId, done };
 }
 
-async function execute(context: RunContext, message: string, after?: RunDeps["after"]) {
+async function execute(context: RunContext, message: string, { after, quiet }: RunDeps) {
   const { db, sandbox, projectId, userId, runId, conversationId, signal } = context;
   let status: "done" | "stopped" | "failed" = "done";
   let checkpoint: Checkpoint | undefined;
@@ -146,7 +159,10 @@ async function execute(context: RunContext, message: string, after?: RunDeps["af
     if (await compactHistory(db, conversationId, summarizer, context.client)) {
       await emit(db, conversationId, { type: "notice", text: "Older messages were summarized to save tokens." });
     }
-    await appendHistory(db, conversationId, [{ role: "user", content: message }]);
+    const content = context.images
+      ? [{ type: "text" as const, text: message }, ...context.images.map(imageReference)]
+      : message;
+    await appendHistory(db, conversationId, [{ role: "user", content }]);
     context.repoFile = await loadRepoFile(sandbox, projectId);
     context.mcp = await openMcp(db, projectId);
     const answer = await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
@@ -166,6 +182,10 @@ async function execute(context: RunContext, message: string, after?: RunDeps["af
   if (checkpoint) await recordChanges(context, checkpoint);
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
+  // Whoever stopped a run already knows.
+  if (quiet || status === "stopped") return;
+  const alert = status === "failed" ? "failed" : context.mode === "plan" ? "plan" : "finished";
+  alertInBackground(db, { projectId, conversationId, alert });
 }
 
 const MAX_LISTED_FILES = 50;

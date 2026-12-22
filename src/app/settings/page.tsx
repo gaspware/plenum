@@ -9,6 +9,8 @@ import { PROBLEMS, PROVIDER_INFO } from "@/lib/agents/providers";
 import { getCredential } from "@/lib/agents/keys";
 import { getCurrentUser } from "@/lib/auth/current-user";
 
+import { Alerts } from "./alerts";
+
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
 
@@ -17,7 +19,7 @@ const SOURCES = { yours: "Your key", instance: "Server key" };
 export default async function AccountSettings({ searchParams }: PageProps<"/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const { check, saved, removed, error } = await searchParams;
+  const { check, saved, removed, error, alerts } = await searchParams;
   const providers = await discoverModels(getDb(), user.id, { refresh: check !== undefined });
   const total = countModels(providers);
   const endpoint = await getCredential(getDb(), user.id, "openai-compatible");
@@ -32,6 +34,9 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             {error === "blocked" ? PROBLEMS.blocked : "Enter an http or https base URL that resolves, without a password or query."}
           </Alert>
         )}
+        <p className="text-sm">
+          <a className="underline" href="#alerts">Alerts</a> for finished and failed runs are at the bottom of this page.
+        </p>
         {total === 0 ? (
           <Alert>
             <strong>No models available.</strong> Add a key for one of the providers below before running an agent.
@@ -100,6 +105,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
           {/* A plain link, so the providers are asked again. */}
           <a href="/settings?check">Check again</a>
         </Button>
+        <Alerts userId={user.id} result={typeof alerts === "string" ? alerts : undefined} />
       </Page>
     </>
   );
