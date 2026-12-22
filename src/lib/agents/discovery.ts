@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 
 import type { Db } from "@/db";
 
-import { getModelKey, keySources } from "./keys";
+import { BlockedAddressError, guardedFetch } from "./guarded-fetch";
+import { getCredential, keySources, type Credential } from "./keys";
 import { PROVIDERS, type Provider } from "./models";
 
 /** What a provider answered when asked for its models. */
 export type Discovery =
   | { ok: true; models: string[] }
-  | { ok: false; reason: "no-key" | "rejected" | "unreachable" | "empty" };
+  | { ok: false; reason: "no-key" | "rejected" | "unreachable" | "empty" | "blocked" };
 
 export type ProviderModels = { provider: Provider; source: "yours" | "instance" | null; result: Discovery };
 
@@ -22,8 +23,9 @@ type ModelList = { data?: { id?: unknown; supported_parameters?: unknown }[] };
 const isOpenAIChat = (id: string) =>
   /^(gpt-|o\d|chatgpt-)/.test(id) && !/audio|realtime|transcribe|tts|image|search|embedding|instruct|moderation/.test(id);
 
-function endpoints(provider: Provider, apiKey: string) {
-  const bearer: Record<string, string> = { authorization: `Bearer ${apiKey}` };
+function endpoints(provider: Provider, apiKey: string, baseUrl?: string) {
+  const bearer: Record<string, string> = apiKey ? { authorization: `Bearer ${apiKey}` } : {};
+  if (provider === "openai-compatible") return { headers: bearer, models: `${baseUrl}/models` };
   if (provider === "anthropic") {
     const headers: Record<string, string> = { "x-api-key": apiKey, "anthropic-version": "2023-06-01" };
     return { headers, models: "https://api.anthropic.com/v1/models?limit=1000" };
@@ -34,8 +36,13 @@ function endpoints(provider: Provider, apiKey: string) {
   return { headers: bearer, models: `${base}/models`, check: base === OPENROUTER_URL ? `${base}/key` : undefined };
 }
 
-export async function listModels(provider: Provider, apiKey: string, request: typeof fetch = fetch): Promise<Discovery> {
-  const { headers, models: url, check } = endpoints(provider, apiKey);
+export async function listModels(
+  provider: Provider,
+  apiKey: string,
+  request: typeof fetch = provider === "openai-compatible" ? guardedFetch : fetch,
+  baseUrl?: string,
+): Promise<Discovery> {
+  const { headers, models: url, check } = endpoints(provider, apiKey, baseUrl);
   const get = (target: string) =>
     request(target, { headers, signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
   try {
@@ -53,7 +60,12 @@ export async function listModels(provider: Provider, apiKey: string, request: ty
         .sort();
       return models.length ? { ok: true, models } : { ok: false, reason: "empty" };
     }
-  } catch {
+  } catch (error) {
+    // Undici wraps a refused lookup as the cause of its own error.
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (error instanceof BlockedAddressError || cause instanceof BlockedAddressError) {
+      return { ok: false, reason: "blocked" };
+    }
     // Timed out, refused or not JSON. The error can quote the request, so it is not logged.
   }
   return { ok: false, reason: "unreachable" };
@@ -61,26 +73,36 @@ export async function listModels(provider: Provider, apiKey: string, request: ty
 
 const cache = new Map<string, { expires: number; result: Discovery }>();
 
+type Options = { refresh?: boolean; request?: typeof fetch };
+
+/** One provider's models. Names typed for an endpoint count even when it cannot list any. */
+export async function providerModels(
+  provider: Provider,
+  { apiKey, baseUrl, models: typed = [] }: Credential,
+  { refresh = false, request }: Options = {},
+): Promise<Discovery> {
+  const id = `${provider}:${createHash("sha256").update(JSON.stringify([apiKey, baseUrl])).digest("hex")}`;
+  const hit = cache.get(id);
+  let result = !refresh && hit && hit.expires > Date.now() ? hit.result : undefined;
+  if (!result) {
+    result = await listModels(provider, apiKey, request, baseUrl);
+    // Failures are asked again next time.
+    if (result.ok) cache.set(id, { expires: Date.now() + TTL_MS, result });
+    else cache.delete(id);
+  }
+  if (!typed.length || (!result.ok && result.reason === "blocked")) return result;
+  return { ok: true, models: [...new Set([...typed, ...(result.ok ? result.models : [])])] };
+}
+
 /** Every provider, with the models the user's key (or the instance's) can reach right now. */
-export async function discoverModels(
-  db: Db,
-  userId: string,
-  { refresh = false, request = fetch }: { refresh?: boolean; request?: typeof fetch } = {},
-): Promise<ProviderModels[]> {
+export async function discoverModels(db: Db, userId: string, options: Options = {}): Promise<ProviderModels[]> {
   const sources = await keySources(db, userId);
   return Promise.all(
     PROVIDERS.map(async (provider) => {
       const source = sources[provider];
-      const apiKey = source && (await getModelKey(db, userId, provider));
-      if (!apiKey) return { provider, source, result: { ok: false, reason: "no-key" } as const };
-      const id = `${provider}:${createHash("sha256").update(apiKey).digest("hex")}`;
-      const hit = cache.get(id);
-      if (!refresh && hit && hit.expires > Date.now()) return { provider, source, result: hit.result };
-      const result = await listModels(provider, apiKey, request);
-      // Failures are asked again next time.
-      if (result.ok) cache.set(id, { expires: Date.now() + TTL_MS, result });
-      else cache.delete(id);
-      return { provider, source, result };
+      const credential = source && (await getCredential(db, userId, provider));
+      if (!credential) return { provider, source, result: { ok: false, reason: "no-key" } as const };
+      return { provider, source, result: await providerModels(provider, credential, options) };
     }),
   );
 }

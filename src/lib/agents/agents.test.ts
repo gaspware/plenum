@@ -10,7 +10,7 @@ import * as schema from "@/db/schema";
 import { BudgetError, countSubagentCall, createRun, DEFAULT_LIMITS, saveLimits, usageTotals } from "./budget";
 import { callAgent, MissingKeyError, ProviderError, type AgentCall } from "./call";
 import type { ModelClient, ModelResponse } from "./client";
-import { keySources, saveModelKey } from "./keys";
+import { deleteModelKey, getCredential, keySources, saveEndpoint, saveModelKey } from "./keys";
 import { findOwnProject } from "./project";
 import { redact, redactDeep } from "./redact";
 import { parseSettings } from "./settings-form";
@@ -54,7 +54,21 @@ describe("keys and slots", () => {
     const [row] = await db.select().from(schema.modelKeys);
     expect(row.apiKey).not.toContain("anthropic-key");
     expect(await keySources(db, call.userId, { OPENAI_API_KEY: "x" }))
-      .toEqual({ anthropic: "yours", openai: "instance", openrouter: null });
+      .toEqual({ anthropic: "yours", openai: "instance", openrouter: null, "openai-compatible": null });
+  });
+
+  it("keeps an endpoint's key only for the same host, and defaults to its first model", async () => {
+    const save = (baseUrl: string, key: string) =>
+      saveEndpoint(db, call.userId, { baseUrl, key, models: ["mine"] });
+    const saved = () => getCredential(db, call.userId, "openai-compatible");
+    await save("https://a.test/v1", "secret");
+    await save("https://a.test/v2", "");
+    expect(await saved()).toEqual({ apiKey: "secret", baseUrl: "https://a.test/v2", models: ["mine"] });
+    await save("https://b.test/v1", "");
+    expect((await saved())?.apiKey).toBe("");
+    await deleteModelKey(db, call.userId, "anthropic");
+    const [slot] = await getAgentSlots(db, call.projectId, call.userId);
+    expect(slot).toMatchObject({ provider: "openai-compatible", model: "mine" });
   });
 
   it("has four slots, with a cheaper default for Scout", async () => {

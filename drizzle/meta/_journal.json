@@ -78,6 +78,13 @@
       "when": 1797931356073,
       "tag": "0010_smart_thor",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797935077302,
+      "tag": "0011_wide_purple_man",
+      "breakpoints": true
     }
   ]
 }

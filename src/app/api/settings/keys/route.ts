@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 
 import { getDb } from "@/db";
-import { deleteModelKey, saveModelKey } from "@/lib/agents/keys";
+import { deleteModelKey, saveEndpoint, saveModelKey } from "@/lib/agents/keys";
+import { parseEndpoint } from "@/lib/agents/endpoint";
+import { assertReachable, BlockedAddressError } from "@/lib/agents/guarded-fetch";
 import { isProvider } from "@/lib/agents/models";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { appUrl } from "@/lib/config";
@@ -17,6 +19,19 @@ export async function POST(request: Request) {
   if (form.has("remove")) {
     await deleteModelKey(getDb(), user.id, provider);
     done = "?removed";
+  } else if (provider === "openai-compatible") {
+    const endpoint = parseEndpoint(form);
+    done = "?error=url";
+    if (endpoint) {
+      try {
+        await assertReachable(endpoint.url);
+        await saveEndpoint(getDb(), user.id, endpoint);
+        done = "?saved";
+      } catch (error) {
+        if (error instanceof BlockedAddressError) done = "?error=blocked";
+        else if ((error as NodeJS.ErrnoException).code !== "ENOTFOUND") throw error;
+      }
+    }
   } else if (key) {
     await saveModelKey(getDb(), user.id, provider, key);
     done = "?saved";
