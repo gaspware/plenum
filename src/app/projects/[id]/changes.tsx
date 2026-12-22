@@ -1,15 +1,19 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import type { ReviewFinding } from "@/db/schema";
 import { FILES_CHANGED } from "@/lib/files/signals";
-import { sideBySide, type Side } from "@/lib/ui/diff";
+import { anchorKey, anchors, diffPath, sideBySide, type Side } from "@/lib/ui/diff";
 import { problem } from "@/lib/ui/problem";
 import { useStored, writeStored } from "@/lib/ui/stored";
 import { scoped } from "@/lib/ui/scope";
 
-type Diff = { diff: string; truncated: boolean };
+import { Finding, findingId, findingsAt, ReviewBar, useReview, type ReviewHandle } from "./review";
+
+type Diff = { diff: string; truncated: boolean; hash: string };
+type Comments = Map<string, ReviewFinding[]>;
 
 const lineColor = (line: string) => {
   if (line.startsWith("diff --git")) return "font-semibold";
@@ -29,25 +33,55 @@ function Cell({ side, color }: { side: Side; color: string }) {
   );
 }
 
-function SplitDiff({ diff }: { diff: string }) {
+function SplitDiff({ diff, comments, review }: { diff: string; comments: Comments; review: ReviewHandle }) {
+  const rows = sideBySide(diff);
+  // The file each row belongs to.
+  const paths = rows.reduce<string[]>((all, row) => {
+    all.push(("header" in row ? diffPath(row.header) : undefined) ?? all.at(-1) ?? "");
+    return all;
+  }, []);
   return (
     <table className="w-full min-w-[36rem] table-fixed border-collapse font-mono text-xs">
       <colgroup>
         <col className="w-10" /><col /><col className="w-10" /><col />
       </colgroup>
       <tbody>
-        {sideBySide(diff).map((row, i) =>
-          "header" in row ? (
-            <tr key={i}><td colSpan={4} className={`break-all ${lineColor(row.header)}`}>{row.header}</td></tr>
-          ) : (
-            <tr key={i} className="align-top [&>td:nth-child(2)]:border-r">
-              <Cell side={row.left} color="text-destructive" />
-              <Cell side={row.right} color="text-green-700 dark:text-green-400" />
-            </tr>
-          ),
-        )}
+        {rows.map((row, i) => {
+          if ("header" in row) {
+            return <tr key={i}><td colSpan={4} className={`break-all ${lineColor(row.header)}`}>{row.header}</td></tr>;
+          }
+          const found = row.right && comments.get(anchorKey(paths[i], row.right.line));
+          return (
+            <Fragment key={i}>
+              <tr className="align-top [&>td:nth-child(2)]:border-r">
+                <Cell side={row.left} color="text-destructive" />
+                <Cell side={row.right} color="text-green-700 dark:text-green-400" />
+              </tr>
+              {found && (
+                <tr><td colSpan={4}>{found.map((f) => <Finding key={f.id} finding={f} review={review} />)}</td></tr>
+              )}
+            </Fragment>
+          );
+        })}
       </tbody>
     </table>
+  );
+}
+
+function UnifiedDiff({ diff, comments, review }: { diff: string; comments: Comments; review: ReviewHandle }) {
+  const keys = anchors(diff);
+  return (
+    <pre className="text-xs">
+      {diff.split("\n").map((line, i) => (
+        <Fragment key={i}>
+          <div className={lineColor(line)}>{line || " "}</div>
+          {comments.get(keys[i] ?? "")?.map((f) => (
+            // Stays in view when a long line makes the diff scroll sideways.
+            <div key={f.id} className="sticky left-0 max-w-[min(36rem,75vw)]"><Finding finding={f} review={review} /></div>
+          ))}
+        </Fragment>
+      ))}
+    </pre>
   );
 }
 
@@ -60,6 +94,18 @@ export function Changes({ projectId, scope, active }: { projectId: string; scope
   const [committing, setCommitting] = useState(false);
   const [stale, setStale] = useState(0);
   const url = scoped(`/api/projects/${projectId}/changes`, scope);
+  const review = useReview(projectId, scope, active);
+
+  // Comments whose line is in the diff sit under it; the rest are listed above.
+  const comments = findingsAt(review.state?.review?.findings ?? []);
+  const shown = new Set(anchors(changes?.diff ?? ""));
+  const inline = new Set([...comments].filter(([key]) => shown.has(key)).flatMap(([, found]) => found.map((f) => f.id)));
+
+  const jump = (id: number) => {
+    const target = document.getElementById(findingId(id));
+    target?.scrollIntoView({ block: "center", behavior: "smooth" });
+    target?.focus({ preventScroll: true });
+  };
 
   async function request(init?: RequestInit) {
     const response = await fetch(url, init).catch(() => null);
@@ -108,6 +154,7 @@ export function Changes({ projectId, scope, active }: { projectId: string; scope
     if (!(await request({ method: "DELETE" }))) return;
     window.dispatchEvent(new Event(FILES_CHANGED));
     await load();
+    await review.reload();
   });
 
   const commit = (event: FormEvent) => {
@@ -126,6 +173,7 @@ export function Changes({ projectId, scope, active }: { projectId: string; scope
       // A commit ends what can be undone.
       window.dispatchEvent(new Event(FILES_CHANGED));
       await load();
+      await review.reload();
     });
   };
 
@@ -145,13 +193,12 @@ export function Changes({ projectId, scope, active }: { projectId: string; scope
       {changes && !changes.diff && <p className="text-muted-foreground text-sm">No uncommitted changes. Edits by you or the agents show up here.</p>}
       {changes?.diff && (
         <>
+          <ReviewBar review={review} hash={changes.hash} inline={inline} onJump={jump} />
           <div className="overflow-x-auto rounded-md border p-2">
             {split ? (
-              <SplitDiff diff={changes.diff} />
+              <SplitDiff diff={changes.diff} comments={comments} review={review} />
             ) : (
-              <pre className="text-xs">
-                {changes.diff.split("\n").map((line, i) => <div key={i} className={lineColor(line)}>{line || " "}</div>)}
-              </pre>
+              <UnifiedDiff diff={changes.diff} comments={comments} review={review} />
             )}
           </div>
           {changes.truncated && <p className="text-sm italic">The diff is too large to show in full.</p>}
