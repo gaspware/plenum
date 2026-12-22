@@ -35,7 +35,8 @@ export class BlockedAddressError extends Error {
 
 const bare = (hostname: string) => hostname.replace(/^\[|\]$/g, "");
 
-function isAllowed(url: URL) {
+/** A private address the operator has allowed. */
+export function isAllowed(url: URL) {
   const target = `${url.hostname}:${url.port || (url.protocol === "https:" ? 443 : 80)}`;
   return (process.env.MODEL_ALLOWED_HOSTS ?? "").toLowerCase().split(",").some((entry) => entry.trim() === target);
 }
