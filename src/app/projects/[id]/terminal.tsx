@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { FILES_CHANGED } from "@/lib/files/signals";
 import type { CommandResult } from "@/lib/terminal";
 
 /** What the page keeps on screen; older output scrolls out. */
@@ -49,6 +50,7 @@ export function Terminal({ projectId }: { projectId: string }) {
       print(controller.signal.aborted ? "[Stopped]\n" : "[The request failed]\n");
     } finally {
       setRunning(null);
+      window.dispatchEvent(new Event(FILES_CHANGED));
     }
   }
 

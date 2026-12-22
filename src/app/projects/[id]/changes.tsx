@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { FILES_CHANGED } from "@/lib/files/signals";
 
 type Diff = { diff: string; truncated: boolean };
 
@@ -42,7 +43,9 @@ export function Changes({ projectId }: { projectId: string }) {
 
   const discard = () => act(async () => {
     if (!window.confirm("Discard all uncommitted changes? This cannot be undone.")) return;
-    if (await request({ method: "DELETE" })) await load();
+    if (!(await request({ method: "DELETE" }))) return;
+    window.dispatchEvent(new Event(FILES_CHANGED));
+    await load();
   });
 
   const commit = (event: FormEvent) => {
