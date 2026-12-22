@@ -105,12 +105,10 @@ export function Variables({ projectId, initial }: { projectId: string; initial: 
           {variables.map((v) => (
             <li key={v.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2">
               <div className="min-w-0 grow basis-32">
-                <div className="flex items-center gap-2">
-                  <code className="truncate text-sm font-medium" title={v.name}>{v.name}</code>
-                  {v.secret && <span className="bg-muted rounded px-1.5 text-xs">Secret</span>}
-                </div>
-                <div className="text-muted-foreground truncate font-mono text-xs">
-                  {v.secret ? "••••••••" : v.value || "(empty)"}
+                <code className="block truncate text-sm font-medium" title={v.name}>{v.name}</code>
+                <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                  {v.secret && <span className="bg-muted text-foreground rounded px-1.5">Secret</span>}
+                  <span className="truncate font-mono">{v.secret ? "••••••••" : v.value || "(empty)"}</span>
                 </div>
               </div>
               {deleting === v.name ? (
