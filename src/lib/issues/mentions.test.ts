@@ -1,7 +1,12 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Db } from "@/db";
 import * as schema from "@/db/schema";
@@ -33,10 +38,13 @@ const client: ModelClient = async () => ({
 });
 
 let writer = true;
+let fork = false;
 const comments: { body: string; replyTo?: number }[] = [];
 const app: IssueClient = {
   appSlug: async () => "plenum",
   createIssueToken: async () => "issue-token",
+  createCloneToken: async () => "clone-token",
+  getPull: async () => ({ branch: "feature", fork }),
   revokeToken: async () => {},
   canWrite: async () => writer,
   getIssue: async (_, __, number) =>
@@ -69,6 +77,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   writer = true;
+  fork = false;
   comments.length = 0;
   await db.delete(schema.conversations);
 });
@@ -113,6 +122,63 @@ describe("mentions", () => {
     const run = await startNext(projectId, deps());
     await run!.done;
     expect(run!.conversationId).toBe(result!.conversationId);
+  });
+});
+
+describe("a mention on a pull request", () => {
+  let repo: string;
+  let remote: string;
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo }).toString().trim();
+  const onPull = () => ({ ...payload(), issue: { number: 12, pull_request: {} } });
+  const pullDeps = (): MentionDeps => ({
+    ...deps(),
+    sandbox: {
+      ...sandbox,
+      exec: async (_: string, [command, ...args]: string[]) => {
+        const result = spawnSync(command, args, { cwd: repo });
+        return { exitCode: result.status!, stdout: result.stdout, stderr: result.stderr, truncated: false };
+      },
+    } as unknown as Workspace,
+    git: async () => ({ exitCode: 0, stdout: Buffer.from(remote), stderr: Buffer.alloc(0), truncated: false }),
+  });
+  const workingBranch = async () => (await db.select().from(schema.projects))[0].workingBranch;
+
+  beforeEach(async () => {
+    repo = mkdtempSync(join(tmpdir(), "plenum-"));
+    const commit = () => git("-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "c");
+    git("init", "-q", "-b", "plenum/x");
+    commit();
+    git("switch", "-q", "-c", "other");
+    commit();
+    remote = git("rev-parse", "HEAD");
+    git("switch", "-q", "plenum/x");
+    await db.update(schema.projects).set({ workingBranch: "plenum/x" });
+  });
+  afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+  it("runs on the pull request's branch", async () => {
+    const result = await handleMention("issue_comment", onPull(), pullDeps());
+    await result!.run!.done;
+    expect(git("branch", "--show-current")).toBe("feature");
+    expect(git("rev-parse", "HEAD")).toBe(remote);
+    expect(await workingBranch()).toBe("feature");
+    expect(comments[0].body).toContain("On it");
+  });
+
+  it("declines a fork", async () => {
+    fork = true;
+    expect(await handleMention("issue_comment", onPull(), pullDeps())).toBeNull();
+    expect(comments.map((c) => c.body)).toEqual([expect.stringContaining("fork")]);
+    expect(await stored()).toEqual([]);
+  });
+
+  it("declines while the workspace has uncommitted changes", async () => {
+    writeFileSync(join(repo, "draft.txt"), "mine");
+    const result = await handleMention("issue_comment", onPull(), pullDeps());
+    expect(result!.run).toBeNull();
+    expect(git("branch", "--show-current")).toBe("plenum/x");
+    expect(await workingBranch()).toBe("plenum/x");
+    expect(comments.map((c) => c.body)).toEqual([expect.stringContaining("uncommitted changes")]);
   });
 });
 
