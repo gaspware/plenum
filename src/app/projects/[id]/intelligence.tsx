@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
 import type { Completion, Diagnostic, Location } from "@/lib/lsp/server";
 import { useCommands } from "@/lib/ui/commands";
+import { setProblems } from "@/lib/ui/problems";
 import { scoped } from "@/lib/ui/scope";
 import { useStored, writeStored } from "@/lib/ui/stored";
 
@@ -136,12 +137,22 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
         const result = await ask<{ diagnostics: Diagnostic[] }>("diagnostics", target, 0);
         if (!closed) setBusy("");
         const { doc } = target.state;
-        return (result?.diagnostics ?? []).map((item): Mark => ({
+        const marks = (result?.diagnostics ?? []).map((item): Mark => ({
           from: offsetAt(doc, item.start),
           to: Math.max(offsetAt(doc, item.start), offsetAt(doc, item.end)),
           severity: item.severity === 1 ? "error" : item.severity === 2 ? "warning" : "info",
           message: item.message,
         }));
+        if (result && !closed) {
+          setProblems(`${projectId}:${scope}`, path, marks.map((mark) => {
+            const line = doc.lineAt(mark.from);
+            return {
+              line: line.number, column: mark.from - line.from, length: mark.to - mark.from,
+              severity: mark.severity as "error" | "warning" | "info", message: mark.message,
+            };
+          }));
+        }
+        return marks;
       },
       { delay: 600, needsRefresh: (update) => update.transactions.some((t) => t.effects.some((e) => e.is(recheck))) },
     );
@@ -241,6 +252,7 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
       window.removeEventListener(FILES_CHANGED, check);
       // Unsaved text must not stay with the server after the editor lets go of it.
       void post({ kind: "close", path }).catch(() => {});
+      setProblems(`${projectId}:${scope}`, path, null);
       setBusy("");
       setMessage("");
       setProblem("");

@@ -9,6 +9,7 @@ const ROWS = [
   ["All commands", SHORTCUTS.commands.label],
   ["Find a file", SHORTCUTS.quickOpen.label],
   ["Split the editor", SHORTCUTS.split.label],
+  ["Format the file", SHORTCUTS.format.label],
   ["Search in files", SHORTCUTS.search.label],
   ["Save the file", SHORTCUTS.save.label],
   ["Close the file", SHORTCUTS.closeTab.label],

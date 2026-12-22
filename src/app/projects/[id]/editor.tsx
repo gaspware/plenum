@@ -61,6 +61,9 @@ const THEME = EditorView.theme({
 
 const MAX_ASK = 45_000;
 
+/** Types that a common formatter handles. */
+const FORMATTABLE = /\.([cm]?[jt]s|[jt]sx|json5?|jsonc|css|scss|less|html?|md|markdown|ya?ml|vue|svelte|graphql|py|pyi|go)$/i;
+
 /** Selects the waiting place and scrolls to it, once the editor shows the file. */
 function goTo(view: EditorView | null, jump: { current: Reveal | undefined }) {
   const place = jump.current;
@@ -134,9 +137,44 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
   const [committed, setCommitted] = useState<string>();
   const [diff, setDiff] = useState(false);
   const source = status?.mark === "M" ? path : status?.mark === "R" ? status.from : undefined;
+  const [formatting, setFormatting] = useState(false);
+  const formattable = FORMATTABLE.test(path) && !notice;
+
+  async function format() {
+    const target = view.current;
+    if (!target || formatting) return;
+    const { doc } = target.state;
+    setFormatting(true);
+    const response = await fetch(scoped(`/api/projects/${projectId}/format`, scope), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path, content: target.state.sliceDoc() }),
+    }).catch(() => null);
+    const content = response?.ok ? ((await response.json()) as { content: string }).content : undefined;
+    const failure = content === undefined ? (response ? await response.text() : "Could not reach the server.") : "";
+    setFormatting(false);
+    if (view.current !== target) return;
+    if (content === undefined) return setError(failure);
+    if (target.state.doc !== doc) return setError("The file changed while it was formatted. Try again.");
+    setError("");
+    // Only the part that differs is replaced, so the cursor and scroll position stay.
+    const before = doc.toString();
+    const after = content.replace(/\r\n|\r/g, "\n");
+    let from = 0;
+    while (from < before.length && before[from] === after[from]) from++;
+    let end = 0;
+    while (end < before.length - from && end < after.length - from && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+    if (from === before.length && from === after.length) return;
+    target.dispatch({
+      changes: { from, to: before.length - end, insert: Text.of(after.slice(from, after.length - end).split("\n")) },
+      userEvent: "input.format",
+    });
+  }
+  useShortcut("format", () => focused && formattable && void format());
   useShortcut("save", () => focused && actions.current?.save());
   useCommands(() => (focused ? [
     { title: "Save the file", keys: SHORTCUTS.save.label, run: () => actions.current?.save() },
+    ...(formattable ? [{ title: "Format the file", keys: SHORTCUTS.format.label, run: () => void format() }] : []),
     { title: "Copy the file's path", run: () => void copyPath() },
     ...(committed === undefined ? [] : [{ title: diff ? "Hide the diff" : "Show the diff", run: () => setDiff(!diff) }]),
   ] : []));
@@ -315,9 +353,9 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex items-center gap-2 text-sm">
-        <span className="text-muted-foreground truncate font-mono text-xs" title={path}>{path}</span>
-        <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => void copyPath()}>
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1 text-sm sm:gap-x-2">
+        <span className="text-muted-foreground min-w-0 shrink grow basis-24 truncate font-mono text-xs" title={path}>{path}</span>
+        <Button type="button" size="sm" variant="ghost" className="max-sm:px-1.5" onClick={() => void copyPath()}>
           {copied ? "Copied" : "Copy path"}
         </Button>
         {committed !== undefined && (
@@ -326,6 +364,14 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
             title="Compare with the last commit" onClick={() => setDiff(!diff)}
           >
             Diff
+          </Button>
+        )}
+        {formattable && (
+          <Button
+            type="button" size="sm" variant="ghost" className="max-sm:px-1.5" title={SHORTCUTS.format.label}
+            disabled={formatting} onClick={() => void format()}
+          >
+            {formatting ? "Formatting…" : "Format"}
           </Button>
         )}
         <Button
