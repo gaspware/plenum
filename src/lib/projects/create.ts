@@ -21,7 +21,7 @@ export type ProjectDeps = {
 
 /** A message that is safe to show the user. */
 export class ProjectError extends Error {
-  constructor(public code: "repository" | "branch" | "clone") {
+  constructor(public code: "repository" | "branch" | "missing-branch" | "clone") {
     super(`Could not create the project: ${code}`);
   }
 }
@@ -75,7 +75,8 @@ export async function createProject(
   } catch (error) {
     console.error("Project setup failed:", error instanceof Error ? error.message : error);
     await sandboxes.remove(id).catch((e: Error) => console.error("Sandbox cleanup failed:", e.message));
-    throw new ProjectError("clone");
+    const missing = error instanceof Error && /Remote branch .* not found/i.test(error.message);
+    throw new ProjectError(missing ? "missing-branch" : "clone");
   } finally {
     // It expires within the hour anyway.
     await app.revokeToken(token).catch((e: Error) => console.error("Token revoke failed:", e.message));

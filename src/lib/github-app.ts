@@ -63,6 +63,9 @@ export const MAX_COMMENTS = 20;
 /** GitHub refused the request; the message is safe to show to the user. */
 export class GitHubRequestError extends Error {}
 
+/** The server's GitHub App settings are wrong; the message is safe to show to the user. */
+export class GitHubConfigError extends Error {}
+
 /** The short-lived JWT that authenticates as the app itself. */
 export function appJwt(appId: string, privateKey: string, now = Date.now()) {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -71,7 +74,13 @@ export function appJwt(appId: string, privateKey: string, now = Date.now()) {
   const body = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ iat: seconds - 60, exp: seconds + 540, iss: appId })}`;
   // Environment variables often carry the PEM's newlines as "\n".
   const key = privateKey.replaceAll("\\n", "\n");
-  return `${body}.${createSign("RSA-SHA256").update(body).sign(key, "base64url")}`;
+  try {
+    return `${body}.${createSign("RSA-SHA256").update(body).sign(key, "base64url")}`;
+  } catch {
+    throw new GitHubConfigError(
+      "GITHUB_APP_PRIVATE_KEY cannot be read. Set the whole .pem file, on one line with \\n for each line break.",
+    );
+  }
 }
 
 async function api(path: string, token: string, init: { method?: string; body?: object } = {}) {
@@ -104,20 +113,31 @@ async function pages<T>(path: string, token: string, key: string): Promise<T[]> 
 }
 
 async function installationToken(installationId: number, repositoryId: number, permissions: Record<string, string>) {
-  const { token } = await api(
-    `/app/installations/${installationId}/access_tokens`,
-    appToken(),
-    { method: "POST", body: { repository_ids: [repositoryId], permissions } },
-  );
+  const { token } = await asApp(`/app/installations/${installationId}/access_tokens`, {
+    method: "POST",
+    body: { repository_ids: [repositoryId], permissions },
+  });
   return token as string;
 }
 
 function appToken() {
   const { GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY } = process.env;
   if (!GITHUB_APP_ID || !GITHUB_APP_PRIVATE_KEY) {
-    throw new Error("Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY");
+    throw new GitHubConfigError("Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, then restart Plenum.");
   }
   return appJwt(GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY);
+}
+
+/** A request as the app itself. A refusal here is the server's fault, not the user's sign-in. */
+async function asApp(path: string, init?: Parameters<typeof api>[2]) {
+  try {
+    return await api(path, appToken(), init);
+  } catch (error) {
+    if (!(error instanceof GitHubAuthError)) throw error;
+    throw new GitHubConfigError(
+      "GitHub rejected the app's credentials. Check that GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY belong to the same app.",
+    );
+  }
 }
 
 type ApiComment = { user: { login: string } | null; body: string | null; created_at: string };
@@ -139,7 +159,7 @@ async function jobLog(repository: string, jobId: number, token: string) {
 
 export const githubApp: PublishClient & CiClient & IssueClient = {
   async appSlug() {
-    return (slug ??= (await api("/app", appToken())).slug as string);
+    return (slug ??= (await asApp("/app")).slug as string);
   },
 
   createIssueToken: (installationId, repositoryId) =>

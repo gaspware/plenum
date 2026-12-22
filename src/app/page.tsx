@@ -18,6 +18,8 @@ export const dynamic = "force-dynamic";
 const errors: Record<string, string> = {
   refused: "This GitHub account is not allowed to sign in. The owner can approve it.",
   failed: "GitHub sign-in failed. Try again.",
+  app: "GitHub refused the sign-in. Try again. If it keeps failing, check GITHUB_APP_CLIENT_ID and " +
+    "GITHUB_APP_CLIENT_SECRET, and that the GitHub App has expiring user tokens enabled.",
 };
 
 const VARIABLES: Record<ReturnType<typeof missingSignInConfig>[number], string> = {
@@ -119,7 +121,7 @@ async function SignedIn({ user }: { user: User }) {
               <li>
                 {hasModels ? "Model key added." : <Link className="underline" href="/settings">Add a model key.</Link>}
               </li>
-              <li>Install your GitHub App on the repositories Plenum may use.</li>
+              <li>Install your GitHub App on the repositories Plenum may use. Organizations need a public app.</li>
               <li>Create a project from one of them.</li>
             </ol>
             <Button asChild><Link href="/projects/new">Create your first project</Link></Button>

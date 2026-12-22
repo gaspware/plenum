@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { appUrl } from "@/lib/config";
 import { github, GitHubAuthError } from "@/lib/github";
-import { githubApp } from "@/lib/github-app";
+import { githubApp, GitHubConfigError } from "@/lib/github-app";
 import { createProject, ProjectError } from "@/lib/projects/create";
 
 export async function POST(request: Request) {
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     else if (error instanceof ReauthRequiredError || error instanceof GitHubAuthError) code = "reauth";
     else {
       console.error("Project creation failed:", error instanceof Error ? error.message : error);
-      code = "github";
+      code = error instanceof GitHubConfigError ? "setup" : "github";
     }
     return NextResponse.redirect(appUrl(`/projects/new?error=${code}`), 303);
   }
