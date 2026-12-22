@@ -21,6 +21,7 @@ import { MentionButton, useMentions, type ProjectFiles } from "./mentions";
 import { MessageText, type FileLinks } from "./message";
 import { PlanApproval } from "./plan";
 import { Queue } from "./queue";
+import { useSavedPrompts } from "./saved-prompts";
 import { RunChanges, useUndo } from "./run-changes";
 
 const ENDED = { done: "Run finished.", failed: "Run failed.", stopped: "Run stopped." };
@@ -68,6 +69,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
   const input = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments();
   const mentions = useMentions({ input, draft, setDraft, ...files });
+  const prompts = useSavedPrompts({ draft, setDraft });
   const links: FileLinks | undefined = onOpenFile && { paths: files.paths ?? [], onOpen: onOpenFile };
   const vision = useVision(projectId, attachments.images.length > 0);
   const blind = vision?.sees === false;
@@ -351,15 +353,16 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
         {mentions.chips}
         <div className="relative w-full">
           {mentions.popup}
+          {prompts.popup}
           <textarea
             ref={input} aria-label="Message" value={draft} rows={3}
             required={!attachments.images.length} onPaste={attachments.onPaste}
             placeholder={running
               ? "Add to this run. Ctrl/⌘+Enter sends, add Shift to queue it for after."
-              : "Message Plenum. @ adds a file. Paste or drop images. Ctrl/⌘+Enter sends."}
+              : "Message Plenum. @ adds a file, / a saved prompt. Paste or drop images. Ctrl/⌘+Enter sends."}
             {...mentions.inputProps}
             onKeyDown={(e) => {
-              if (mentions.onKey(e) || e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
+              if (mentions.onKey(e) || prompts.onKey(e) || e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
               e.preventDefault();
               if (e.shiftKey && running) void submit("next");
               else e.currentTarget.form?.requestSubmit();

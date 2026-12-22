@@ -481,3 +481,16 @@ export const scheduleRuns = pgTable(
     uniqueIndex("schedule_runs_unfinished_index").on(t.scheduleId).where(sql`${t.status} in ('pending', 'running')`),
   ],
 );
+
+/** Requests a user reuses: typed as `/name` in the message box. */
+export const savedPrompts = pgTable(
+  "saved_prompts",
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    text: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.userId, t.name)],
+);
