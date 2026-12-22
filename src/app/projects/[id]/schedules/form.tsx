@@ -132,7 +132,7 @@ export function ScheduleForm({ initial, baseBranch, busy, error, onSave, onCance
             <span className="block font-medium">Push a branch and open a pull request without asking me</span>
             <span className="text-muted-foreground block text-xs">
               Plenum commits as you, pushes a new <code>plenum/…</code> branch and opens a pull request into {baseBranch},
-              showing the name and instructions above. It never pushes to the default branch and never merges.
+              showing the name and instructions above. It never pushes to the default branch and never merges. Runs are skipped while its last pull request is open.
               Unticked, the changes wait in the task for you to review.
             </span>
           </span>

@@ -4,11 +4,12 @@
  */
 import { randomUUID } from "node:crypto";
 
-import { and, asc, eq, lte } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lte } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import { projects, queuedMessages, runs, scheduleRuns, schedules, workspaces } from "@/db/schema";
 import { alertInBackground } from "@/lib/alerts";
+import { getUserToken } from "@/lib/auth/tokens";
 import type { ModelClient } from "@/lib/agents/client";
 import { recordAudit } from "@/lib/audit";
 import { commitAuthor, commitChanges, GIT, onWorkingBranch, ownBranch, run } from "@/lib/changes";
@@ -80,6 +81,11 @@ export async function startPending(deps: ScheduleDeps) {
       .where(and(eq(scheduleRuns.id, next.id), eq(scheduleRuns.status, "pending"))).returning();
     if (!claimed) continue;
     try {
+      const open = await openEarlier(deps, claimed);
+      if (open) {
+        await finish(db, claimed.id, "skipped", `Its last pull request is still open. Merge or close it first: ${open}`);
+        continue;
+      }
       started.push((await start(deps, claimed)).done);
     } catch (error) {
       if (error instanceof RunActiveError) {
@@ -91,6 +97,23 @@ export async function startPending(deps: ScheduleDeps) {
     }
   }
   return started;
+}
+
+/**
+ * The pull request of an earlier run that is still open, when this run would open one too, so that
+ * they do not pile up.
+ */
+async function openEarlier(deps: ScheduleDeps, { scheduleId, projectId }: ScheduleRun) {
+  const { db } = deps;
+  const [schedule] = await db.select().from(schedules).where(eq(schedules.id, scheduleId));
+  if (!schedule.openPullRequest) return null;
+  const [last] = await db.select({ branch: scheduleRuns.branch }).from(scheduleRuns)
+    .where(and(eq(scheduleRuns.scheduleId, scheduleId), isNotNull(scheduleRuns.pullRequest)))
+    .orderBy(desc(scheduleRuns.createdAt)).limit(1);
+  if (!last?.branch) return null;
+  const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
+  const token = await getUserToken(db, project.userId, deps.github);
+  return deps.app.findPullRequest(token, project.repository, last.branch);
 }
 
 function message({ name, prompt, openPullRequest }: Schedule) {
@@ -125,7 +148,7 @@ async function start(deps: ScheduleDeps, entry: ScheduleRun) {
     await db.delete(workspaces).where(eq(workspaces.id, id));
     throw error;
   }
-  await db.update(scheduleRuns).set({ conversationId: conversation.id }).where(eq(scheduleRuns.id, entry.id));
+  await db.update(scheduleRuns).set({ conversationId: conversation.id, branch: ownBranch(id) }).where(eq(scheduleRuns.id, entry.id));
   const done = started.done.then(async () => close(deps, entry.id, started.runId, await checkoutOf(db, project, id)));
   done.catch((e: Error) => console.error("Scheduled run could not be closed:", e.message));
   return { done };

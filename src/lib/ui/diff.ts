@@ -45,3 +45,28 @@ export function sideBySide(diff: string): Row[] {
   flush();
   return rows;
 }
+
+export const anchorKey = (path: string, line: number) => `${path}:${line}`;
+
+/** The file a `diff --git` line is about, under its new name. */
+export const diffPath = (header: string) => header.match(/^diff --git .+? "?b\/(.+?)"?$/)?.[1];
+
+/** For each line of a unified diff, the `path:line` of the new file it shows, if any. */
+export function anchors(diff: string): (string | undefined)[] {
+  let path: string | undefined;
+  let right = 0;
+  let inHunk = false;
+  return diff.split("\n").map((line) => {
+    const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)/);
+    if (hunk) {
+      right = Number(hunk[1]);
+      inHunk = true;
+    } else if (line.startsWith("diff --git")) {
+      path = diffPath(line);
+      inHunk = false;
+    } else if (inHunk && path && (line.startsWith("+") || line.startsWith(" "))) {
+      return anchorKey(path, right++);
+    }
+    return undefined;
+  });
+}

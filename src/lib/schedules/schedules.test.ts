@@ -197,6 +197,18 @@ describe("scheduled runs", () => {
     expect(audit.map((a) => a.type)).toEqual(["schedule", "schedule", "run", "commit", "push", "pull_request"]);
   });
 
+  it("skips a run while the last pull request is still open", async () => {
+    await saveSchedule(db, project, { ...input, openPullRequest: true });
+    await go(writer());
+    const find = vi.spyOn(app, "findPullRequest").mockResolvedValue("https://github.com/ada/app/pull/7");
+    expect(await go(writer())).toMatchObject({ status: "skipped", reason: expect.stringContaining("/pull/7") });
+    expect(find).toHaveBeenCalledWith("user-token", "ada/app", pulls[0].head);
+    expect(pulls).toHaveLength(1);
+    find.mockResolvedValue(null);
+    expect(await go(writer())).toMatchObject({ status: "opened" });
+    find.mockRestore();
+  });
+
   it("leaves changes for review without permission", async () => {
     await saveSchedule(db, project, input);
     expect(await go(writer())).toMatchObject({ status: "changes", pullRequest: null });

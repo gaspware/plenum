@@ -7,6 +7,7 @@ CREATE TABLE "schedule_runs" (
 	"status" text NOT NULL,
 	"reason" text,
 	"conversation_id" uuid,
+	"branch" text,
 	"pull_request" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"finished_at" timestamp with time zone,

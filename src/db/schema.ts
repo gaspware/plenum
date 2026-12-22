@@ -309,6 +309,33 @@ export const runs = pgTable("runs", {
   uniqueIndex("runs_running_workspace_index").on(sql`coalesce(${t.workspaceId}, ${t.projectId})`).where(sql`${t.status} = 'running'`),
 ]);
 
+export type ReviewFinding = {
+  id: number;
+  path: string;
+  /** In the new version of the file. */
+  line: number;
+  severity: "bug" | "risk" | "suggestion";
+  title: string;
+  detail: string;
+  status: "open" | "sent" | "dismissed";
+};
+
+/** The latest AI review of each checkout's uncommitted changes. */
+export const reviews = pgTable("reviews", {
+  id: id(),
+  projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+  /** Null is the project's first checkout. */
+  workspaceId: uuid().references(() => workspaces.id, { onDelete: "cascade" }),
+  /** Of the diff that was read, to tell when the review is out of date. */
+  diffHash: text().notNull(),
+  model: text().notNull(),
+  summary: text().notNull(),
+  findings: jsonb().$type<ReviewFinding[]>().notNull(),
+  /** Files left out because the diff was too long. */
+  skipped: jsonb().$type<string[]>().notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("reviews_checkout_index").on(sql`coalesce(${t.workspaceId}, ${t.projectId})`)]);
+
 /**
  * One row per model call. Written with estimates before the call, then settled. Kept after its project is
  * deleted, so that deleting one does not free up the monthly cap; hence no project or run foreign key.
@@ -440,6 +467,8 @@ export const scheduleRuns = pgTable(
     status: text().$type<ScheduleStatus>().notNull(),
     reason: text(),
     conversationId: uuid().references(() => conversations.id, { onDelete: "set null" }),
+    /** The run's own branch, which its pull request comes from. */
+    branch: text(),
     pullRequest: text(),
     createdAt: createdAt(),
     finishedAt: timestamp({ withTimezone: true }),
