@@ -76,9 +76,12 @@ export const instructionSets = pgTable("instruction_sets", {
   createdAt: createdAt(),
 });
 
-/** The pull request a waiting message was written on: the run starts on its branch. */
+/**
+ * Where a waiting mention was written. The run starts on the pull request's branch,
+ * or for an issue, which has none, on the project's own.
+ */
 export type PendingPull = {
-  installationId: number; repositoryId: number; number: number; branch: string; replyTo?: number;
+  installationId: number; repositoryId: number; number: number; branch?: string; replyTo?: number;
 };
 
 export const conversations = pgTable("conversations", {

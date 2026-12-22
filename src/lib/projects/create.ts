@@ -5,6 +5,7 @@ import { desc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { projects } from "@/db/schema";
 import { deleteUserTokens, getUserToken } from "@/lib/auth/tokens";
+import { ownBranch } from "@/lib/changes";
 import { GitHubAuthError, type GitHubClient } from "@/lib/github";
 import type { GitHubAppClient } from "@/lib/github-app";
 import { cloneRepository } from "@/sandbox/clone";
@@ -56,7 +57,7 @@ export async function createProject(
   if (!repository) throw new ProjectError("repository");
 
   const id = randomUUID();
-  const workingBranch = `plenum/${id.slice(0, 8)}`;
+  const workingBranch = ownBranch(id);
   const token = await app.createCloneToken(repository.installationId, repository.id);
   try {
     await clone({
