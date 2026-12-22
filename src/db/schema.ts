@@ -122,6 +122,26 @@ export const conversations = pgTable("conversations", {
   createdAt: createdAt(),
 });
 
+/**
+ * Chat messages sent while the project was busy. `steer` joins the running run at its next step;
+ * `next` starts a run of its own. `held` ones wait for the user, after a run that did not finish.
+ */
+export const queuedMessages = pgTable(
+  "queued_messages",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
+    kind: text().$type<"steer" | "next">().notNull(),
+    text: text().notNull(),
+    mode: text().$type<"plan" | "implement">().notNull(),
+    imageIds: jsonb().$type<string[]>().notNull().default([]),
+    held: boolean().notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.projectId, t.createdAt), index().on(t.conversationId)],
+);
+
 /** Images attached to chat messages, already scaled down by the browser. `data` is base64. */
 export const messageImages = pgTable(
   "message_images",

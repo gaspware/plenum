@@ -1,5 +1,6 @@
 "use client";
 
+import { Square } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
@@ -7,7 +8,7 @@ import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
 import { onAlertClick } from "@/lib/alerts/browser";
-import type { Message, Partial, StoredEvent } from "@/lib/runs/events";
+import type { Message, Partial, QueuedItem, StoredEvent } from "@/lib/runs/events";
 import { toolLabel } from "@/lib/ui/chat";
 import { problem } from "@/lib/ui/problem";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
@@ -19,6 +20,7 @@ import { MemoryCard, useNotes } from "./memory-card";
 import { MentionButton, useMentions, type ProjectFiles } from "./mentions";
 import { MessageText, type FileLinks } from "./message";
 import { PlanApproval } from "./plan";
+import { Queue } from "./queue";
 import { RunChanges, useUndo } from "./run-changes";
 
 type Conversation = { id: string; title: string };
@@ -56,6 +58,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
   );
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [partial, setPartial] = useState<Partial>(null);
+  const [queued, setQueued] = useState<QueuedItem[]>([]);
   // Kept in the browser, so leaving the page does not lose a half-written message.
   const draftKey = `plenum:draft:${projectId}`;
   const draft = useStored(draftKey, "");
@@ -80,7 +83,8 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
   const undo = useUndo(projectId, running);
   const memory = useNotes(projectId, events.findLast((e) => e.type === "memory")?.id);
   const [chosenPlanMode, setPlanMode] = useState<boolean>();
-  const lastUser = events.findLast((e) => e.type === "user");
+  // Instructions added mid-run do not change what the run was asked to do.
+  const lastUser = events.findLast((e): e is Extract<StoredEvent, { type: "user" }> => e.type === "user" && !e.steered);
   const planMode = chosenPlanMode ?? lastUser?.mode === "plan";
   // A plan can be approved until the next message is sent.
   const plan = events.findLast((e) => e.type === "plan");
@@ -94,7 +98,9 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
     source.onopen = () => setOffline(false);
     source.onmessage = ({ data }) => {
       const message = JSON.parse(data) as Message;
-      if ("partial" in message) {
+      if ("queue" in message) {
+        setQueued(message.queue);
+      } else if ("partial" in message) {
         // The server sends the streamed text only after the stored events.
         live.current = true;
         setPartial(message.partial);
@@ -128,6 +134,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
     setConversationId(id);
     setEvents([]);
     setPartial(null);
+    setQueued([]);
     setPlanMode(undefined);
     setError("");
     setNotice("");
@@ -137,13 +144,20 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
     setAway(false);
   }
 
-  async function send(event: FormEvent) {
+  const empty = !draft.trim() && !attachments.images.length;
+
+  function send(event: FormEvent) {
     event.preventDefault();
+    void submit(running ? "steer" : undefined);
+  }
+
+  /** `kind` queues the message for a busy project; without it, a run starts now. */
+  async function submit(kind?: "steer" | "next") {
     const { images, busy } = attachments;
-    if (running || sending || busy || blind || (!draft.trim() && !images.length)) return;
+    if (sending || busy || blind || empty) return;
     setSending(true);
     const extras = { images: images.map(({ name, data }) => ({ name, data })) };
-    if (await start(draft, planMode ? "plan" : "implement", extras)) {
+    if (await start(draft, planMode ? "plan" : "implement", extras, kind)) {
       setDraft("");
       attachments.clear();
     }
@@ -153,15 +167,19 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
   async function start(
     message: string, mode: "plan" | "implement",
     extras: { images?: { name: string; data: string }[]; imageIds?: string[] } = {},
+    kind?: "steer" | "next",
   ) {
     setError("");
-    const response = await fetch(`/api/projects/${projectId}/runs`, {
+    const post = (to: "runs" | "queue") => fetch(`/api/projects/${projectId}/${to}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message, mode, conversationId, ...extras }),
+      body: JSON.stringify({ message, mode, conversationId, kind, ...extras }),
     }).catch(() => null);
+    let response = await post(kind ? "queue" : "runs");
+    // Another conversation's run has the project: wait in line instead of failing.
+    if (!kind && response?.status === 409) response = await post("queue");
     if (!response?.ok) {
-      setError(await problem(response, "Could not start the run"));
+      setError(await problem(response, kind ? "Could not send the message" : "Could not start the run"));
       return false;
     }
     const { conversationId: id } = (await response.json()) as { conversationId: string };
@@ -196,6 +214,22 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
     window.addEventListener(ASK_AI, ask);
     return () => window.removeEventListener(ASK_AI, ask);
   });
+
+  async function queueAction(item: QueuedItem, method: "POST" | "DELETE") {
+    setError("");
+    const response = await fetch(`/api/projects/${projectId}/queue/${item.id}`, { method }).catch(() => null);
+    if (!response?.ok) setError(await problem(response, "Could not change the message"));
+    return Boolean(response?.ok);
+  }
+
+  /** Back into the message box, after whatever is already written there. */
+  async function editQueued(item: QueuedItem) {
+    if (!(await queueAction(item, "DELETE"))) return;
+    setDraft(draft.trim() ? `${draft}\n\n${item.text}` : item.text);
+    setPlanMode(item.mode === "plan");
+    for (const id of item.imageIds) await attachAgain(id, "image");
+    input.current?.focus();
+  }
 
   async function attachAgain(id: string, name: string) {
     const response = await fetch(`/api/projects/${projectId}/images/${id}`).catch(() => null);
@@ -271,6 +305,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
           if (e.type === "user" && e.images) {
             return (
               <li key={e.id} className="bg-muted space-y-2 rounded-md p-3">
+                {e.steered && <Steered />}
                 <div className="flex flex-wrap gap-2">
                   {e.images.map((image) => (
                     <Thumbnail
@@ -331,6 +366,10 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
         document.body,
       )}
       {error && <p role="alert" className="text-destructive">{error}</p>}
+      <Queue
+        items={queued} running={running} onEdit={(item) => void editQueued(item)}
+        onSend={(item) => void queueAction(item, "POST")} onRemove={(item) => void queueAction(item, "DELETE")}
+      />
       <form onSubmit={send} className="flex flex-wrap items-center justify-end gap-2">
         <AttachmentTray
           projectId={projectId} images={attachments.images} vision={vision} problem={attachments.problem}
@@ -342,12 +381,15 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
           <textarea
             ref={input} aria-label="Message" value={draft} rows={3}
             required={!attachments.images.length} onPaste={attachments.onPaste}
-            placeholder="Message Plenum. @ adds a file. Paste or drop images. Ctrl/⌘+Enter sends."
+            placeholder={running
+              ? "Add to this run. Ctrl/⌘+Enter sends, add Shift to queue it for after."
+              : "Message Plenum. @ adds a file. Paste or drop images. Ctrl/⌘+Enter sends."}
             {...mentions.inputProps}
             onKeyDown={(e) => {
               if (mentions.onKey(e) || e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
               e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
+              if (e.shiftKey && running) void submit("next");
+              else e.currentTarget.form?.requestSubmit();
             }}
             className="block w-full rounded-md border p-2"
           />
@@ -359,9 +401,25 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
           Plan mode
         </label>
         {running ? (
-          <Button type="button" variant="outline" title={SHORTCUTS.stop.label} onClick={stop}>
-            Stop
-          </Button>
+          // Together, so that they wrap as one row in a narrow panel.
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" title={SHORTCUTS.stop.label} onClick={stop}>
+              <Square aria-hidden className="fill-current" />
+              Stop
+            </Button>
+            <Button
+              type="button" variant="outline" disabled={sending || attachments.busy || blind || empty}
+              title="Start this when the current run finishes (Ctrl/⌘+Shift+Enter)" onClick={() => void submit("next")}
+            >
+              Queue
+            </Button>
+            <Button
+              type="submit" disabled={sending || attachments.busy || blind || empty}
+              title="The agents read this at their next step (Ctrl/⌘+Enter)"
+            >
+              {sending ? "Sending…" : "Add to run"}
+            </Button>
+          </div>
         ) : (
           <Button type="submit" disabled={sending || attachments.busy || blind}>{sending ? "Sending…" : "Send"}</Button>
         )}
@@ -373,6 +431,8 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
 const Who = ({ agent, model }: { agent: string; model: string }) => (
   <p className="text-muted-foreground text-xs">{agent} · {model}</p>
 );
+
+const Steered = () => <p className="text-muted-foreground mb-1 text-xs">Added during the run</p>;
 
 type Call = Extract<StoredEvent, { type: "tool" }>;
 type Result = Extract<StoredEvent, { type: "tool_result" }>;
@@ -414,7 +474,12 @@ function Working() {
 function Entry({ event, files }: { event: StoredEvent; files: FileLinks }) {
   switch (event.type) {
     case "user":
-      return <li className="bg-muted rounded-md p-3"><MessageText text={event.text} files={files} /></li>;
+      return (
+        <li className="bg-muted rounded-md p-3">
+          {event.steered && <Steered />}
+          <MessageText text={event.text} files={files} />
+        </li>
+      );
     case "text":
       return (
         <li>
