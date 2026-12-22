@@ -8,7 +8,9 @@ import type { Slot } from "@/lib/agents/models";
 export type Speaker = { agent: string; slot: Slot; model: string };
 
 export type RunEvent =
-  | { type: "user"; text: string }
+  | { type: "user"; text: string; mode?: "plan" | "implement" }
+  /** The result of a plan-mode run, for the user to edit and approve. */
+  | { type: "plan"; content: string }
   | ({ type: "text"; text: string } & Speaker)
   | ({ type: "tool"; tool: string; input: string } & Speaker)
   | ({ type: "tool_result"; ok: boolean; output: string } & Speaker)

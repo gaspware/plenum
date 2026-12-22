@@ -6,8 +6,10 @@ import { findOwnProject } from "@/lib/agents/project";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { findConversation } from "@/lib/runs/engine";
 
+import { Changes } from "./changes";
 import { Chat } from "./chat";
 import { FileBrowser } from "./files";
+import { Terminal } from "./terminal";
 
 export const dynamic = "force-dynamic";
 
@@ -26,12 +28,14 @@ export default async function Workspace({ params }: PageProps<"/projects/[id]">)
         <a className="ml-auto underline" href={`/projects/${project.id}/settings`}>Settings</a>
         <Link className="underline" href="/">Projects</Link>
       </header>
+      <Changes projectId={project.id} />
       <div className="grid flex-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <FileBrowser projectId={project.id} />
         <div className="flex min-w-0 flex-col gap-4">
           <Chat projectId={project.id} initialConversationId={conversation?.id} />
         </div>
       </div>
+      <Terminal projectId={project.id} />
     </main>
   );
 }

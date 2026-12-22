@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { runs } from "@/db/schema";
 import { getLimits, usageTotals, type Limits } from "@/lib/agents/budget";
+import { BUILT_INS, MAX_CUSTOM_CHARS, SCOPES } from "@/lib/agents/instructions";
 import { PROVIDERS } from "@/lib/agents/models";
 import { findOwnProject } from "@/lib/agents/project";
 import { getAgentSlots } from "@/lib/agents/slots";
@@ -50,6 +51,13 @@ export default async function ProjectSettings({ params }: PageProps<"/projects/[
         ))}
       </ul>
       <form method="post" action={`/api/projects/${project.id}/settings`} className="space-y-6">
+        <label className="block">
+          Test command
+          <input
+            name="testCommand" defaultValue={project.testCommand ?? ""} maxLength={1000}
+            placeholder="Suggested from the repository when empty" className={field}
+          />
+        </label>
         {slots.map((slot) => (
           <fieldset key={slot.slot} className="grid gap-2 sm:grid-cols-3">
             <legend className="font-semibold capitalize">{slot.slot}</legend>
@@ -74,6 +82,41 @@ export default async function ProjectSettings({ params }: PageProps<"/projects/[
               />
             </label>
           ))}
+        </fieldset>
+        <fieldset className="space-y-4">
+          <legend className="font-semibold">Instructions</legend>
+          <dl className="text-sm">
+            {BUILT_INS.map((set) => (
+              <div key={set.id}><dt className="font-medium">{set.name}</dt><dd>{set.text}</dd></div>
+            ))}
+          </dl>
+          <p className="text-muted-foreground text-sm">A set unticked for the project is off for every agent.</p>
+          {SCOPES.map((scope) => {
+            const saved = project.instructions[scope];
+            return (
+              <fieldset key={scope} className="space-y-1">
+                <legend className="font-medium capitalize">{scope}</legend>
+                <div className="flex flex-wrap gap-x-4 text-sm">
+                  {BUILT_INS.map((set) => (
+                    <label key={set.id} className="flex items-center gap-1">
+                      <input
+                        type="checkbox" name={`instructions.${scope}.${set.id}`}
+                        defaultChecked={!saved?.disabled.includes(set.id)}
+                      />
+                      {set.name}
+                    </label>
+                  ))}
+                </div>
+                <label className="block text-sm">
+                  Custom instructions
+                  <textarea
+                    name={`instructions.${scope}.custom`} defaultValue={saved?.custom}
+                    maxLength={MAX_CUSTOM_CHARS} rows={2} className={field}
+                  />
+                </label>
+              </fieldset>
+            );
+          })}
         </fieldset>
         <Button type="submit">Save</Button>
       </form>

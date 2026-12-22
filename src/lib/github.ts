@@ -5,7 +5,7 @@ export type UserTokens = {
   refreshExpiresAt: Date;
 };
 
-export type GitHubUser = { id: number; login: string };
+export type GitHubUser = { id: number; login: string; name?: string | null; email?: string | null };
 
 export interface GitHubClient {
   exchangeCode(code: string, redirectUri: string): Promise<UserTokens>;
@@ -57,7 +57,7 @@ export const github: GitHubClient = {
     });
     if (response.status === 401) throw new GitHubAuthError("GitHub rejected the user token");
     if (!response.ok) throw new Error(`GitHub user request failed: ${response.status}`);
-    const { id, login } = await response.json();
-    return { id, login };
+    const { id, login, name, email } = await response.json();
+    return { id, login, name, email };
   },
 };

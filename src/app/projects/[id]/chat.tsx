@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
 import type { Message, Partial, StoredEvent } from "@/lib/runs/events";
 
+import { PlanApproval } from "./plan";
+
 export function Chat({ projectId, initialConversationId }: { projectId: string; initialConversationId?: string }) {
   const [conversationId, setConversationId] = useState(initialConversationId);
   const [events, setEvents] = useState<StoredEvent[]>([]);
@@ -13,6 +15,12 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const running = events.findLast((e) => e.type === "status")?.status === "running";
+  const [chosenPlanMode, setPlanMode] = useState<boolean>();
+  const lastUser = events.findLast((e) => e.type === "user");
+  const planMode = chosenPlanMode ?? lastUser?.mode === "plan";
+  // A plan can be approved until the next message is sent.
+  const plan = events.findLast((e) => e.type === "plan");
+  const openPlan = plan && plan.id > (lastUser?.id ?? 0) && !running ? plan : undefined;
 
   useEffect(() => {
     if (!conversationId) return;
@@ -34,12 +42,17 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
     if (changed) window.dispatchEvent(new Event(FILES_CHANGED));
   }, [changed]);
 
-  async function post(message: string) {
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (await start(draft, planMode ? "plan" : "implement")) setDraft("");
+  }
+
+  async function start(message: string, mode: "plan" | "implement") {
     setError("");
     const response = await fetch(`/api/projects/${projectId}/runs`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message, conversationId }),
+      body: JSON.stringify({ message, mode, conversationId }),
     }).catch(() => null);
     if (!response?.ok) {
       setError((await response?.text()) || "Could not start the run.");
@@ -49,16 +62,11 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
     return true;
   }
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    if (await post(draft)) setDraft("");
-  }
-
   // Ask AI in the editor. A message that cannot be sent stays in the box.
   useEffect(() => {
     const ask = async (event: Event) => {
       const { detail } = event as CustomEvent<string>;
-      if (!(await post(detail))) setDraft(detail);
+      if (!(await start(detail, planMode ? "plan" : "implement"))) setDraft(detail);
     };
     window.addEventListener(ASK_AI, ask);
     return () => window.removeEventListener(ASK_AI, ask);
@@ -75,12 +83,25 @@ export function Chat({ projectId, initialConversationId }: { projectId: string; 
           </li>
         )}
       </ol>
+      {openPlan && (
+        <PlanApproval
+          key={openPlan.id}
+          content={openPlan.content}
+          onApprove={async (content) => {
+            if (await start(`Implement this approved plan:\n\n${content}`, "implement")) setPlanMode(false);
+          }}
+        />
+      )}
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <form onSubmit={send} className="flex items-end gap-2">
         <textarea
           aria-label="Message" value={draft} onChange={(e) => setDraft(e.target.value)} required rows={3}
           className="grow rounded-md border p-2"
         />
+        <label className="flex items-center gap-1 text-sm">
+          <input type="checkbox" checked={planMode} onChange={(e) => setPlanMode(e.target.checked)} />
+          Plan mode
+        </label>
         {running ? (
           <Button
             type="button" variant="outline"
@@ -124,6 +145,8 @@ function Entry({ event }: { event: StoredEvent }) {
       );
     case "notice":
       return <li role="status" className="text-sm italic">{event.text}</li>;
+    case "plan":
+      return null; // The answer is already listed; PlanApproval offers it for editing.
     case "status":
       return event.status === "stopped" ? <li className="text-sm italic">Stopped.</li> : null;
   }

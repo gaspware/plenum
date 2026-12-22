@@ -21,14 +21,44 @@ export type ExecResult = {
 
 type ExecOptions = { stdin?: Buffer; maxOutputBytes: number; signal?: AbortSignal };
 
+/** Keeps the first and last bytes of a stream, `max` in total, and drops the middle. */
+function capped(max: number) {
+  const headMax = Math.ceil(max / 2);
+  const tailMax = max - headMax;
+  const head: Buffer[] = [];
+  const tail: Buffer[] = [];
+  let headSize = 0;
+  let tailSize = 0;
+  let dropped = 0;
+  return {
+    push(part: Buffer) {
+      const first = part.subarray(0, headMax - headSize);
+      if (first.length) head.push(first);
+      headSize += first.length;
+      const rest = part.subarray(first.length);
+      if (!rest.length) return;
+      tail.push(rest);
+      tailSize += rest.length;
+      while (tailSize > tailMax) {
+        const excess = Math.min(tailSize - tailMax, tail[0].length);
+        if (excess === tail[0].length) tail.shift();
+        else tail[0] = tail[0].subarray(excess);
+        tailSize -= excess;
+        dropped += excess;
+      }
+    },
+    truncated: () => dropped > 0,
+    result: () =>
+      Buffer.concat(dropped ? [...head, Buffer.from(`\n[${dropped} bytes dropped]\n`), ...tail] : [...head, ...tail]),
+  };
+}
+
 /** Collects Docker's multiplexed stream: [type, 0, 0, 0, uint32 length] then the payload. */
 function demux(maxBytes: number) {
-  const out = { 1: [] as Buffer[], 2: [] as Buffer[] };
-  const size = { 1: 0, 2: 0 };
+  const out = { 1: capped(maxBytes), 2: capped(maxBytes) };
   let pending = Buffer.alloc(0);
   let type: 1 | 2 = 1;
   let remaining = 0;
-  let truncated = false;
   return {
     push(chunk: Buffer) {
       pending = Buffer.concat([pending, chunk]);
@@ -44,13 +74,14 @@ function demux(maxBytes: number) {
         const part = pending.subarray(0, remaining);
         pending = pending.subarray(part.length);
         remaining -= part.length;
-        const kept = part.subarray(0, maxBytes - size[type]);
-        if (kept.length < part.length) truncated = true;
-        size[type] += kept.length;
-        out[type].push(kept);
+        out[type].push(part);
       }
     },
-    result: () => ({ stdout: Buffer.concat(out[1]), stderr: Buffer.concat(out[2]), truncated }),
+    result: () => ({
+      stdout: out[1].result(),
+      stderr: out[2].result(),
+      truncated: out[1].truncated() || out[2].truncated(),
+    }),
   };
 }
 

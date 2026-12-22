@@ -47,8 +47,24 @@ export const TOOLS: Record<Slot, ToolName[]> = {
   reviewer: ["read", "search", "shell", "git_diff"],
 };
 
-export const toolSet = (slot: Slot): ToolSet =>
-  Object.fromEntries(TOOLS[slot].map((name) => [name, DEFINITIONS[name]]));
+export type Mode = "plan" | "implement";
+
+/** All a sub-agent gets in plan mode. Builder is not available at all. */
+const PLAN_TOOLS: ToolName[] = ["list", "read", "search", "git_status"];
+const PLAN_AGENTS: SubagentSlot[] = ["scout", "reviewer"];
+export const SUBAGENTS: Record<Mode, SubagentSlot[]> = { plan: PLAN_AGENTS, implement: ["scout", "builder", "reviewer"] };
+
+/** The tools an agent is offered, and the only ones the server runs for it. */
+export function toolSet(slot: Slot, mode: Mode): ToolSet {
+  if (mode === "implement") return Object.fromEntries(TOOLS[slot].map((name) => [name, DEFINITIONS[name]]));
+  if (slot === "orchestrator") {
+    const agent = { type: "string", enum: PLAN_AGENTS };
+    const { description } = DEFINITIONS.delegate;
+    return { delegate: define(description as string, { agent, task: string }, ["agent", "task"]) };
+  }
+  if (slot === "builder") return {};
+  return Object.fromEntries(PLAN_TOOLS.map((name) => [name, DEFINITIONS[name]]));
+}
 
 export function text(input: unknown, key: string, fallback?: string): string {
   const value = (input as Record<string, unknown> | null)?.[key];
