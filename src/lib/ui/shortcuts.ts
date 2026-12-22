@@ -7,6 +7,7 @@ export const SHORTCUTS = {
   save: { code: "KeyS", key: "s", mod: true, label: "Ctrl/⌘+S" },
   commands: { code: "KeyP", key: "p", mod: true, shift: true, label: "Ctrl/⌘+Shift+P" },
   split: { code: "Backslash", mod: true, label: "Ctrl/⌘+\\" },
+  format: { code: "KeyF", alt: true, shift: true, label: "Alt+Shift+F" },
   quickOpen: { code: "KeyP", key: "p", mod: true, label: "Ctrl/⌘+P" },
   stop: { code: "Period", key: ".", mod: true, label: "Ctrl/⌘+." },
   // Browsers keep Ctrl+W for themselves.

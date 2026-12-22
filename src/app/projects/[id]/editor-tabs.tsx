@@ -10,6 +10,7 @@ import { closeTab, moveTabs, NO_TABS, openTab, splitTabs, tabLabels, within, typ
 
 import { Editor, type Reveal } from "./editor";
 import { GitMark } from "./git-marks";
+import { Problems } from "./problems";
 import type { Place } from "./search";
 
 /**
@@ -188,6 +189,7 @@ export function EditorTabs({ projectId, scope, tabs, onAsk, status }: Props) {
         </div>
       ))}
       </div>
+      <Problems checkout={`${projectId}:${scope}`} onOpen={tabs.openAt} />
     </div>
   );
 }
