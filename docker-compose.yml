@@ -26,15 +26,16 @@ services:
       postgres:
         condition: service_healthy
       sandbox-image:
-        condition: service_completed_successfully
+        condition: service_started
     networks: [default, database, docker]
 
-  # Builds the image that project sandboxes run, then exits.
+  # Builds the image that project sandboxes run. It stays idle, so that Docker cleanup
+  # (which Coolify runs on a schedule) never removes the image as unused.
   sandbox-image:
     build: ./sandbox
     image: plenum-sandbox:latest
-    command: ["true"]
-    restart: "no"
+    init: true
+    restart: unless-stopped
     network_mode: none
 
   postgres:
