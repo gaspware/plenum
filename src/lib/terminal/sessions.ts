@@ -14,7 +14,8 @@ export const SCROLLBACK_BYTES = 200_000;
 export type TerminalSandbox = Pick<Sandboxes, "ensure" | "terminal" | "killTerminals">;
 
 export type Listener = {
-  data: (chunk: Buffer) => void;
+  /** `replay` marks output from before this listener joined. */
+  data: (chunk: Buffer, replay?: boolean) => void;
   /** The shell ended or the session was closed. */
   end: () => void;
 };
@@ -117,7 +118,7 @@ function end(session: Session) {
 export function watchTerminal(id: string, listener: Listener) {
   const session = sessions.get(id);
   if (!session) return null;
-  if (session.size) listener.data(Buffer.concat(session.output));
+  if (session.size) listener.data(Buffer.concat(session.output), true);
   session.listeners.add(listener);
   return () => void session.listeners.delete(listener);
 }

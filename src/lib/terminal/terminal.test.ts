@@ -8,7 +8,7 @@ import type { Db } from "@/db";
 import * as schema from "@/db/schema";
 import type { Workspace } from "@/lib/runs/tools";
 
-import { openTestCommand, runCommand } from "./index";
+import { openTestCommand } from "./index";
 
 let db: Db;
 let project: typeof schema.projects.$inferSelect;
@@ -50,15 +50,5 @@ describe("test command", () => {
     expect(await openTestCommand(db, sandbox("package.json\npytest.ini\n"), fresh)).toBe("pytest");
     const node = sandbox("package.json\n", {}, '{"scripts":{"test":"vitest"}}');
     expect(await openTestCommand(db, node, fresh)).toBe("npm test");
-  });
-});
-
-describe("terminal command", () => {
-  it("reports a timeout and the exit code", async () => {
-    const box = sandbox("partial", { exitCode: 137, timedOut: true });
-    expect(await runCommand(box, project.id, "sleep 999")).toEqual({
-      output: "partial", exitCode: 137, timedOut: true,
-    });
-    expect(box.exec.mock.calls[0][1]).toEqual(["sh", "-c", "exec 2>&1\nsleep 999"]);
   });
 });

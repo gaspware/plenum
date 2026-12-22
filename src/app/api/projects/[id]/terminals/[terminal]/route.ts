@@ -23,7 +23,7 @@ async function ownTerminal({ params }: Context) {
   return own && terminalProject(terminal) === own.project.id ? { ...own, terminal } : null;
 }
 
-/** Server-sent events: `data` is base64 terminal output, `exit` says the shell is over. */
+/** Server-sent events: base64 terminal output, first what there is as `replay`. `exit` says the shell is over. */
 export async function GET(request: Request, context: Context) {
   const own = await ownTerminal(context);
   if (!own) return gone();
@@ -58,7 +58,7 @@ export async function GET(request: Request, context: Context) {
       // Each connection starts over, so the screen is cleared before the replay.
       write("event: reset\ndata:\n\n");
       unwatch = watchTerminal(own.terminal, {
-        data: (chunk) => write(`data: ${chunk.toString("base64")}\n\n`),
+        data: (chunk, replay) => write(`${replay ? "event: replay\n" : ""}data: ${chunk.toString("base64")}\n\n`),
         end: () => {
           write("event: exit\ndata:\n\n");
           close();

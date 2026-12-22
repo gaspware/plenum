@@ -1,12 +1,9 @@
-/** The workspace terminal and the project test command. */
+/** The project test command. Interactive terminals are in sessions.ts. */
 import { and, eq, isNull } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { projects } from "@/db/schema";
 import type { Workspace } from "@/lib/runs/tools";
-import { withWriteLock } from "@/sandbox/lock";
-
-export const MAX_COMMAND = 10_000;
 
 const PYTHON = ["pytest.ini", "pyproject.toml", "setup.py", "tox.ini", "requirements.txt"];
 
@@ -41,18 +38,3 @@ export async function openTestCommand(db: Db, sandbox: Workspace, project: { id:
   }
   return suggestion;
 }
-
-/** Runs the user's command under the write lock, with stderr interleaved into the output. */
-export async function runCommand(sandbox: Workspace, projectId: string, command: string, signal?: AbortSignal, env?: string[]) {
-  await sandbox.ensure(projectId);
-  const result = await withWriteLock(projectId, () =>
-    sandbox.exec(projectId, ["sh", "-c", `exec 2>&1\n${command}`], { signal, env }),
-  );
-  return {
-    output: `${result.stdout}${result.stderr}`,
-    exitCode: result.exitCode,
-    timedOut: result.timedOut,
-  };
-}
-
-export type CommandResult = Awaited<ReturnType<typeof runCommand>>;

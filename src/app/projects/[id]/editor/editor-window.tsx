@@ -15,7 +15,7 @@ import { FileTree, useFiles } from "../files";
 import { QuickOpen } from "../quick-open";
 import { ResizeHandle } from "../resize-handle";
 import { ShortcutsHelp } from "../shortcuts-help";
-import { Terminal } from "../terminal";
+import { Terminal, type TerminalHandle } from "../terminal";
 
 /** What a narrow screen shows, one at a time. */
 const PANELS = ["files", "editor", "terminal"] as const;
@@ -27,7 +27,7 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
   const tabs = useTabs(projectId, scope);
   const [narrow, setNarrow] = useState<(typeof PANELS)[number]>("editor");
   const [quickOpen, setQuickOpen] = useState(false);
-  const terminalInput = useRef<HTMLInputElement>(null);
+  const terminalInput = useRef<TerminalHandle>(null);
   const treeWidth = useStored("plenum:size:tree", 224);
   const terminalHeight = useStored("plenum:size:popout-terminal", 200);
   const terminalShown = useStored("plenum:popout-terminal", true);

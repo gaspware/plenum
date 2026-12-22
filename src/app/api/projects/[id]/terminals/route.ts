@@ -1,3 +1,4 @@
+import { isRunActive } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { clampSize, listTerminals, openTerminal, TerminalLimitError } from "@/lib/terminal/sessions";
 import { projectEnv } from "@/lib/variables";
@@ -9,7 +10,8 @@ type Context = RouteContext<"/api/projects/[id]/terminals">;
 export async function GET(request: Request, { params }: Context) {
   const own = await ownCheckout((await params).id, request);
   if (!own) return new Response("Not found", { status: 404 });
-  return Response.json({ terminals: listTerminals(own.project.workspace) });
+  const checkout = own.project.workspace;
+  return Response.json({ terminals: listTerminals(checkout), running: isRunActive(checkout) });
 }
 
 /** Starts a shell with the project's variables, like the command runner. */
