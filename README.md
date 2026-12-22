@@ -40,6 +40,7 @@ For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm tes
 | `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | From the [GitHub App](#github-app-sign-in) |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | Optional instance-wide keys. Users can save their own in Settings |
 | `OPENROUTER_BASE_URL` | Optional, for another OpenRouter-compatible endpoint |
+| `MODEL_ALLOWED_HOSTS` | Optional. Private `host:port` pairs that OpenAI-compatible APIs set in Settings may use. Public addresses always work |
 
 Coolify generates the rest and shows them under **Environment Variables**:
 

@@ -1,4 +1,4 @@
-export const PROVIDERS = ["anthropic", "openai", "openrouter"] as const;
+export const PROVIDERS = ["anthropic", "openai", "openrouter", "openai-compatible"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const SLOTS = ["orchestrator", "scout", "builder", "reviewer"] as const;
 export type Slot = (typeof SLOTS)[number];
@@ -28,6 +28,8 @@ export const DEFAULT_MODELS: Record<Provider, Record<Slot, string>> = {
     builder: "openrouter/auto",
     reviewer: "openrouter/auto",
   },
+  // Depends on the endpoint; getAgentSlots fills it in.
+  "openai-compatible": { orchestrator: "", scout: "", builder: "", reviewer: "" },
 };
 
 /** USD per million tokens: [input, output]. List prices checked 2026-12-21; only used for estimates. */
