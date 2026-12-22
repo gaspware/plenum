@@ -16,6 +16,7 @@ import { Chat } from "./chat";
 import { CiNotice, CiPanel, useCi } from "./ci";
 import { Editor } from "./editor";
 import { FileTree, useFiles } from "./files";
+import { Preview } from "./preview";
 import { Publish } from "./publish";
 import { QuickOpen } from "./quick-open";
 import { ResizeHandle } from "./resize-handle";
@@ -23,9 +24,9 @@ import { ShortcutsHelp } from "./shortcuts-help";
 import { Terminal } from "./terminal";
 
 /** What a narrow screen shows, one at a time. */
-const MOBILE = ["files", "editor", "terminal", "chat"] as const;
+const MOBILE = ["files", "editor", "preview", "terminal", "chat"] as const;
 /** The tabs of the editor area. */
-const VIEWS = ["editor", "plan", "changes", "github", "ci"] as const;
+const VIEWS = ["editor", "preview", "plan", "changes", "github", "ci"] as const;
 const MAX_RECENT = 10;
 
 type Props = {
@@ -104,10 +105,15 @@ export function Workspace({ projectId, repository, branch, conversations, linked
         <ThemeToggle />
         <a className="text-sm underline" href={`/projects/${projectId}/settings`}>Settings</a>
       </header>
-      <nav aria-label="Panels" className="grid grid-cols-4 border-b lg:hidden">
+      <nav aria-label="Panels" className="grid grid-cols-5 border-b lg:hidden">
         {MOBILE.map((name) => (
           <button
-            key={name} type="button" aria-current={mobile === name || undefined} onClick={() => setMobile(name)}
+            key={name} type="button" aria-current={mobile === name || undefined} onClick={() => {
+              setMobile(name);
+              // The preview is a tab of the editor area, with a button of its own on narrow screens.
+              if (name === "preview") setView("preview");
+              else if (name === "editor" && view === "preview") setView("editor");
+            }}
             className="aria-current:border-foreground border-b-2 border-transparent py-2 text-sm capitalize"
           >
             {name}
@@ -126,8 +132,8 @@ export function Workspace({ projectId, repository, branch, conversations, linked
         </section>
         <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
           onResize={(size) => writeStored("plenum:size:tree", size)} />
-        <div className={cn(panel(mobile === "editor" || mobile === "terminal"), "flex-1")}>
-          <section aria-label="Editor" className={cn(panel(mobile === "editor"), "flex-1")}>
+        <div className={cn(panel(mobile === "editor" || mobile === "preview" || mobile === "terminal"), "flex-1")}>
+          <section aria-label="Editor" className={cn(panel(mobile === "editor" || mobile === "preview"), "flex-1")}>
             <div
               role="tablist" aria-label="Editor views" className="flex gap-1 overflow-x-auto border-b px-2"
               onKeyDown={(e) => {
@@ -164,6 +170,9 @@ export function Workspace({ projectId, repository, branch, conversations, linked
                   Pick a file from Files, or press {SHORTCUTS.quickOpen.label} to search.
                 </p>
               )}
+            </div>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "preview" && "hidden")}>
+              <Preview projectId={projectId} active={view === "preview"} />
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", view !== "plan" && "hidden")}>
               <div ref={setPlanTarget} />

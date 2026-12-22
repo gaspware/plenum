@@ -12,6 +12,10 @@ const MAX_OUTPUT_BYTES = 1024 * 1024;
 /** `timeout` leads the command's process group, so its pid ($PPID here) is what Stop kills. */
 export const RECORD_GROUP = 'echo "$PPID" > "$0"; exec "$@"';
 export const KILL_GROUP = 'for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$0" ] && break; sleep 0.2; done; kill -s KILL -- "-$(cat "$0")"';
+/** Pipes stdin and stdout to a local port. Sent inline, so older sandbox images have it too. */
+export const TUNNEL = `const s=require("net").connect(+process.argv[1],"127.0.0.1");
+s.on("error",()=>process.exit(1));s.on("close",()=>process.exit(0));
+process.stdin.pipe(s);s.pipe(process.stdout);`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Identifies a file's content, so a save can tell whether it changed since it was read. */
@@ -158,6 +162,11 @@ export class Sandboxes {
     } finally {
       signal?.removeEventListener("abort", kill);
     }
+  }
+
+  /** A stream to a port that something in the sandbox listens on, over `docker exec`: no network route is needed. */
+  tunnel(projectId: string, port: number) {
+    return this.docker.stream(sandboxNames(projectId).container, ["node", "-e", TUNNEL, String(port)]);
   }
 
   async readFile(projectId: string, file: string): Promise<Buffer> {

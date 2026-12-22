@@ -41,6 +41,7 @@ For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm tes
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | Optional instance-wide keys. Users can save their own in Settings |
 | `OPENROUTER_BASE_URL` | Optional, for another OpenRouter-compatible endpoint |
 | `MODEL_ALLOWED_HOSTS` | Optional. Private `host:port` pairs that OpenAI-compatible APIs set in Settings may use. Public addresses always work |
+| `PREVIEW_URL` | Optional. Turns on the [live app preview](#live-app-preview) |
 
 Coolify generates the rest and shows them under **Environment Variables**:
 
@@ -50,6 +51,16 @@ Coolify generates the rest and shows them under **Environment Variables**:
 - `SERVICE_REALBASE64_32_ENCRYPTION`: the app's `APP_ENCRYPTION_KEY`. Keep a copy: stored keys and tokens cannot be read without it.
 
 Database migrations run when the server starts.
+
+## Live app preview
+
+The workspace's **Preview** tab runs a project's app in its sandbox and shows it beside the chat. The app is untrusted code, so it gets its own origin:
+
+1. Add a DNS record for a second hostname, such as `preview.plenum.example.com`, pointing at the server.
+2. In Coolify, add it as another domain of the `web` service, with port 3001: `https://preview.plenum.example.com:3001`.
+3. Set `PREVIEW_URL=https://preview.plenum.example.com` and redeploy.
+
+Only the project's owner, signed in to Plenum, can open a preview. Traffic reaches the sandbox through `docker exec`, so the firewall and networks stay as they are. All projects share the preview origin: opening another project's preview clears the previous app's browser storage, and one project's preview works at a time per browser. Service workers are refused.
 
 ## Health endpoint
 

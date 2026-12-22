@@ -1,6 +1,6 @@
 /** Minimal Docker Engine API client, used through the socket proxy. */
 import { request, type IncomingMessage, type RequestOptions } from "node:http";
-import type { Duplex, Readable } from "node:stream";
+import { Duplex, type Readable } from "node:stream";
 
 export class DockerError extends Error {
   constructor(
@@ -130,6 +130,18 @@ export class Docker {
     }
   }
 
+  /** Runs a command and returns its stdin and stdout as one stream. */
+  async stream(container: string, command: string[]): Promise<Duplex> {
+    const { Id } = await this.call<{ Id: string }>("POST", `/containers/${container}/exec`, {
+      Cmd: command,
+      AttachStdin: true,
+      AttachStdout: true,
+      AttachStderr: true,
+    });
+    const socket = await this.attach(`/exec/${Id}/start`, Buffer.alloc(0)) as Duplex;
+    return unframe(socket);
+  }
+
   private send(method: string, path: string, body?: object): Promise<IncomingMessage> {
     return new Promise((resolve, reject) => {
       const payload = body ? JSON.stringify(body) : undefined;
@@ -165,6 +177,45 @@ export class Docker {
       req.end(payload);
     });
   }
+}
+
+/** Writes go to `socket` as they are; reads are the stdout frames of Docker's multiplexed stream. */
+function unframe(socket: Duplex): Duplex {
+  let pending = Buffer.alloc(0);
+  let remaining = 0;
+  let stdout = false;
+  const stream = new Duplex({
+    // Once the program is gone the stream closes, which drops it from connection pools.
+    allowHalfOpen: false,
+    read: () => void socket.resume(),
+    write: (chunk, _encoding, done) => void socket.write(chunk, done),
+    final: (done) => void socket.end(done),
+    destroy: (error, done) => {
+      socket.destroy();
+      done(error);
+    },
+  });
+  socket.on("data", (chunk: Buffer) => {
+    pending = Buffer.concat([pending, chunk]);
+    for (;;) {
+      if (remaining === 0) {
+        if (pending.length < 8) return;
+        stdout = pending[0] === 1;
+        remaining = pending.readUInt32BE(4);
+        pending = pending.subarray(8);
+        continue;
+      }
+      if (pending.length === 0) return;
+      const part = pending.subarray(0, remaining);
+      pending = pending.subarray(part.length);
+      remaining -= part.length;
+      if (stdout && !stream.push(part)) socket.pause();
+    }
+  });
+  socket.on("end", () => stream.push(null));
+  socket.on("error", (error) => stream.destroy(error));
+  socket.on("close", () => stream.push(null));
+  return stream;
 }
 
 async function read(stream: Readable): Promise<Buffer> {

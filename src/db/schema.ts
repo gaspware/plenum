@@ -52,6 +52,9 @@ export const projects = pgTable("projects", {
   homeBranch: text(),
   /** Null until one is suggested or the user sets one. */
   testCommand: text(),
+  /** What starts the app for the live preview, and the port it listens on. */
+  previewCommand: text(),
+  previewPort: integer(),
   instructions: jsonb().$type<InstructionSettings>().notNull().default({}),
   autoRepair: boolean().notNull().default(true),
   createdAt: createdAt(),

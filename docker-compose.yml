@@ -17,12 +17,14 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
       MODEL_ALLOWED_HOSTS: ${MODEL_ALLOWED_HOSTS:-}
+      PREVIEW_URL: ${PREVIEW_URL:-}
       DOCKER_HOST: tcp://socket-proxy:2375
       SANDBOX_MEMORY_MB: ${SANDBOX_MEMORY_MB:-}
       SANDBOX_CPUS: ${SANDBOX_CPUS:-}
       SANDBOX_COMMAND_TIMEOUT_SECONDS: ${SANDBOX_COMMAND_TIMEOUT_SECONDS:-}
     expose:
       - "3000"
+      - "3001"
     depends_on:
       postgres:
         condition: service_healthy
