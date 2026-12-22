@@ -44,7 +44,9 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
         </p>
         {user.role === "owner" && (
           <p className="text-sm">
-            <a className="underline" href="/backups">Database backups</a>: daily copies, downloads and test restores.
+            <a className="underline" href="/backups">Database backups</a>: daily copies, off-server storage and test restores.
+            <br />
+            <a className="underline" href="/server">Server</a>: health checks and disk usage.
           </p>
         )}
         {total === 0 ? (

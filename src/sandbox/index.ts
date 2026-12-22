@@ -21,6 +21,11 @@ export const KILL_GROUP = 'for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$0" ] && brea
 export const TUNNEL = `const s=require("net").connect(+process.argv[1],"127.0.0.1");
 s.on("error",()=>process.exit(1));s.on("close",()=>process.exit(0));
 process.stdin.pipe(s);s.pipe(process.stdout);`;
+/** A dropped packet times out; a connection or a refusal means the host was reached. */
+export const PROBE = `const line=require("fs").readFileSync("/proc/net/route","utf8").split("\\n").map(l=>l.split("\\t")).find(f=>f[1]==="00000000");
+const host=line[2].match(/../g).reverse().map(h=>parseInt(h,16)).join(".");
+const s=require("net").connect(1,host);const done=a=>{console.log(a);process.exit(0)};
+s.on("connect",()=>done("open"));s.on("error",e=>done(e.code==="ECONNREFUSED"?"open":"blocked"));setTimeout(()=>done("blocked"),4000);`;
 /**
  * An interactive shell. The proxy in front of Docker drops a stream that stays silent for 10
  * minutes, so a NUL byte, which terminals ignore, is printed well within that.
@@ -159,6 +164,55 @@ export class Sandboxes {
     const filters = encodeURIComponent(JSON.stringify({ label: ["plenum.project"], status: ["running"] }));
     const list = await this.docker.call<{ Names: string[] }[]>("GET", `/containers/json?filters=${filters}`);
     return (list ?? []).flatMap(({ Names }) => Names.flatMap((n) => n.match(/^\/plenum-sandbox-(.+)$/)?.[1] ?? []));
+  }
+
+  /** Bytes per checkout: its files, and what its container wrote outside them. Null when Docker may not be asked. */
+  async diskUsage(): Promise<Map<string, number> | null> {
+    type Df = {
+      Volumes?: { Labels?: Record<string, string>; Name: string; UsageData?: { Size: number } }[];
+      Containers?: { Labels?: Record<string, string>; SizeRw?: number }[];
+    };
+    const df = await this.docker.call<Df>("GET", "/system/df").catch((error: Error & { status?: number }) => {
+      // A socket proxy from before this needed SYSTEM=1.
+      if (error.status === 403) return null;
+      throw error;
+    });
+    if (!df) return null;
+    const sizes = new Map<string, number>();
+    const add = (id: string | undefined, bytes: number) => id && sizes.set(id, (sizes.get(id) ?? 0) + Math.max(0, bytes));
+    for (const volume of df.Volumes ?? []) {
+      if (volume.Name.startsWith("plenum-workspace-")) add(volume.Labels?.["plenum.project"], volume.UsageData?.Size ?? 0);
+    }
+    for (const container of df.Containers ?? []) add(container.Labels?.["plenum.project"], container.SizeRw ?? 0);
+    return sizes;
+  }
+
+  /**
+   * Starts a throwaway container on a sandbox network and asks it to reach the host, which
+   * sandbox/firewall.sh forbids. Also shows that the sandbox image exists.
+   */
+  async checkFirewall(): Promise<"blocked" | "open"> {
+    const id = randomUUID();
+    const names = sandboxNames(id);
+    try {
+      await this.docker.call("POST", "/networks/create", {
+        Name: names.network, Driver: "bridge", Options: { "com.docker.network.bridge.name": names.bridge },
+      });
+      await this.docker.call("POST", `/containers/create?name=${names.container}`, {
+        Image: this.config.image, Cmd: ["sleep", "60"], User: "node",
+        HostConfig: hostConfig(names.network, [], 256 * 1024 * 1024, 1e9),
+      });
+      await this.docker.call("POST", `/containers/${names.container}/start`);
+      const result = await this.docker.exec(names.container, { Cmd: ["node", "-e", PROBE] }, {
+        maxOutputBytes: 1024, signal: AbortSignal.timeout(20_000),
+      });
+      const answer = result.stdout.toString().trim();
+      if (answer !== "blocked" && answer !== "open") throw new Error("The firewall check gave no answer.");
+      return answer;
+    } finally {
+      await this.docker.call("DELETE", `/containers/${names.container}?force=true`, undefined, [404]).catch(() => {});
+      await this.docker.call("DELETE", `/networks/${names.network}`, undefined, [404]).catch(() => {});
+    }
   }
 
   /** Stops the sandboxes nothing has used for a while. Their files stay. */

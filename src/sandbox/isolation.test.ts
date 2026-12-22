@@ -71,6 +71,11 @@ describe.runIf(process.env.SANDBOX_IT === "1")("sandbox isolation", () => {
     expect(await reaches("169.254.169.254", 80)).toBe(false);
   }, 20_000);
 
+  it("passes the Server page's firewall check and reports disk usage", async () => {
+    expect(await sandboxes.checkFirewall()).toBe("blocked");
+    expect((await sandboxes.diskUsage())?.has(one)).toBe(true);
+  }, 60_000);
+
   it("writes and reads files through the proxy, and rejects escapes", async () => {
     const content = "x".repeat(300_000);
     await sandboxes.writeFile(one, "dir/file.txt", content);
