@@ -256,7 +256,7 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
     <div className="flex shrink-0 flex-col gap-2 text-sm">
       <div className="flex flex-wrap items-center gap-1 sm:gap-2">
         <Button
-          type="button" size="sm" variant={enabled ? "secondary" : "outline"} aria-pressed={enabled}
+          type="button" size="sm" variant={enabled ? "secondary" : "outline"} aria-pressed={enabled} className="max-sm:px-1.5"
           title="Code intelligence for TypeScript and JavaScript: errors, completion and navigation. Uses up to 500 MB in the sandbox."
           onClick={() => writeStored(key, !enabled)}
         >
@@ -264,9 +264,9 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
         </Button>
         {enabled && (
           <>
-            <Button type="button" size="sm" variant="ghost" title="F12, or Ctrl+click" onClick={() => actions.current?.definition()}>Definition</Button>
-            <Button type="button" size="sm" variant="ghost" title="Shift+F12" onClick={() => actions.current?.references()}>References</Button>
-            <Button type="button" size="sm" variant="ghost" title="F2" onClick={() => actions.current?.rename()}>Rename</Button>
+            <Button type="button" size="sm" variant="ghost" className="max-sm:px-1.5" title="F12, or Ctrl+click" onClick={() => actions.current?.definition()}>Definition</Button>
+            <Button type="button" size="sm" variant="ghost" className="max-sm:px-1.5" title="Shift+F12" onClick={() => actions.current?.references()}>References</Button>
+            <Button type="button" size="sm" variant="ghost" className="max-sm:px-1.5" title="F2" onClick={() => actions.current?.rename()}>Rename</Button>
           </>
         )}
         {busy && <span role="status" className="text-muted-foreground text-xs">{busy}</span>}
