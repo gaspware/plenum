@@ -15,6 +15,7 @@ import type { Workspace } from "@/lib/runs/tools";
 import { idle, SandboxLimitError, toStop, markBusy } from "@/sandbox/limit";
 
 import { pinProject, projectStatuses } from "@/lib/projects/status";
+import { rewind } from "@/lib/runs/rewind";
 import { searchConversations } from "@/lib/runs/conversations";
 
 import { deleteTask, listTasks, renameTask } from "./index";
@@ -160,5 +161,21 @@ describe("the home page", () => {
     await pinProject(db, crypto.randomUUID(), project.id, true);
     const [row] = await db.select().from(schema.projects);
     expect(row.pinned).toBe(false);
+  });
+});
+
+describe("taking back a message", () => {
+  it("removes the last message and what followed, but not steering or earlier turns", async () => {
+    const [conversation] = await db.insert(schema.conversations).values({ projectId: project.id, title: "t" }).returning();
+    const add = async (type: string, payload: object) =>
+      (await db.insert(schema.runEvents).values({ conversationId: conversation.id, type, payload }).returning())[0];
+    await add("user", { text: "first" });
+    await add("text", { text: "reply" });
+    const second = await add("user", { text: "second", mode: "plan" });
+    await add("user", { text: "and this", steered: true });
+    await add("text", { text: "reply two" });
+    const result = await rewind(db, sandbox, project, conversation.id);
+    expect(result).toEqual({ text: "second", mode: "plan", imageIds: [], from: second.id });
+    expect(await db.select().from(schema.runEvents)).toHaveLength(2);
   });
 });
