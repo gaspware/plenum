@@ -8,8 +8,10 @@ import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { redact } from "@/lib/agents/redact";
+import { listFiles } from "@/lib/files";
 import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
 import { MAX_IMAGES } from "@/lib/images/shared";
+import { findMentions, MAX_MENTIONS } from "@/lib/ui/file-mentions";
 import { projectEnv } from "@/lib/variables";
 import { recordAudit } from "@/lib/audit";
 import { Sandboxes } from "@/sandbox";
@@ -155,9 +157,10 @@ async function execute(context: RunContext, message: string, after?: RunDeps["af
     if (await compactHistory(db, conversationId, summarizer, context.client)) {
       await emit(db, conversationId, { type: "notice", text: "Older messages were summarized to save tokens." });
     }
+    const text = message + await mentionNote(sandbox, projectId, message);
     const content = context.images
-      ? [{ type: "text" as const, text: message }, ...context.images.map(imageReference)]
-      : message;
+      ? [{ type: "text" as const, text }, ...context.images.map(imageReference)]
+      : text;
     await appendHistory(db, conversationId, [{ role: "user", content }]);
     context.repoFile = await loadRepoFile(sandbox, projectId);
     const answer = await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
@@ -176,6 +179,15 @@ async function execute(context: RunContext, message: string, after?: RunDeps["af
   if (checkpoint) await recordChanges(context, checkpoint);
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
+}
+
+/** Points the agent at the files named with `@`. Paths only: it reads as much of them as it needs. */
+async function mentionNote(sandbox: Workspace, projectId: string, message: string) {
+  if (!message.includes("@")) return "";
+  const listing = await listFiles(sandbox, projectId).catch(() => null);
+  const paths = [...new Set(findMentions(message, listing?.paths ?? []).map((m) => m.path))].slice(0, MAX_MENTIONS);
+  if (!paths.length) return "";
+  return `\n\nThe user pointed at these files with @ (paths from the repository root). Read them first, without searching for them:\n${paths.join("\n")}`;
 }
 
 const MAX_LISTED_FILES = 50;

@@ -13,7 +13,8 @@ import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { useStored, writeStored } from "@/lib/ui/stored";
 
 import { AttachButton, AttachmentTray, Thumbnail, useAttachments, useVision } from "./attachments";
-import { MessageText } from "./message";
+import { MentionButton, useMentions, type ProjectFiles } from "./mentions";
+import { MessageText, type FileLinks } from "./message";
 import { PlanApproval } from "./plan";
 import { RunChanges, useUndo } from "./run-changes";
 
@@ -39,9 +40,12 @@ type Props = {
   onPlanChange: (open: boolean) => void;
   onShowPlan: () => void;
   onShowChanges: () => void;
+  /** The repository's files, for `@` mentions. */
+  files: ProjectFiles;
+  onOpenFile: (path: string) => void;
 };
 
-export function Chat({ projectId, initialConversations, linked, hasModels, planTarget, onPlanChange, onShowPlan, onShowChanges }: Props) {
+export function Chat({ projectId, initialConversations, linked, hasModels, planTarget, onPlanChange, onShowPlan, onShowChanges, files, onOpenFile }: Props) {
   const [conversations, setConversations] = useState(initialConversations);
   // Undefined: a new conversation, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -60,6 +64,8 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
   const [offline, setOffline] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments();
+  const mentions = useMentions({ input, draft, setDraft, ...files });
+  const links: FileLinks = { paths: files.paths ?? [], onOpen: onOpenFile };
   const vision = useVision(projectId, attachments.images.length > 0);
   const blind = vision?.sees === false;
   /** False while a stored conversation is being replayed, so old runs raise no notice. */
@@ -262,11 +268,11 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
                     />
                   ))}
                 </div>
-                <MessageText text={e.text} />
+                <MessageText text={e.text} files={links} />
               </li>
             );
           }
-          return <Entry key={e.id} event={e} />;
+          return <Entry key={e.id} event={e} files={links} />;
         })}
         {partial && (
           <li>
@@ -318,17 +324,23 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
           projectId={projectId} images={attachments.images} vision={vision} problem={attachments.problem}
           busy={attachments.busy} onRemove={attachments.remove}
         />
-        <textarea
-          ref={input} aria-label="Message" value={draft} onChange={(e) => setDraft(e.target.value)} rows={3}
-          required={!attachments.images.length} onPaste={attachments.onPaste}
-          placeholder="Message Plenum. Paste or drop images. Ctrl/⌘+Enter sends."
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
-            e.preventDefault();
-            e.currentTarget.form?.requestSubmit();
-          }}
-          className="w-full rounded-md border p-2"
-        />
+        {mentions.chips}
+        <div className="relative w-full">
+          {mentions.popup}
+          <textarea
+            ref={input} aria-label="Message" value={draft} rows={3}
+            required={!attachments.images.length} onPaste={attachments.onPaste}
+            placeholder="Message Plenum. @ adds a file. Paste or drop images. Ctrl/⌘+Enter sends."
+            {...mentions.inputProps}
+            onKeyDown={(e) => {
+              if (mentions.onKey(e) || e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }}
+            className="block w-full rounded-md border p-2"
+          />
+        </div>
+        <MentionButton onClick={mentions.start} />
         <AttachButton onPick={(files) => void attachments.add(files)} />
         <label className="mr-auto flex items-center gap-1 text-sm" title={SHORTCUTS.planMode.label}>
           <input type="checkbox" checked={planMode} onChange={(e) => setPlanMode(e.target.checked)} />
@@ -387,10 +399,10 @@ function Working() {
   );
 }
 
-function Entry({ event }: { event: StoredEvent }) {
+function Entry({ event, files }: { event: StoredEvent; files: FileLinks }) {
   switch (event.type) {
     case "user":
-      return <li className="bg-muted rounded-md p-3"><MessageText text={event.text} /></li>;
+      return <li className="bg-muted rounded-md p-3"><MessageText text={event.text} files={files} /></li>;
     case "text":
       return (
         <li>

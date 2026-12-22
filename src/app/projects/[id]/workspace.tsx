@@ -191,6 +191,7 @@ export function Workspace({ projectId, repository, branch, conversations, linked
           <Chat
             projectId={projectId} initialConversations={conversations} linked={linked} hasModels={hasModels}
             planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan} onShowChanges={showChanges}
+            files={{ paths: listing?.paths, error, recent }} onOpenFile={open}
           />
         </section>
       </div>

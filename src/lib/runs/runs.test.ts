@@ -85,6 +85,18 @@ const hang: ModelClient = (_target, _key, { abortSignal, onText }) => new Promis
 describe("runs", () => {
   const shot = { name: "shot.png", mediaType: "image/png" as const, data: "PIXELS", width: 750, height: 100 };
 
+  it("points the agent at mentioned files by path, not by content", async () => {
+    sandbox.exec = async () => ({
+      exitCode: 0, stdout: Buffer.from("H a.txt\0"), stderr: Buffer.alloc(0), truncated: false, timedOut: false,
+    });
+    const fake = script(say("Ok."));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "fix @a.txt, not @ada" })).done;
+    const sent = JSON.stringify(fake.requests[0].messages);
+    expect(sent).toContain("without searching for them:\\na.txt");
+    expect(sent).not.toContain("hello world");
+    expect((await events())[0].text).toBe("fix @a.txt, not @ada");
+  });
+
   it("sends an image during its own run only, and to a sub-agent when asked", async () => {
     const look = say("", ["delegate", { agent: "builder", task: "match it", images: true }]);
     const fake = script(look, say("built"), say("Done."), say("Again."), say("Shown."));
