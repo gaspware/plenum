@@ -26,7 +26,7 @@ import { QuickOpen } from "./quick-open";
 import { ResizeHandle } from "./resize-handle";
 import { ShortcutsHelp } from "./shortcuts-help";
 import { TaskBar, useTasks } from "./tasks";
-import { Terminal } from "./terminal";
+import { Terminal, type TerminalHandle } from "./terminal";
 
 /** What a narrow screen shows, one at a time. */
 const MOBILE = ["files", "editor", "preview", "terminal", "chat"] as const;
@@ -57,7 +57,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
   const [quickOpen, setQuickOpen] = useState(false);
   const [planTarget, setPlanTarget] = useState<HTMLElement | null>(null);
   const [hasPlan, setHasPlan] = useState(false);
-  const terminalInput = useRef<HTMLInputElement>(null);
+  const terminalInput = useRef<TerminalHandle>(null);
   const { listing, error } = useFiles(projectId, scope, ready);
   const tabs = useTabs(projectId, scope);
   useEffect(() => linkWindows(projectId, scope), [projectId, scope]);

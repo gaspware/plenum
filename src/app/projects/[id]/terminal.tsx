@@ -1,127 +1,208 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 
 import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
-import type { CommandResult } from "@/lib/terminal";
-import { remember } from "@/lib/ui/lists";
 import { problem } from "@/lib/ui/problem";
-import { SHORTCUTS } from "@/lib/ui/shortcuts";
-import { readStored, writeStored } from "@/lib/ui/stored";
 import { scoped } from "@/lib/ui/scope";
+import { SHORTCUTS } from "@/lib/ui/shortcuts";
 
-/** What the page keeps on screen; older output scrolls out. */
-const DISPLAY_CAP = 200_000;
-const MAX_HISTORY = 100;
+import type { ScreenHandle } from "./terminal-screen";
 
-type Props = { projectId: string; scope: string; inputRef: RefObject<HTMLInputElement | null> };
+// The terminal library needs a browser and loads only when a terminal is shown.
+const TerminalScreen = dynamic(() => import("./terminal-screen"), {
+  ssr: false,
+  loading: () => <p className="text-muted-foreground flex-1 text-sm">Loading the terminal…</p>,
+});
+
+export type TerminalHandle = { focus: () => void };
+
+type Props = { projectId: string; scope: string; inputRef: RefObject<TerminalHandle | null> };
+
+type List = { terminals: { id: string }[]; running: boolean };
 
 export function Terminal({ projectId, scope, inputRef }: Props) {
-  const historyKey = `plenum:history:${projectId}`;
-  /** How far back the arrow keys are (-1: the line being typed), and that line. */
-  const recall = useRef({ at: -1, typed: "" });
-  const url = scoped(`/api/projects/${projectId}/terminal`, scope);
+  const base = `/api/projects/${projectId}/terminals`;
+  const listUrl = scoped(base, scope);
+  const section = useRef<HTMLElement>(null);
+  const screen = useRef<ScreenHandle>(null);
+  const wantFocus = useRef(false);
   const [testCommand, setTestCommand] = useState<string | null>(null);
   const [variables, setVariables] = useState<number | null>(null);
-  const [command, setCommand] = useState("");
-  const [output, setOutput] = useState("");
-  const [running, setRunning] = useState<AbortController | null>(null);
-  const screen = useRef<HTMLPreElement>(null);
+  const [terminals, setTerminals] = useState<string[]>();
+  const [active, setActive] = useState("");
+  const [agentRunning, setAgentRunning] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [message, setMessage] = useState("");
+  /** Grows to reconnect the screen to a session that is still there. */
+  const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
-    fetch(url)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => {
-        setTestCommand(body?.testCommand ?? null);
-        setVariables(body?.variables ?? null);
-      })
-      .catch(() => {});
-  }, [url]);
+  useImperativeHandle(inputRef, () => ({
+    focus: () => {
+      if (screen.current) screen.current.focus();
+      else wantFocus.current = true;
+    },
+  }), []);
 
-  useEffect(() => {
-    screen.current?.scrollTo(0, screen.current.scrollHeight);
-  }, [output]);
+  const list = useCallback(async () => {
+    const response = await fetch(listUrl).catch(() => null);
+    if (!response?.ok) return null;
+    const body = (await response.json()) as List;
+    setAgentRunning(body.running);
+    return body.terminals.map((t) => t.id);
+  }, [listUrl]);
 
-  const print = (text: string) => setOutput((all) => (all + text).slice(-DISPLAY_CAP));
-
-  async function run(line: string) {
-    const controller = new AbortController();
-    setRunning(controller);
-    print(`$ ${line}\n`);
-    try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ command: line }),
-        signal: controller.signal,
-      });
-      if (!response.ok) return print(`${await problem(response, "The command could not run")}\n`);
-      const { output, exitCode, timedOut } = (await response.json()) as CommandResult;
-      print(output && !output.endsWith("\n") ? `${output}\n` : output);
-      if (timedOut) print("[Failed: the command timed out and was stopped]\n");
-      else if (exitCode !== 0) print(`[Failed: exit code ${exitCode}]\n`);
-    } catch {
-      print(controller.signal.aborted ? "[Stopped]\n" : "[The request failed]\n");
-    } finally {
-      setRunning(null);
-      window.dispatchEvent(new Event(FILES_CHANGED));
+  const open = useCallback(async () => {
+    setOpening(true);
+    setMessage("");
+    const response = await fetch(listUrl, {
+      method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+    }).catch(() => null);
+    if (response?.ok) {
+      const { id } = (await response.json()) as { id: string };
+      setTerminals((all) => [...(all ?? []), id]);
+      setActive(id);
+      wantFocus.current = true;
+    } else {
+      setMessage(await problem(response, "Could not start a terminal"));
+      setTerminals((all) => all ?? []);
     }
+    setOpening(false);
+  }, [listUrl]);
+
+  // A shell starts only once the terminal is on screen: a hidden panel should not wake the sandbox.
+  useEffect(() => {
+    const element = section.current!;
+    let started = false;
+    const observer = new ResizeObserver(() => {
+      if (started || !element.offsetWidth) return;
+      started = true;
+      observer.disconnect();
+      void (async () => {
+        const [found, info] = await Promise.all([
+          list(),
+          fetch(scoped(`/api/projects/${projectId}/terminal`, scope)).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        ]);
+        setTestCommand(info?.testCommand ?? null);
+        setVariables(info?.variables ?? null);
+        if (!found) {
+          setMessage("Could not reach the sandbox.");
+          setTerminals([]);
+        } else if (found.length) {
+          setTerminals(found);
+          setActive(found[0]);
+        } else await open();
+      })();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [projectId, scope, list, open]);
+
+  // Runs start and end with file changes, so this follows them without polling.
+  useEffect(() => {
+    const check = () => void list();
+    window.addEventListener(FILES_CHANGED, check);
+    return () => window.removeEventListener(FILES_CHANGED, check);
+  }, [list]);
+
+  // The screen appears after its code has loaded.
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => {
+      if (!wantFocus.current || !screen.current) return;
+      wantFocus.current = false;
+      screen.current.focus();
+    }, 100);
+    return () => clearInterval(timer);
+  }, [active]);
+
+  function remove(id: string) {
+    const left = (terminals ?? []).filter((other) => other !== id);
+    setTerminals(left);
+    if (active === id) setActive(left[left.length - 1] ?? "");
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (running || !command.trim()) return;
-    setCommand("");
-    recall.current.at = -1;
-    writeStored(historyKey, remember(readStored<string[]>(historyKey, []), command, MAX_HISTORY));
-    void run(command);
+  async function ended(id: string) {
+    const found = await list();
+    if (found?.includes(id)) return setAttempt((n) => n + 1);
+    remove(id);
+    setMessage("The terminal ended.");
   }
 
-  function browse(event: KeyboardEvent) {
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-    event.preventDefault();
-    const history = readStored<string[]>(historyKey, []);
-    const { at } = recall.current;
-    const next = Math.max(-1, Math.min(history.length - 1, at + (event.key === "ArrowUp" ? 1 : -1)));
-    if (next === at) return;
-    if (at === -1) recall.current.typed = command;
-    recall.current.at = next;
-    setCommand(next === -1 ? recall.current.typed : history[next]);
+  function close(id: string) {
+    remove(id);
+    setMessage("");
+    void fetch(`${base}/${id}`, { method: "DELETE" }).catch(() => {});
   }
 
   return (
-    <section aria-label="Terminal" className="flex min-h-0 flex-1 flex-col gap-2">
+    <section ref={section} aria-label="Terminal" className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h2 className="mr-auto font-semibold" title={SHORTCUTS.terminal.label}>Terminal</h2>
+        <h2 className="font-semibold" title={SHORTCUTS.terminal.label}>Terminal</h2>
+        <div className="mr-auto flex min-w-0 items-center gap-1 overflow-x-auto">
+          {terminals?.map((id, i) => (
+            <span key={id} className={`flex shrink-0 items-center rounded-md border ${id === active ? "bg-muted" : ""}`}>
+              <button
+                type="button" aria-label={`Terminal ${i + 1}`} aria-pressed={id === active}
+                onClick={() => {
+                  setActive(id);
+                  wantFocus.current = true;
+                }}
+                className="py-0.5 pl-2.5 text-sm"
+              >
+                {i + 1}
+              </button>
+              <button
+                type="button" aria-label={`Close terminal ${i + 1}`} title="Close and stop what runs in it"
+                onClick={() => close(id)} className="text-muted-foreground hover:text-foreground min-h-0! min-w-7 px-1.5 text-sm"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          {terminals && (
+            <Button type="button" variant="ghost" size="sm" aria-label="New terminal" title="New terminal" disabled={opening} onClick={() => void open()}>
+              +
+            </Button>
+          )}
+        </div>
         {variables !== null && (
           <a
-            className="text-muted-foreground text-xs underline" href={`/projects/${projectId}/settings#variables`}
-            title="Environment variables and secrets that commands can read"
+            className="text-muted-foreground shrink-0 text-xs underline" href={`/projects/${projectId}/settings#variables`}
+            title="Environment variables and secrets. A new terminal picks up changes."
           >
             {variables ? `${variables} variable${variables === 1 ? "" : "s"}` : "Add variables"}
           </a>
         )}
-        {running && <Button type="button" variant="outline" onClick={() => running.abort()}>Stop</Button>}
         <Button
-          type="button" variant="outline" disabled={!testCommand || Boolean(running)}
-          title={testCommand ?? "Set a test command in Settings"} onClick={() => void run(testCommand!)}
+          type="button" variant="outline" disabled={!testCommand || !active}
+          title={testCommand ?? "Set a test command in Settings"}
+          onClick={() => {
+            // Ctrl+U clears a half-typed line first.
+            screen.current?.type(`\x15${testCommand}\r`);
+            screen.current?.focus();
+          }}
         >
           Run tests
         </Button>
       </div>
-      <pre ref={screen} className="bg-muted min-h-0 flex-1 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap">
-        {output || (!running && <span className="text-muted-foreground">Commands run in the project&apos;s sandbox.</span>)}
-        {running && "Running…"}
-      </pre>
-      <form onSubmit={submit} className="flex gap-2">
-        <input
-          ref={inputRef} aria-label="Command" placeholder="Command, such as ls" value={command} onKeyDown={browse}
-          onChange={(e) => { setCommand(e.target.value); recall.current.at = -1; }}
-          autoComplete="off" spellCheck={false} className="min-w-0 grow rounded-md border p-2 font-mono text-sm"
+      {agentRunning && active && (
+        <p className="text-muted-foreground text-xs">An agent is working. Undoing its run also undoes what you change here now.</p>
+      )}
+      {message && <p role="alert" className="text-sm">{message}</p>}
+      {active ? (
+        <TerminalScreen
+          key={`${active}:${attempt}`} url={`${base}/${active}`} handleRef={screen} onEnd={() => void ended(active)}
         />
-        <Button type="submit" disabled={Boolean(running)}>Run</Button>
-      </form>
+      ) : (
+        <div className="text-muted-foreground flex flex-1 items-center justify-center rounded-md border text-sm">
+          {!terminals || opening ? "Starting the terminal…" : (
+            <Button type="button" variant="outline" onClick={() => void open()}>Start a terminal</Button>
+          )}
+        </div>
+      )}
     </section>
   );
 }
