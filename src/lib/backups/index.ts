@@ -70,7 +70,7 @@ export const saveState = async (change: Partial<State>) => writeJson(inDirectory
 
 /** Newest first. */
 export async function listBackups(): Promise<Backup[]> {
-  const files = await readdir(directory()).catch((error: NodeJS.ErrnoException) => {
+  const files = await readdir(/* turbopackIgnore: true */ directory()).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
@@ -113,7 +113,7 @@ const reason = (error: unknown) => {
 };
 
 export async function createBackup(url: string, trigger: Trigger, now = new Date()): Promise<Backup> {
-  await mkdir(directory(), { recursive: true, mode: 0o700 });
+  await mkdir(/* turbopackIgnore: true */ directory(), { recursive: true, mode: 0o700 });
   const name = backupName(now);
   const file = backupPath(name);
   try {

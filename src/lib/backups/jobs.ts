@@ -4,12 +4,14 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
 import { alertOwner } from "@/lib/alerts";
+import { every } from "@/lib/schedule/ticker";
+import { nextRun } from "@/lib/schedule/time";
 
 import { createBackup, getSettings, getState, prune, saveState, testRestore, type Trigger } from "./index";
 
 export type Job = { kind: "backup" } | { kind: "test"; name: string };
 
-const shared = globalThis as { plenumBackupJob?: Job | null; plenumBackupSchedule?: boolean };
+const shared = globalThis as { plenumBackupJob?: Job | null };
 
 export const currentJob = () => shared.plenumBackupJob ?? null;
 
@@ -41,29 +43,21 @@ export function startBackup(trigger: Trigger) {
 export const startTest = (name: string) =>
   start({ kind: "test", name }, () => testRestore(process.env.DATABASE_URL!, name));
 
-/** The latest time of day the schedule asked for that has passed. */
-export function lastSlot(hour: number, now: Date) {
-  const slot = new Date(now);
-  slot.setUTCHours(hour, 0, 0, 0);
-  if (slot > now) slot.setUTCDate(slot.getUTCDate() - 1);
-  return slot;
+/** Whether a daily time of `hour`:00 UTC has passed since the last scheduled backup, or there was none. */
+export function isDue(hour: number, lastScheduledAt: string | undefined, now: Date) {
+  if (!lastScheduledAt) return true;
+  const daily = { days: [0, 1, 2, 3, 4, 5, 6], time: `${String(hour).padStart(2, "0")}:00`, timeZone: "UTC" };
+  return nextRun(daily, new Date(lastScheduledAt))! <= now;
 }
 
 /** Runs a missed backup as soon as the server is up, and the first one right after install. */
 export async function tick(now = new Date()) {
   const { daily, hour } = await getSettings();
   if (!daily || currentJob()) return;
-  const { lastScheduledAt } = await getState();
-  if (lastScheduledAt && new Date(lastScheduledAt) >= lastSlot(hour, now)) return;
+  if (!isDue(hour, (await getState()).lastScheduledAt, now)) return;
   // Recorded first, so a failing backup is tried once a day and not every minute.
   await saveState({ lastScheduledAt: now.toISOString() });
   startBackup("scheduled");
 }
 
-export function startBackupSchedule() {
-  if (shared.plenumBackupSchedule) return;
-  shared.plenumBackupSchedule = true;
-  const check = () => void tick().catch((e: Error) => console.error("Could not check the backup schedule:", e.message));
-  check();
-  setInterval(check, 60_000).unref();
-}
+export const startBackupSchedule = () => every("backups", 60_000, tick);

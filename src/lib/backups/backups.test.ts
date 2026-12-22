@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { backupPath, DEFAULTS, getSettings, listBackups, prune, saveSettings } from "./index";
-import { lastSlot } from "./jobs";
+import { isDue } from "./jobs";
 import { backupName } from "./names";
 
 beforeEach(async () => { process.env.BACKUP_DIR = await mkdtemp(path.join(tmpdir(), "backups-")); });
@@ -37,8 +37,10 @@ describe("backups", () => {
     expect(await getSettings()).toEqual({ daily: false, hour: 5, keep: 2 });
   });
 
-  it("finds the last time the schedule asked for", () => {
-    expect(lastSlot(3, new Date("2026-03-02T02:59:00Z")).toISOString()).toBe("2026-03-01T03:00:00.000Z");
-    expect(lastSlot(3, new Date("2026-03-02T03:00:00Z")).toISOString()).toBe("2026-03-02T03:00:00.000Z");
+  it("is due once a daily time has passed since the last backup", () => {
+    const last = "2026-03-01T03:00:10.000Z";
+    expect(isDue(3, undefined, new Date(last))).toBe(true);
+    expect(isDue(3, last, new Date("2026-03-02T02:59:00Z"))).toBe(false);
+    expect(isDue(3, last, new Date("2026-03-02T03:00:00Z"))).toBe(true);
   });
 });
