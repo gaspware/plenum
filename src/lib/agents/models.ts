@@ -1,4 +1,6 @@
-export const PROVIDERS = ["anthropic", "openai", "openrouter", "openai-compatible"] as const;
+import { LOCAL_PROVIDERS } from "@/lib/local/shared";
+
+export const PROVIDERS = ["anthropic", "openai", "openrouter", "openai-compatible", ...LOCAL_PROVIDERS] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const SLOTS = ["orchestrator", "scout", "builder", "reviewer"] as const;
 export type Slot = (typeof SLOTS)[number];
@@ -30,6 +32,9 @@ export const DEFAULT_MODELS: Record<Provider, Record<Slot, string>> = {
   },
   // Depends on the endpoint; getAgentSlots fills it in.
   "openai-compatible": { orchestrator: "", scout: "", builder: "", reviewer: "" },
+  // Whatever the PC has.
+  ollama: { orchestrator: "", scout: "", builder: "", reviewer: "" },
+  lmstudio: { orchestrator: "", scout: "", builder: "", reviewer: "" },
 };
 
 /** USD per million tokens: [input, output, cache read]. List prices checked 2026-12-22; only used for estimates. */

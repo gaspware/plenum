@@ -21,10 +21,12 @@ import type { McpRun } from "@/lib/mcp";
 import { REMEMBER, remember } from "@/lib/memory";
 
 import { emit, setPartial, type Speaker } from "./events";
+import { waitNotice } from "./waiting";
 import { appendHistory } from "./history";
 import { runTool, SUBAGENTS, text, toolSet, type Mode, type SubagentSlot, type Workspace } from "./tools";
 
 export type RunContext = {
+  unattended?: boolean;
   db: Db;
   sandbox: Workspace;
   client?: ModelClient;
@@ -146,6 +148,11 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         onText: (delta) => {
           streamed += delta;
           setPartial(conversationId, { ...speaker, text: streamed });
+        },
+        onWait: context.unattended ? undefined : async () => {
+          streamed = "";
+          setPartial(conversationId, null);
+          await waitNotice(context)!();
         },
         onRetry: (failed, to) => {
           const model = `${to.provider}/${to.model}`;

@@ -3,6 +3,8 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { modelKeys } from "@/db/schema";
 import { decrypt, encrypt } from "@/lib/crypto";
+import { localModels } from "@/lib/local/relay";
+import { isLocalProvider } from "@/lib/local/shared";
 
 import { PROVIDERS, type Provider } from "./models";
 
@@ -44,6 +46,8 @@ export async function deleteModelKey(db: Db, userId: string, provider: Provider)
 export async function getCredential(
   db: Db, userId: string, provider: Provider, env: Env = process.env,
 ): Promise<Credential | null> {
+  // No key: what matters is whether a page on the user's PC is offering models, which callAgent checks.
+  if (isLocalProvider(provider)) return { apiKey: "", models: localModels(userId, provider) };
   const [row] = await db.select().from(modelKeys)
     .where(and(eq(modelKeys.userId, userId), eq(modelKeys.provider, provider)));
   if (!row) {
@@ -59,6 +63,9 @@ export async function keySources(db: Db, userId: string, env: Env = process.env)
   const rows = await db.select({ provider: modelKeys.provider }).from(modelKeys).where(eq(modelKeys.userId, userId));
   const own = new Set(rows.map((row) => row.provider));
   return Object.fromEntries(
-    PROVIDERS.map((p) => [p, own.has(p) ? "yours" : env[ENV_NAMES[p] ?? ""] ? "instance" : null]),
+    PROVIDERS.map((p) => {
+      if (isLocalProvider(p)) return [p, localModels(userId, p).length ? "yours" : null];
+      return [p, own.has(p) ? "yours" : env[ENV_NAMES[p] ?? ""] ? "instance" : null];
+    }),
   ) as Record<Provider, "yours" | "instance" | null>;
 }

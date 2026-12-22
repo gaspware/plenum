@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+
+import { LocalRelay } from "@/components/local-relay";
+
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -24,7 +27,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">{children}<LocalRelay /></body>
     </html>
   );
 }

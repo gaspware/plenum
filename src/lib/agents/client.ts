@@ -6,6 +6,8 @@ import {
   type ToolSet,
 } from "ai";
 
+import { isLocalProvider, LOCAL_URLS } from "@/lib/local/shared";
+
 import { guardedFetch } from "./guarded-fetch";
 import type { CacheUse, Target } from "./models";
 
@@ -20,6 +22,8 @@ export type ModelRequest = {
   abortSignal?: AbortSignal;
   /** Set when later calls resend the start of this one, so that writing it to the provider's cache pays off. */
   cache?: boolean;
+  /** Set for local models: the request is made by a page on the user's PC. */
+  fetch?: typeof fetch;
   onText?: (delta: string) => void;
 };
 
@@ -35,7 +39,11 @@ export type ModelResponse = {
 /** One model step. Tests pass a fake. */
 export type ModelClient = (target: Target, apiKey: string, request: ModelRequest) => Promise<ModelResponse>;
 
-function languageModel({ provider, model }: Target, apiKey: string, endpoint?: string) {
+function languageModel({ provider, model }: Target, apiKey: string, endpoint?: string, relay?: typeof fetch) {
+  if (isLocalProvider(provider)) {
+    // The address is a placeholder: the page decides where the request goes.
+    return createOpenAICompatible({ name: provider, baseURL: LOCAL_URLS[provider], fetch: relay!, includeUsage: true })(model);
+  }
   if (provider === "openai-compatible") {
     const options = { name: provider, baseURL: endpoint!, apiKey: apiKey || undefined, fetch: guardedFetch };
     return createOpenAICompatible({ ...options, includeUsage: true })(model);
@@ -74,12 +82,12 @@ function caching({ provider, model }: Target, cache?: boolean, instructions?: st
   };
 }
 
-export const callProvider: ModelClient = async (target, apiKey, { onText, baseURL, cache, ...request }) => {
+export const callProvider: ModelClient = async (target, apiKey, { onText, baseURL, cache, fetch: relay, ...request }) => {
   let failure: unknown;
   const result = streamText({
     ...request,
     ...caching(target, cache, request.instructions),
-    model: languageModel(target, apiKey, baseURL),
+    model: languageModel(target, apiKey, baseURL, relay),
     // The default logs the whole error, which can quote the prompt.
     onError: ({ error }) => void (failure = error),
   });

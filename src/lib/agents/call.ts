@@ -4,6 +4,8 @@ import type { Db } from "@/db";
 import type { Attachment } from "@/lib/images";
 import { imageTokens } from "@/lib/images/shared";
 import { projectEnv } from "@/lib/variables";
+import { hasLocalModel, localFetch, LocalUnavailableError, waitForLocalModel } from "@/lib/local/relay";
+import { isLocalProvider } from "@/lib/local/shared";
 import { scrubDeep, type Scrub } from "@/lib/variables/scrub";
 
 import { releaseCall, reserveCall, settleCall } from "./budget";
@@ -59,6 +61,11 @@ export type AgentCall = Omit<ModelRequest, "maxOutputTokens"> & {
   images?: Attachment[];
   /** The first model failed and `to` is being tried. Text already streamed should be discarded. */
   onRetry?: (failed: ProviderError, to: Target) => void;
+  /**
+   * The page serving a local model is gone. With this set the call waits for it and starts over, so text
+   * already streamed should be discarded; without it the call fails.
+   */
+  onWait?: () => void | Promise<void>;
 };
 
 /**
@@ -98,7 +105,7 @@ function showImages(messages: ModelMessage[], images: Attachment[]) {
 
 /** The only way to reach a model: redacts, enforces budgets, records usage, retries once. */
 export async function callAgent(db: Db, call: AgentCall, client: ModelClient = callProvider) {
-  const { projectId, userId, runId, slot, onRetry, images = [], ...rest } = call;
+  const { projectId, userId, runId, slot, onRetry, onWait, images = [], ...rest } = call;
   const { scrub } = await projectEnv(db, projectId);
   const request: ModelRequest = {
     ...rest,
@@ -121,11 +128,14 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
       ...target, projectId, runId, slot, inputTokens: estimate, outputTokens: request.maxOutputTokens,
     });
     let streamed = false;
+    let lost = false;
+    const { provider } = target;
     try {
       const response = await client(target, apiKey, {
         ...request,
         messages: shown.messages,
         baseURL: baseUrl,
+        fetch: isLocalProvider(provider) ? localFetch(userId, provider, () => (lost = true)) : undefined,
         onText: (delta) => {
           streamed = true;
           request.onText?.(delta);
@@ -138,7 +148,26 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
       // A stopped or half-finished call may be billed, so its estimate stays.
       if (request.abortSignal?.aborted) throw error;
       if (!streamed) await releaseCall(db, id);
+      if (lost) throw new LocalUnavailableError();
       throw new ProviderError(target, error);
+    }
+  }
+
+  /** A local model is waited for rather than replaced. */
+  async function reach(target: Target, credential: Credential) {
+    const { provider, model } = target;
+    if (!isLocalProvider(provider)) return attempt(target, credential);
+    for (;;) {
+      if (!hasLocalModel(userId, provider, model)) {
+        if (!onWait) throw new LocalUnavailableError();
+        await onWait();
+        await waitForLocalModel(userId, provider, model, request.abortSignal);
+      }
+      try {
+        return await attempt(target, credential);
+      } catch (error) {
+        if (!(error instanceof LocalUnavailableError)) throw error;
+      }
     }
   }
 
@@ -149,15 +178,16 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
   if (!credential) throw new MissingKeyError(agent.name, primary.provider);
 
   try {
-    return await attempt(primary, credential);
+    return await reach(primary, credential);
   } catch (error) {
     if (!(error instanceof ProviderError)) throw error;
     for (const { provider, model } of slots) {
       if (provider === primary.provider && model === primary.model) continue;
+      if (isLocalProvider(provider) && !hasLocalModel(userId, provider, model)) continue;
       const other = await getCredential(db, userId, provider);
       if (!other) continue;
       onRetry?.(error, { provider, model });
-      return await attempt({ provider, model }, other);
+      return await reach({ provider, model }, other);
     }
     throw error;
   }
