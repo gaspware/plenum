@@ -4,8 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 
 import { FILES_CHANGED } from "@/lib/files/signals";
 
-import { Editor } from "./editor";
-
 type Node = Map<string, Node | null>;
 
 function buildTree(paths: string[]) {
@@ -24,12 +22,11 @@ function buildTree(paths: string[]) {
   return root;
 }
 
-export function FileBrowser({ projectId }: { projectId: string }) {
-  const [listing, setListing] = useState<{ paths: string[]; truncated: boolean }>();
+type Listing = { paths: string[]; truncated: boolean };
+
+export function useFiles(projectId: string) {
+  const [listing, setListing] = useState<Listing>();
   const [error, setError] = useState("");
-  const [path, setPath] = useState<string>();
-  const [dirty, setDirty] = useState(false);
-  const tree = useMemo(() => buildTree(listing?.paths ?? []), [listing]);
 
   useEffect(() => {
     const load = async () => {
@@ -43,28 +40,20 @@ export function FileBrowser({ projectId }: { projectId: string }) {
     return () => window.removeEventListener(FILES_CHANGED, load);
   }, [projectId]);
 
-  function open(next: string) {
-    if (next === path || (dirty && !window.confirm("Discard your unsaved changes?"))) return;
-    setDirty(false);
-    setPath(next);
-  }
+  return { listing, error };
+}
 
+type FileTreeProps = { listing?: Listing; error: string; selected?: string; onOpen: (path: string) => void };
+
+export function FileTree({ listing, error, selected, onOpen }: FileTreeProps) {
+  const tree = useMemo(() => buildTree(listing?.paths ?? []), [listing]);
   return (
-    <section aria-label="Files" className="flex min-w-0 flex-col gap-2 md:flex-row">
-      <nav className="max-h-[70vh] shrink-0 overflow-auto text-sm md:w-52">
-        {error && <p role="alert" className="text-destructive">{error}</p>}
-        {!listing && !error && <p>Loading files…</p>}
-        {listing?.truncated && <p className="italic">Too many files; the list is cut off.</p>}
-        <Tree node={tree} prefix="" selected={path} onOpen={open} />
-      </nav>
-      <div className="min-w-0 grow">
-        {path ? (
-          <Editor key={path} projectId={projectId} path={path} onDirty={setDirty} />
-        ) : (
-          <p className="text-muted-foreground text-sm">Select a file to open it.</p>
-        )}
-      </div>
-    </section>
+    <nav className="min-h-0 flex-1 overflow-auto text-sm">
+      {error && <p role="alert" className="text-destructive">{error}</p>}
+      {!listing && !error && <p>Loading files…</p>}
+      {listing?.truncated && <p className="italic">Too many files; the list is cut off.</p>}
+      <Tree node={tree} prefix="" selected={selected} onOpen={onOpen} />
+    </nav>
   );
 }
 

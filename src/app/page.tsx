@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import Link from "next/link";
 
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { githubTokens } from "@/db/schema";
@@ -94,6 +95,7 @@ async function SignedIn({ user }: { user: User }) {
         </ul>
         <Link className="underline" href="/projects/new">New project</Link>
       </section>
+      <ThemeToggle />
       <a className="underline" href="/settings">Account settings</a>
       <form method="post" action="/api/auth/logout">
         <Button type="submit" variant="outline">Sign out</Button>

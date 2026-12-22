@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
+import { sideBySide, type Side } from "@/lib/ui/diff";
+import { useStored, writeStored } from "@/lib/ui/stored";
 
 type Diff = { diff: string; truncated: boolean };
 
@@ -15,7 +17,40 @@ const lineColor = (line: string) => {
   return "";
 };
 
-export function Changes({ projectId }: { projectId: string }) {
+function Cell({ side, color }: { side: Side; color: string }) {
+  if (!side) return <td colSpan={2} className="bg-muted/50" />;
+  return (
+    <>
+      <td className="text-muted-foreground w-10 px-1 text-right select-none">{side.line}</td>
+      <td className={`px-1 break-all whitespace-pre-wrap ${side.changed ? `bg-foreground/5 ${color}` : ""}`}>{side.text}</td>
+    </>
+  );
+}
+
+function SplitDiff({ diff }: { diff: string }) {
+  return (
+    <table className="w-full min-w-[36rem] table-fixed border-collapse font-mono text-xs">
+      <colgroup>
+        <col className="w-10" /><col /><col className="w-10" /><col />
+      </colgroup>
+      <tbody>
+        {sideBySide(diff).map((row, i) =>
+          "header" in row ? (
+            <tr key={i}><td colSpan={4} className={`break-all ${lineColor(row.header)}`}>{row.header}</td></tr>
+          ) : (
+            <tr key={i} className="align-top [&>td:nth-child(2)]:border-r">
+              <Cell side={row.left} color="text-destructive" />
+              <Cell side={row.right} color="text-green-700 dark:text-green-400" />
+            </tr>
+          ),
+        )}
+      </tbody>
+    </table>
+  );
+}
+
+export function Changes({ projectId, active }: { projectId: string; active: boolean }) {
+  const split = useStored("plenum:diff-split", false);
   const [changes, setChanges] = useState<Diff>();
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
@@ -41,6 +76,22 @@ export function Changes({ projectId }: { projectId: string }) {
     setBusy(false);
   }
 
+  // Loads each time the tab is opened.
+  useEffect(() => {
+    if (!active) return;
+    let closed = false;
+    void fetch(url)
+      .then(async (response) => {
+        if (closed) return;
+        if (!response.ok) return setNotice((await response.text()) || "Request failed.");
+        const diff = (await response.json()) as Diff;
+        setNotice("");
+        setChanges(diff);
+      })
+      .catch(() => setNotice("Request failed."));
+    return () => { closed = true; };
+  }, [active, url]);
+
   const discard = () => act(async () => {
     if (!window.confirm("Discard all uncommitted changes? This cannot be undone.")) return;
     if (!(await request({ method: "DELETE" }))) return;
@@ -64,27 +115,40 @@ export function Changes({ projectId }: { projectId: string }) {
   };
 
   return (
-    <details onToggle={(e) => { if (e.currentTarget.open) void act(load); }} className="space-y-2">
-      <summary className="cursor-pointer font-medium">Changes</summary>
-      <Button type="button" variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
+        <Button
+          type="button" variant="outline" size="sm" aria-pressed={split}
+          onClick={() => writeStored("plenum:diff-split", !split)}
+        >
+          {split ? "Unified view" : "Side-by-side view"}
+        </Button>
+      </div>
       {notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
       {changes && !changes.diff && <p className="text-sm">No uncommitted changes.</p>}
       {changes?.diff && (
         <>
-          <pre className="max-h-96 overflow-auto rounded-md border p-2 text-xs">
-            {changes.diff.split("\n").map((line, i) => <div key={i} className={lineColor(line)}>{line || " "}</div>)}
-          </pre>
+          <div className="overflow-x-auto rounded-md border p-2">
+            {split ? (
+              <SplitDiff diff={changes.diff} />
+            ) : (
+              <pre className="text-xs">
+                {changes.diff.split("\n").map((line, i) => <div key={i} className={lineColor(line)}>{line || " "}</div>)}
+              </pre>
+            )}
+          </div>
           {changes.truncated && <p className="text-sm italic">The diff is too large to show in full.</p>}
-          <form onSubmit={commit} className="flex items-end gap-2">
+          <form onSubmit={commit} className="flex flex-wrap items-end gap-2">
             <textarea
               aria-label="Commit message" placeholder="Commit message" required rows={2}
-              value={message} onChange={(e) => setMessage(e.target.value)} className="grow rounded-md border p-2"
+              value={message} onChange={(e) => setMessage(e.target.value)} className="min-w-48 grow rounded-md border p-2"
             />
             <Button type="submit" disabled={busy}>Commit</Button>
             <Button type="button" variant="outline" disabled={busy} onClick={() => void discard()}>Discard</Button>
           </form>
         </>
       )}
-    </details>
+    </div>
   );
 }
