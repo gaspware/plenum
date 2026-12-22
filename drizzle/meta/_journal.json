@@ -43,6 +43,13 @@
       "when": 1797920423315,
       "tag": "0005_outstanding_kronos",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797920841689,
+      "tag": "0006_flimsy_magik",
+      "breakpoints": true
     }
   ]
 }

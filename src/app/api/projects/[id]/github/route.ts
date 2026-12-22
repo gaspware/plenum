@@ -1,3 +1,4 @@
+import { recordAudit } from "@/lib/audit";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { ChangesError, commitAuthor } from "@/lib/changes";
 import { github } from "@/lib/github";
@@ -33,12 +34,20 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   const deps = { db, github, app: githubApp, sandbox: new Sandboxes() };
   try {
     if (action === "status") return Response.json(await branchStatus(deps, project));
-    if (action === "push") return Response.json(await pushBranch(deps, project));
+    if (action === "push") {
+      const pushed = await pushBranch(deps, project);
+      await recordAudit(db, project, "push", pushed.commit);
+      return Response.json(pushed);
+    }
     if (action === "pull-request") {
-      return Response.json(await openPullRequest(deps, project, title, description));
+      const opened = await openPullRequest(deps, project, title, description);
+      await recordAudit(db, project, "pull_request", opened.pullRequest);
+      return Response.json(opened);
     }
     const author = await commitAuthor(db, user.id, github);
-    return Response.json(await updateBranch(deps, project, author, confirmed));
+    const updated = await updateBranch(deps, project, author, confirmed);
+    await recordAudit(db, project, "commit", `Updated from ${project.baseBranch}`);
+    return Response.json(updated);
   } catch (error) {
     if (error instanceof ReauthRequiredError) return new Response(error.message, { status: 401 });
     if (error instanceof ChangesError) return new Response(error.message, { status: 409 });

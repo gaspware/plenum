@@ -1,3 +1,4 @@
+import { recordAudit } from "@/lib/audit";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { ChangesError, commitAuthor, commitChanges, diffChanges, discardChanges } from "@/lib/changes";
 import { github } from "@/lib/github";
@@ -43,6 +44,8 @@ export function POST(request: Request, context: Context) {
     if (!message || message.length > MAX_MESSAGE) return new Response("Invalid message", { status: 400 });
     if (isRunActive(project.id)) return busy();
     const author = await commitAuthor(db, user.id, github);
-    return Response.json({ commit: await commitChanges(new Sandboxes(), project, author, message) });
+    const commit = await commitChanges(new Sandboxes(), project, author, message);
+    await recordAudit(db, project, "commit", commit);
+    return Response.json({ commit });
   });
 }
