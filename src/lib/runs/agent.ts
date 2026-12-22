@@ -10,6 +10,7 @@ import { getCredential } from "@/lib/agents/keys";
 import type { ModelClient } from "@/lib/agents/client";
 import { assembleInstructions, type InstructionSettings, type RepoFile } from "@/lib/agents/instructions";
 import type { Slot, Target } from "@/lib/agents/models";
+import { mapInstructions } from "@/lib/agents/repo-map";
 import { redact, redactDeep } from "@/lib/agents/redact";
 import { imageReference, saveImages, type Attachment } from "@/lib/images";
 import { projectEnv } from "@/lib/variables";
@@ -43,6 +44,8 @@ export type RunContext = {
   mcp?: McpRun;
   /** The prompt section as the run started, and how many notes its agents have saved. */
   notes?: string;
+  /** The files as the run started. */
+  repoMap?: string;
   saves: { count: number };
   /** Attached to the message that started this run. */
   images?: Attachment[];
@@ -78,6 +81,8 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
   const { db, projectId, userId, runId, conversationId, signal, mode } = context;
   const role = (mode === "plan" && PLAN_ROLES[slot]) || INSTRUCTIONS[slot];
   let instructions = assembleInstructions(role, slot, context.settings, context.repoFile, context.notes);
+  // The reviewer starts from the diff.
+  if (context.repoMap && slot !== "reviewer") instructions += `\n\n${mapInstructions(context.repoMap)}`;
   const external = context.mcp?.tools(slot, mode) ?? {};
   // Scout only reads, and what it reads is the least trusted. Plan mode changes nothing.
   const memory: ToolSet = mode === "implement" && slot !== "scout" ? { remember: REMEMBER } : {};
