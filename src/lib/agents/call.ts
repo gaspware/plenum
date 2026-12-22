@@ -131,8 +131,8 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
           request.onText?.(delta);
         },
       });
-      const { inputTokens = estimate, outputTokens = request.maxOutputTokens } = response.usage;
-      await settleCall(db, id, target, inputTokens, outputTokens);
+      const { inputTokens = estimate, outputTokens = request.maxOutputTokens, inputTokenDetails } = response.usage;
+      await settleCall(db, id, target, inputTokens, outputTokens, inputTokenDetails);
       return { ...response, target };
     } catch (error) {
       // A stopped or half-finished call may be billed, so its estimate stays.

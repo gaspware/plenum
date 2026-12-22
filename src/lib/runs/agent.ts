@@ -139,6 +139,8 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         instructions,
         messages,
         tools,
+        // Every step resends the ones before it.
+        cache: true,
         images: shot ? [...(context.images ?? []), shot] : context.images,
         abortSignal: signal,
         onText: (delta) => {

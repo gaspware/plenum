@@ -3,7 +3,7 @@ import { and, count, eq, gte, lt, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { accountLimits, modelUsage, projectLimits, projects, runs, users } from "@/db/schema";
 
-import { estimateCost, type Slot, type Target } from "./models";
+import { estimateCost, type CacheUse, type Slot, type Target } from "./models";
 
 export type Limits = Omit<typeof projectLimits.$inferSelect, "projectId">;
 
@@ -131,9 +131,11 @@ export async function reserveCall(db: Db, call: Call) {
 }
 
 /** Replaces the estimate with what the provider reported. */
-export async function settleCall(db: Db, id: string, target: Target, inputTokens: number, outputTokens: number) {
+export async function settleCall(
+  db: Db, id: string, target: Target, inputTokens: number, outputTokens: number, cache?: CacheUse,
+) {
   await db.update(modelUsage)
-    .set({ inputTokens, outputTokens, costUsd: estimateCost(target, inputTokens, outputTokens) })
+    .set({ inputTokens, outputTokens, costUsd: estimateCost(target, inputTokens, outputTokens, cache) })
     .where(eq(modelUsage.id, id));
 }
 
