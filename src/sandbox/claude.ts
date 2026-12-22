@@ -5,12 +5,13 @@
  */
 import { claudeConfig, sandboxConfig, type ClaudeConfig, type SandboxConfig } from "./config";
 import { Docker } from "./docker";
-import { claudeNames, hostConfig, KILL_TERMINALS, lifecycle, removed, TERMINAL, volumeMount } from "./index";
+import { claudeNames, hostConfig, KILL_MARKED, KILL_TERMINALS, lifecycle, removed, TERMINAL, volumeMount } from "./index";
 import * as sandboxUse from "./limit";
 import { withWriteLock } from "./lock";
 import { WORKSPACE } from "./paths";
 
 const PREFIX = "claude:";
+const CHAT_SCRIPT = "/usr/local/lib/plenum/claude-chat.mjs";
 export const CONFIG_DIR = "/home/node/.claude";
 const ENV = [`CLAUDE_CONFIG_DIR=${CONFIG_DIR}`, "DISABLE_AUTOUPDATER=1"];
 /** Claude Code first, then an ordinary shell. */
@@ -123,6 +124,33 @@ export class ClaudeSandboxes {
     ]);
     await terminal.resize(size.cols, size.rows).catch(() => {});
     return terminal;
+  }
+
+  /** Sends one chat message. The stream carries stream-json lines; see sandbox/claude-chat.mjs. */
+  chat(key: string, session: string, message: string, env: string[] = []) {
+    return this.docker.stream(
+      claudeNames(checkoutId(key)).container,
+      ["node", CHAT_SCRIPT, session, message],
+      [...env, ...ENV, "PLENUM_CHAT=1"],
+    );
+  }
+
+  /** Allows or denies what a chat message asked for. `question` is the id from the stream. */
+  async answer(key: string, question: string, allow: boolean) {
+    await this.docker.exec(
+      claudeNames(checkoutId(key)).container,
+      { Cmd: ["sh", "-c", 'printf %s "$1" > "$0.answer"', question, allow ? "allow" : "deny"] },
+      { maxOutputBytes: 1024, signal: AbortSignal.timeout(15_000) },
+    );
+  }
+
+  /** Ends the chat message being worked on. Closing its stream would not. */
+  async stopChat(key: string) {
+    await this.docker.exec(
+      claudeNames(checkoutId(key)).container,
+      { Cmd: ["sh", "-c", KILL_MARKED("PLENUM_CHAT"), "sh", "", ""] },
+      { maxOutputBytes: 1024, signal: AbortSignal.timeout(15_000) },
+    );
   }
 
   async killTerminals(key: string, { only = "", keep = [] }: { only?: string; keep?: string[] }) {

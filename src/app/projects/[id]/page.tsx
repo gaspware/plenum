@@ -32,7 +32,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   return (
     <Workspace
       key={project.id} projectId={project.id} repository={project.repository} branch={project.workingBranch}
-      initialTasks={tasks} hasModels={hasModels} initialVibe={vibe} claudeEnabled={claudeConfig().enabled} linked={typeof conversation === "string" ? conversation : undefined}
+      initialTasks={tasks} hasModels={hasModels} initialVibe={vibe} claudeEnabled={claudeConfig().enabled} claudeChat={claudeConfig().chat} linked={typeof conversation === "string" ? conversation : undefined}
     />
   );
 }

@@ -35,7 +35,7 @@ exit "$status"`;
  * Closing a terminal's stream stops nothing by itself. Every process a terminal started carries its
  * id in the environment: this kills those of \$2 (all terminals when empty) except the ids in \$1.
  */
-const KILL_MARKED = (marker: string) => `for dir in /proc/[0-9]*; do
+export const KILL_MARKED = (marker: string) => `for dir in /proc/[0-9]*; do
   id=$( { tr '\\0' '\\n' <"$dir/environ"; } 2>/dev/null | sed -n 's/^${marker}=//p')
   [ -n "$id" ] || continue
   [ -z "$2" ] || [ "$id" = "$2" ] || continue

@@ -97,6 +97,7 @@ Off by default. With `CLAUDE_CODE=1` the sandbox image includes the published Cl
 - Each user signs in with their own account. The login is kept in a volume per user, outside database backups, and deleted from **Settings**.
 - It runs in a container of its own, so Plenum's agents cannot read the login. Code from the repository that Claude Code runs can, so use it on repositories you trust.
 - Plenum's budgets, usage page and approvals do not apply to it.
+- `CLAUDE_CODE_CHAT=1` also adds a chat view on it (`claude -p`), which sends only what you type and asks before Claude Code changes files or runs commands. It ignores the repository's own Claude Code settings, hooks and MCP servers. Anthropic's policy does not clearly allow this view; turn it on at your own risk. A restart of the app starts its conversations over.
 - The container has `CLAUDE_CODE_MEMORY_MB` (4096) of memory. At most `CLAUDE_CODE_MAX_RUNNING` (1) run at once; opening another stops the least recently used.
 
 ## Sandboxes

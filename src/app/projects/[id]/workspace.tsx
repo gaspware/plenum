@@ -32,6 +32,7 @@ import { QuickOpen } from "./quick-open";
 import { ResizeHandle } from "./resize-handle";
 import { ShortcutsHelp } from "./shortcuts-help";
 import { TaskBar, useTasks } from "./tasks";
+import { ClaudeChat } from "./claude-chat";
 import { TerminalPanel, type TerminalHandle } from "./terminal";
 
 /** What a narrow screen shows, one at a time. */
@@ -49,9 +50,10 @@ type Props = {
   hasModels: boolean;
   initialVibe: boolean;
   claudeEnabled: boolean;
+  claudeChat: boolean;
 };
 
-export function Workspace({ projectId, repository, branch, initialTasks, linked, hasModels, initialVibe, claudeEnabled }: Props) {
+export function Workspace({ projectId, repository, branch, initialTasks, linked, hasModels, initialVibe, claudeEnabled, claudeChat }: Props) {
   const { tasks, reload, add } = useTasks(projectId, initialTasks);
   // Undefined: a new task, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -74,6 +76,8 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
   const shown = (views as readonly string[]).includes(view) ? view : "preview";
   const phoneTab = mobile === "chat" ? "chat" : shown === "github" ? "publish" : "preview";
   const terminalInput = useRef<TerminalHandle>(null);
+  /** The chat column shows Claude Code instead of Plenum's own agents. */
+  const [claude, setClaude] = useState(false);
   const files = useFiles(projectId, scope, ready);
   const { listing, error } = files;
   const tabs = useTabs(projectId, scope);
@@ -341,12 +345,25 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
         <ResizeHandle label="Chat width" axis="x" direction={-1} size={chatWidth} min={224} max={720}
           onResize={(size) => writeStored("plenum:size:chat", size)} />
         <section aria-label="Chat" className={cn(panel(mobile === "chat"), "flex-1 gap-2 p-2")}>
-          <Chat
-            key={conversationId ?? "new"} projectId={projectId} conversationId={conversationId} scope={scope}
-            onStarted={started} hasModels={hasModels}
-            planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan} onShowChanges={vibe ? undefined : showChanges}
-            files={{ paths: listing?.paths, error, recent }} onOpenFile={vibe ? undefined : open}
-          />
+          {claudeChat && (
+            <div className="flex gap-1" role="group" aria-label="Who to chat with">
+              {[false, true].map((kind) => (
+                <Button key={String(kind)} type="button" size="sm" variant={claude === kind ? "secondary" : "ghost"} aria-pressed={claude === kind} onClick={() => setClaude(kind)}>
+                  {kind ? "Claude Code" : "Plenum"}
+                </Button>
+              ))}
+            </div>
+          )}
+          {claude && (ready ? <ClaudeChat key={scope} projectId={projectId} scope={scope} /> : <NoCheckout />)}
+          {/* Hidden, not removed: it keeps following a run. */}
+          <div className={cn("flex min-h-0 flex-1 flex-col gap-2", claude && "hidden")}>
+            <Chat
+              key={conversationId ?? "new"} projectId={projectId} conversationId={conversationId} scope={scope}
+              onStarted={started} hasModels={hasModels}
+              planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan} onShowChanges={vibe ? undefined : showChanges}
+              files={{ paths: listing?.paths, error, recent }} onOpenFile={vibe ? undefined : open}
+            />
+          </div>
         </section>
       </div>
       {fileActions.elements}
