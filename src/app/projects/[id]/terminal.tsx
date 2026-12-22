@@ -22,6 +22,7 @@ export function Terminal({ projectId, inputRef }: Props) {
   const recall = useRef({ at: -1, typed: "" });
   const url = `/api/projects/${projectId}/terminal`;
   const [testCommand, setTestCommand] = useState<string | null>(null);
+  const [variables, setVariables] = useState<number | null>(null);
   const [command, setCommand] = useState("");
   const [output, setOutput] = useState("");
   const [running, setRunning] = useState<AbortController | null>(null);
@@ -30,7 +31,10 @@ export function Terminal({ projectId, inputRef }: Props) {
   useEffect(() => {
     fetch(url)
       .then((response) => (response.ok ? response.json() : null))
-      .then((body) => setTestCommand(body?.testCommand ?? null))
+      .then((body) => {
+        setTestCommand(body?.testCommand ?? null);
+        setVariables(body?.variables ?? null);
+      })
       .catch(() => {});
   }, [url]);
 
@@ -89,6 +93,14 @@ export function Terminal({ projectId, inputRef }: Props) {
     <section aria-label="Terminal" className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex items-center gap-2">
         <h2 className="mr-auto font-semibold" title={SHORTCUTS.terminal.label}>Terminal</h2>
+        {variables !== null && (
+          <a
+            className="text-muted-foreground text-xs underline" href={`/projects/${projectId}/settings#variables`}
+            title="Environment variables and secrets that commands can read"
+          >
+            {variables ? `${variables} variable${variables === 1 ? "" : "s"}` : "Add variables"}
+          </a>
+        )}
         {running && <Button type="button" variant="outline" onClick={() => running.abort()}>Stop</Button>}
         <Button
           type="button" variant="outline" disabled={!testCommand || Boolean(running)}

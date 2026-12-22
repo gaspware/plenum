@@ -127,6 +127,20 @@ export const modelKeys = pgTable(
   (t) => [unique().on(t.userId, t.provider)],
 );
 
+/** A project's environment variables and secrets. Every value is encrypted with APP_ENCRYPTION_KEY. */
+export const projectVariables = pgTable(
+  "project_variables",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    value: text().notNull(),
+    /** A secret is never shown again, and is removed from everything sent to a model. */
+    secret: boolean().notNull(),
+  },
+  (t) => [unique().on(t.projectId, t.name)],
+);
+
 /** No row means the defaults in lib/agents/budget.ts. */
 export const projectLimits = pgTable("project_limits", {
   projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),

@@ -10,10 +10,12 @@ import { BUILT_INS, MAX_CUSTOM_CHARS, SCOPES } from "@/lib/agents/instructions";
 import { findOwnProject } from "@/lib/agents/project";
 import { getAgentSlots } from "@/lib/agents/slots";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { listVariables } from "@/lib/variables";
 
 import { DeleteProject } from "./delete";
 import { ModelPicker } from "./model-picker";
 import { SettingsForm } from "./settings-form";
+import { Variables } from "./variables";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Project settings" };
@@ -63,6 +65,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
           </li>
         ))}
       </ul>
+      <a className="block text-sm underline" href="#variables">Environment variables and secrets ↓</a>
       <SettingsForm action={`/api/projects/${project.id}/settings`}>
         <label className="block">
           Test command
@@ -134,6 +137,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
           </div>
         </details>
       </SettingsForm>
+      <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       <DeleteProject projectId={project.id} repository={project.repository} />
     </main>
     </>

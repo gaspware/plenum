@@ -42,10 +42,10 @@ export async function openTestCommand(db: Db, sandbox: Workspace, project: { id:
 }
 
 /** Runs the user's command under the write lock, with stderr interleaved into the output. */
-export async function runCommand(sandbox: Workspace, projectId: string, command: string, signal?: AbortSignal) {
+export async function runCommand(sandbox: Workspace, projectId: string, command: string, signal?: AbortSignal, env?: string[]) {
   await sandbox.ensure(projectId);
   const result = await withWriteLock(projectId, () =>
-    sandbox.exec(projectId, ["sh", "-c", `exec 2>&1\n${command}`], { signal }),
+    sandbox.exec(projectId, ["sh", "-c", `exec 2>&1\n${command}`], { signal, env }),
   );
   return {
     output: `${result.stdout}${result.stderr}`,
