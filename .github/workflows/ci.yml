@@ -34,6 +34,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Sandbox image with the editor
+        run: |
+          docker build --target ide -t plenum-sandbox:ide sandbox
+          docker run --rm plenum-sandbox:ide code-server --version
       - run: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build --wait --wait-timeout 600
       - name: Health and migrations
         run: |

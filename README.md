@@ -128,6 +128,10 @@ Each task has a sandbox of its own. At most `SANDBOX_MAX_RUNNING` (3) run at onc
 plan for that many times `SANDBOX_MEMORY_MB`; further tasks wait. A sandbox unused for
 `SANDBOX_IDLE_MINUTES` (30) is stopped, which also ends its preview. Its files stay until the task is deleted.
 
+### Editor image (optional)
+
+`SANDBOX_TARGET=ide` builds the sandbox image with [code-server](https://github.com/coder/code-server), VS Code in the browser. It adds about 600 MB to the image; leave it empty to build without. Nothing opens it yet: the "Open in IDE" button comes in a later change.
+
 ## Backups
 
 The owner manages database backups at **Settings > Database backups** (`/backups`): a daily `pg_dump`
