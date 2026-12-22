@@ -21,6 +21,8 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
       MODEL_ALLOWED_HOSTS: ${MODEL_ALLOWED_HOSTS:-}
+      # Live app preview: a second domain of this service, on port 3001.
+      PREVIEW_URL: ${PREVIEW_URL:-}
       SMTP_URL: ${SMTP_URL:-}
       SMTP_FROM: ${SMTP_FROM:-}
       DOCKER_HOST: tcp://socket-proxy:2375
