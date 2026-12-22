@@ -14,6 +14,7 @@ import { useStored, writeStored } from "@/lib/ui/stored";
 
 import { MessageText } from "./message";
 import { PlanApproval } from "./plan";
+import { RunChanges, useUndo } from "./run-changes";
 
 type Conversation = { id: string; title: string };
 
@@ -36,9 +37,10 @@ type Props = {
   planTarget: HTMLElement | null;
   onPlanChange: (open: boolean) => void;
   onShowPlan: () => void;
+  onShowChanges: () => void;
 };
 
-export function Chat({ projectId, initialConversations, linked, hasModels, planTarget, onPlanChange, onShowPlan }: Props) {
+export function Chat({ projectId, initialConversations, linked, hasModels, planTarget, onPlanChange, onShowPlan, onShowChanges }: Props) {
   const [conversations, setConversations] = useState(initialConversations);
   // Undefined: a new conversation, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -62,6 +64,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
   /** Follow new messages unless the user has scrolled up. */
   const follow = useRef(true);
   const running = events.findLast((e) => e.type === "status")?.status === "running";
+  const undo = useUndo(projectId, running);
   const [chosenPlanMode, setPlanMode] = useState<boolean>();
   const lastUser = events.findLast((e) => e.type === "user");
   const planMode = chosenPlanMode ?? lastUser?.mode === "plan";
@@ -91,7 +94,7 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
   }, [projectId, conversationId]);
 
   // The file browser reloads after anything that may have changed files.
-  const changed = events.findLast((e) => e.type === "tool_result" || e.type === "status")?.id;
+  const changed = events.findLast((e) => e.type === "tool_result" || e.type === "status" || e.type === "undo")?.id;
   useEffect(() => {
     if (changed) window.dispatchEvent(new Event(FILES_CHANGED));
   }, [changed]);
@@ -214,6 +217,14 @@ export function Chat({ projectId, initialConversations, linked, hasModels, planT
           if (e.type === "tool") {
             const result = next?.type === "tool_result" && next.agent === e.agent ? next : undefined;
             return <Step key={e.id} call={e} result={result} />;
+          }
+          if (e.type === "changes") {
+            return (
+              <RunChanges
+                key={e.id} projectId={projectId} event={e} state={undo.state} reload={undo.reload}
+                onReview={onShowChanges}
+              />
+            );
           }
           return <Entry key={e.id} event={e} />;
         })}
@@ -355,6 +366,14 @@ function Entry({ event }: { event: StoredEvent }) {
       return <li role="status" className="text-sm italic">{event.text}</li>;
     case "status":
       return event.status === "stopped" ? <li className="text-sm italic">Stopped.</li> : null;
+    case "undo":
+      return (
+        <li role="status" className="text-sm italic">
+          {event.redo ? "Restored" : "Undid"} a run’s changes to {event.count} {event.count === 1 ? "file" : "files"}.
+        </li>
+      );
+    // RunChanges shows these.
+    case "changes":
     // Tool calls are Steps. PlanApproval offers the plan, which is already listed as an answer.
     case "tool":
     case "plan":
