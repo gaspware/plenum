@@ -3,6 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { conversations, projects, runs, type Checkpoint } from "@/db/schema";
+import { alertInBackground } from "@/lib/alerts";
 import { BudgetError } from "@/lib/agents/budget";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
@@ -24,6 +25,8 @@ export type RunDeps = {
   client?: ModelClient;
   /** Runs after the agents succeed, while the project is still busy. A throw fails the run. */
   after?: (signal: AbortSignal) => Promise<void>;
+  /** The caller sends its own alert, because the run's status does not say how the work ended. */
+  quiet?: boolean;
 };
 
 export class RunActiveError extends Error {
@@ -118,7 +121,7 @@ export async function startRun(
     end();
     throw error;
   }
-  const done = execute(context, message, deps.after).finally(() => {
+  const done = execute(context, message, deps).finally(() => {
     end();
     notifyIdle(projectId);
   });
@@ -126,7 +129,7 @@ export async function startRun(
   return { runId: context.runId, conversationId: context.conversationId, done };
 }
 
-async function execute(context: RunContext, message: string, after?: RunDeps["after"]) {
+async function execute(context: RunContext, message: string, { after, quiet }: RunDeps) {
   const { db, sandbox, projectId, userId, runId, conversationId, signal } = context;
   let status: "done" | "stopped" | "failed" = "done";
   let checkpoint: Checkpoint | undefined;
@@ -163,6 +166,10 @@ async function execute(context: RunContext, message: string, after?: RunDeps["af
   if (checkpoint) await recordChanges(context, checkpoint);
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
+  // Whoever stopped a run already knows.
+  if (quiet || status === "stopped") return;
+  const alert = status === "failed" ? "failed" : context.mode === "plan" ? "plan" : "finished";
+  alertInBackground(db, { projectId, conversationId, alert });
 }
 
 const MAX_LISTED_FILES = 50;

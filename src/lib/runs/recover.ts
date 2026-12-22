@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import { ciFailures, runs } from "@/db/schema";
+import { alertInBackground } from "@/lib/alerts";
 import { Sandboxes } from "@/sandbox";
 
 import { emit } from "./events";
@@ -16,6 +17,7 @@ export async function recoverRuns(db: Db = getDb(), sandbox: Pick<Sandboxes, "st
       await emit(db, conversationId, { type: "notice", text: "The run was interrupted by an app restart." });
       await emit(db, conversationId, { type: "status", status: "stopped" });
     }
+    alertInBackground(db, { projectId, conversationId, alert: "interrupted" });
     // Not awaited: an unreachable Docker must not delay startup.
     void sandbox.stop(projectId).catch((e: Error) => console.error("Could not stop the sandbox:", e.message));
   }

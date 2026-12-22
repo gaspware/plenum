@@ -42,6 +42,27 @@ export const accessRequests = pgTable("access_requests", {
   createdAt: createdAt(),
 });
 
+/** No row means every kind of alert is on, by push only. See lib/alerts. */
+export const alertSettings = pgTable("alert_settings", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  finished: boolean().notNull().default(true),
+  failed: boolean().notNull().default(true),
+  needsYou: boolean().notNull().default(true),
+  /** Null sends no email. */
+  email: text(),
+});
+
+/** One per browser that turned alerts on. The endpoint is that browser's push address. */
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: id(),
+  userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+  endpoint: text().notNull().unique(),
+  p256dh: text().notNull(),
+  auth: text().notNull(),
+  device: text().notNull(),
+  createdAt: createdAt(),
+});
+
 export const projects = pgTable("projects", {
   id: id(),
   userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),

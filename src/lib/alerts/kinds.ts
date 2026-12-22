@@ -1,0 +1,21 @@
+/** What an alert can say. Safe to import in the browser. */
+export const CATEGORIES = {
+  finished: { label: "A run finishes", hint: "Including a pushed CI fix." },
+  failed: { label: "A run fails", hint: "Errors, spent budgets, and runs cut off by a restart." },
+  needsYou: { label: "Plenum needs you", hint: "A plan to approve, or CI repair giving up." },
+} as const;
+
+export type Category = keyof typeof CATEGORIES;
+
+/** Fixed titles: alerts leave the app, so they never carry code, secrets or model output. */
+export const ALERTS = {
+  finished: { category: "finished", title: "Run finished" },
+  failed: { category: "failed", title: "Run failed" },
+  interrupted: { category: "failed", title: "Run interrupted by a restart" },
+  plan: { category: "needsYou", title: "Plan ready for your review" },
+  repair_pushed: { category: "finished", title: "CI repair pushed a fix" },
+  repair_failed: { category: "failed", title: "CI repair failed" },
+  repair_limit: { category: "needsYou", title: "CI repair needs you" },
+} as const satisfies Record<string, { category: Category; title: string }>;
+
+export type Alert = keyof typeof ALERTS;
