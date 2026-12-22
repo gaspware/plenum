@@ -1,0 +1,98 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+
+import { Button } from "@/components/ui/button";
+
+type Status = { behind: number; dirty: boolean; baseBranch: string; pullRequest: string | null };
+
+export function Publish({ projectId }: { projectId: string }) {
+  const [status, setStatus] = useState<Status>();
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function send<T>(payload: object): Promise<T | null> {
+    const response = await fetch(`/api/projects/${projectId}/github`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    }).catch(() => null);
+    if (response?.ok) return response.json();
+    setNotice((await response?.text()) || "Request failed.");
+    return null;
+  }
+
+  const load = async () => setStatus((await send<Status>({ action: "status" })) ?? undefined);
+
+  async function act(action: () => Promise<void>) {
+    setBusy(true);
+    setNotice("");
+    await action();
+    setBusy(false);
+  }
+
+  const update = () => act(async () => {
+    // Ask again: the tree may have changed since the panel loaded.
+    const latest = await send<Status>({ action: "status" });
+    if (!latest) return;
+    if (latest.dirty && !window.confirm("There are uncommitted changes. Update anyway?")) return;
+    const result = await send<{ conflicts: boolean }>({ action: "update", confirmed: latest.dirty });
+    if (!result) return;
+    setNotice(result.conflicts
+      ? "Updated, but your uncommitted changes conflict. Resolve the markers in the files."
+      : "Updated.");
+    await load();
+  });
+
+  const push = () => act(async () => {
+    if (!window.confirm("Push the committed changes to GitHub?")) return;
+    const result = await send<{ commit: string }>({ action: "push", confirmed: true });
+    if (result) setNotice(`Pushed ${result.commit}.`);
+  });
+
+  const open = (event: FormEvent) => {
+    event.preventDefault();
+    void act(async () => {
+      if (!window.confirm("Open a pull request on GitHub?")) return;
+      const result = await send<{ pullRequest: string }>({ action: "pull-request", confirmed: true, title, body });
+      if (result) await load();
+    });
+  };
+
+  return (
+    <details onToggle={(e) => { if (e.currentTarget.open) void act(load); }} className="space-y-2">
+      <summary className="cursor-pointer font-medium">GitHub</summary>
+      <div className="flex gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
+        <Button type="button" disabled={busy} onClick={() => void push()}>Push</Button>
+      </div>
+      {notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
+      {status && status.behind > 0 && (
+        <p className="flex items-center gap-2 text-sm">
+          {status.behind} {status.behind === 1 ? "commit" : "commits"} behind {status.baseBranch}.
+          <Button type="button" variant="outline" disabled={busy} onClick={() => void update()}>Update</Button>
+        </p>
+      )}
+      {status?.pullRequest && (
+        <a className="text-sm underline" href={status.pullRequest} target="_blank" rel="noreferrer">
+          View pull request
+        </a>
+      )}
+      {status && !status.pullRequest && (
+        <form onSubmit={open} className="flex flex-col gap-2">
+          <input
+            aria-label="Pull request title" placeholder="Pull request title" required maxLength={256}
+            value={title} onChange={(e) => setTitle(e.target.value)} className="rounded-md border p-2"
+          />
+          <textarea
+            aria-label="Pull request description" placeholder="Description (optional)" rows={3}
+            value={body} onChange={(e) => setBody(e.target.value)} className="rounded-md border p-2"
+          />
+          <Button type="submit" disabled={busy} className="self-start">Create pull request</Button>
+        </form>
+      )}
+    </details>
+  );
+}

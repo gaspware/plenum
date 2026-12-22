@@ -7,11 +7,10 @@ import { WORKSPACE } from "./paths";
 const TIMEOUT_SECONDS = 590;
 
 /**
- * Clones into the current directory and creates the working branch.
  * The token arrives on stdin and reaches git only through the environment,
  * so it is in no argument list, container setting, or file.
  */
-export const CLONE_SCRIPT = `
+const AUTH = `
 set -eu
 IFS= read -r token
 export HOME=/tmp GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
@@ -20,24 +19,46 @@ if [ -n "$token" ]; then
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
   export GIT_CONFIG_VALUE_0="Authorization: Basic $basic"
 fi
+`;
+
+/** Clones into the current directory and creates the working branch. */
+export const CLONE_SCRIPT = `${AUTH}
 git -c core.hooksPath=/dev/null clone --quiet --branch "$2" -- "$1" .
 git -c core.hooksPath=/dev/null switch --quiet -c "$3"
 `;
 
-export type CloneRequest = {
-  projectId: string;
-  url: string;
-  baseBranch: string;
-  workingBranch: string;
-  token: string;
-};
+/**
+ * Fetch and push go through an empty repository that borrows the workspace's objects,
+ * so no config or hook an agent wrote applies while the token is present.
+ */
+const FRESH = `${AUTH}
+objects="$PWD/.git/objects"
+fresh=$(mktemp -d)
+trap 'rm -rf "$fresh"' EXIT
+git init --quiet --bare "$fresh"
+export GIT_DIR="$fresh" GIT_OBJECT_DIRECTORY="$objects"
+`;
 
-/** Fills the project's empty volume from a short-lived git container. */
-export async function cloneRepository(request: CloneRequest, config = sandboxConfig()) {
-  const names = sandboxNames(request.projectId);
+/** Arguments: URL, commit, branch. */
+export const PUSH_SCRIPT = `${FRESH}
+git push --quiet -- "$1" "$2:refs/heads/$3"
+`;
+
+/** Arguments: URL, local head (so only new objects download), branch. Prints the fetched commit. */
+export const FETCH_SCRIPT = `${FRESH}
+git update-ref refs/heads/have "$2"
+git fetch --quiet --no-tags -- "$1" "refs/heads/$3"
+git rev-parse FETCH_HEAD
+`;
+
+export type GitCommand = { projectId: string; script: string; args: string[]; token: string };
+
+/** Runs one script in a short-lived git container that mounts the project volume. */
+export async function runGit({ projectId, script, args, token }: GitCommand, config = sandboxConfig()) {
+  const names = sandboxNames(projectId);
   const docker = new Docker(config.dockerHost);
-  const container = `plenum-git-${request.projectId.toLowerCase()}`;
-  const Labels = { "plenum.project": request.projectId };
+  const container = `plenum-git-${projectId.toLowerCase()}`;
+  const Labels = { "plenum.project": projectId };
   await docker.call("POST", "/volumes/create", { Name: names.volume, Labels });
   await docker.call("POST", `/containers/create?name=${container}`, {
     Image: config.image,
@@ -58,21 +79,34 @@ export async function cloneRepository(request: CloneRequest, config = sandboxCon
   });
   try {
     await docker.call("POST", `/containers/${container}/start`);
-    const script = ["sh", "-c", CLONE_SCRIPT, "clone", request.url, request.baseBranch, request.workingBranch];
-    const result = await docker.exec(
+    return await docker.exec(
       container,
-      { Cmd: ["timeout", "--signal=KILL", `${TIMEOUT_SECONDS}s`, ...script], WorkingDir: WORKSPACE },
+      { Cmd: ["timeout", "--signal=KILL", `${TIMEOUT_SECONDS}s`, "sh", "-c", script, "git", ...args], WorkingDir: WORKSPACE },
       {
-        stdin: Buffer.from(`${request.token}\n`),
+        stdin: Buffer.from(`${token}\n`),
         maxOutputBytes: 8192,
         signal: AbortSignal.timeout((TIMEOUT_SECONDS + 15) * 1000),
       },
     );
-    if (result.exitCode !== 0) {
-      throw new Error(`Clone failed (${result.exitCode}): ${result.stderr.toString().trim()}`);
-    }
   } finally {
     // 409: AutoRemove is already removing it.
     await docker.call("DELETE", `/containers/${container}?force=true`, undefined, [404, 409]);
+  }
+}
+
+export type CloneRequest = {
+  projectId: string;
+  url: string;
+  baseBranch: string;
+  workingBranch: string;
+  token: string;
+};
+
+/** Fills the project's empty volume. */
+export async function cloneRepository(request: CloneRequest, config = sandboxConfig()) {
+  const { projectId, url, baseBranch, workingBranch, token } = request;
+  const result = await runGit({ projectId, script: CLONE_SCRIPT, args: [url, baseBranch, workingBranch], token }, config);
+  if (result.exitCode !== 0) {
+    throw new Error(`Clone failed (${result.exitCode}): ${result.stderr.toString().trim()}`);
   }
 }
