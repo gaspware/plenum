@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
-import { ASK_AI } from "@/lib/files/signals";
+import { ASK_AI, OPEN_CONVERSATION } from "@/lib/files/signals";
 import { remember } from "@/lib/ui/lists";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { readStored, useStored, writeStored } from "@/lib/ui/stored";
@@ -27,9 +27,12 @@ const MOBILE = ["files", "editor", "terminal", "chat"] as const;
 const VIEWS = ["editor", "plan", "changes", "github", "ci"] as const;
 const MAX_RECENT = 10;
 
-type Props = { projectId: string; repository: string; branch: string; conversations: { id: string; title: string }[] };
+type Props = {
+  projectId: string; repository: string; branch: string; conversations: { id: string; title: string }[];
+  linked?: string;
+};
 
-export function Workspace({ projectId, repository, branch, conversations }: Props) {
+export function Workspace({ projectId, repository, branch, conversations, linked }: Props) {
   const [mobile, setMobile] = useState<(typeof MOBILE)[number]>("chat");
   const [view, setView] = useState<(typeof VIEWS)[number]>("editor");
   const [path, setPath] = useState<string>();
@@ -66,8 +69,9 @@ export function Workspace({ projectId, repository, branch, conversations }: Prop
 
   useEffect(() => {
     const show = () => setMobile("chat");
-    window.addEventListener(ASK_AI, show);
-    return () => window.removeEventListener(ASK_AI, show);
+    const events = [ASK_AI, OPEN_CONVERSATION];
+    events.forEach((name) => window.addEventListener(name, show));
+    return () => events.forEach((name) => window.removeEventListener(name, show));
   }, []);
 
   const showPlan = useCallback(() => {
@@ -166,7 +170,7 @@ export function Workspace({ projectId, repository, branch, conversations }: Prop
           onResize={(size) => writeStored("plenum:size:chat", size)} />
         <section aria-label="Chat" className={cn(panel(mobile === "chat"), "flex-1 gap-2 p-2")}>
           <Chat
-            projectId={projectId} initialConversations={conversations}
+            projectId={projectId} initialConversations={conversations} linked={linked}
             planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan}
           />
         </section>

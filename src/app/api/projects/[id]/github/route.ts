@@ -2,9 +2,10 @@ import { recordAudit } from "@/lib/audit";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { ChangesError, commitAuthor } from "@/lib/changes";
 import { github } from "@/lib/github";
-import { githubApp } from "@/lib/github-app";
+import { githubApp, GitHubRequestError } from "@/lib/github-app";
 import { branchStatus, openPullRequest, pushBranch, updateBranch } from "@/lib/publish";
-import { isRunActive } from "@/lib/runs/engine";
+import { startFromIssue } from "@/lib/issues/start";
+import { isRunActive, RunActiveError } from "@/lib/runs/engine";
 import { ownProject } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 
@@ -18,7 +19,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   const title = typeof body?.title === "string" ? body.title.trim() : "";
   const description = typeof body?.body === "string" ? body.body : "";
 
-  if (!["status", "update", "push", "pull-request"].includes(action)) {
+  if (!["status", "update", "push", "pull-request", "start"].includes(action)) {
     return new Response("Invalid action", { status: 400 });
   }
   if ((action === "push" || action === "pull-request") && !confirmed) {
@@ -31,8 +32,17 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     return new Response("Wait for the run to finish, or stop it.", { status: 409 });
   }
 
+  const number = body?.number;
+  if (action === "start" && !(Number.isSafeInteger(number) && number > 0)) {
+    return new Response("Invalid number", { status: 400 });
+  }
+
   const deps = { db, github, app: githubApp, sandbox: new Sandboxes() };
   try {
+    if (action === "start") {
+      const mode = body.plan === true ? "plan" : "implement";
+      return Response.json(await startFromIssue(deps, project, number, mode), { status: 202 });
+    }
     if (action === "status") return Response.json(await branchStatus(deps, project));
     if (action === "push") {
       const pushed = await pushBranch(deps, project);
@@ -50,6 +60,9 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     return Response.json(updated);
   } catch (error) {
     if (error instanceof ReauthRequiredError) return new Response(error.message, { status: 401 });
+    if (error instanceof RunActiveError || error instanceof GitHubRequestError) {
+      return new Response(error.message, { status: 409 });
+    }
     if (error instanceof ChangesError) return new Response(error.message, { status: 409 });
     throw error;
   }

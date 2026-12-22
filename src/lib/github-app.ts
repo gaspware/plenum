@@ -38,6 +38,24 @@ export interface PublishClient extends GitHubAppClient {
   ): Promise<string>;
 }
 
+export type Comment = { author: string; body: string };
+export type Issue = { number: number; title: string; body: string; isPull: boolean; comments: Comment[] };
+
+export interface IssueClient {
+  /** The name people mention the app by. */
+  appSlug(): Promise<string>;
+  /** An installation token that can read and comment on one repository's issues and pull requests. */
+  createIssueToken(installationId: number, repositoryId: number): Promise<string>;
+  revokeToken(token: string): Promise<void>;
+  canWrite(token: string, repository: string, login: string): Promise<boolean>;
+  /** The title, body and newest comments of an issue or pull request. `token` may be the user's. */
+  getIssue(token: string, repository: string, number: number): Promise<Issue>;
+  /** `replyTo` is a review comment, to answer in its thread. */
+  createComment(token: string, repository: string, number: number, body: string, replyTo?: number): Promise<void>;
+}
+
+export const MAX_COMMENTS = 20;
+
 /** GitHub refused the request; the message is safe to show to the user. */
 export class GitHubRequestError extends Error {}
 
@@ -82,17 +100,25 @@ async function pages<T>(path: string, token: string, key: string): Promise<T[]> 
 }
 
 async function installationToken(installationId: number, repositoryId: number, permissions: Record<string, string>) {
-  const { GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY } = process.env;
-  if (!GITHUB_APP_ID || !GITHUB_APP_PRIVATE_KEY) {
-    throw new Error("Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY");
-  }
   const { token } = await api(
     `/app/installations/${installationId}/access_tokens`,
-    appJwt(GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY),
+    appToken(),
     { method: "POST", body: { repository_ids: [repositoryId], permissions } },
   );
   return token as string;
 }
+
+function appToken() {
+  const { GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY } = process.env;
+  if (!GITHUB_APP_ID || !GITHUB_APP_PRIVATE_KEY) {
+    throw new Error("Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY");
+  }
+  return appJwt(GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY);
+}
+
+type ApiComment = { user: { login: string } | null; body: string | null; created_at: string };
+
+let slug: string | undefined;
 
 const MAX_CHECKS = 3;
 export const FAILED_CONCLUSIONS = ["failure", "timed_out", "startup_failure"];
@@ -107,7 +133,50 @@ async function jobLog(repository: string, jobId: number, token: string) {
   return response.ok ? (await response.text()).slice(-6_000) : "";
 }
 
-export const githubApp: PublishClient & CiClient = {
+export const githubApp: PublishClient & CiClient & IssueClient = {
+  async appSlug() {
+    return (slug ??= (await api("/app", appToken())).slug as string);
+  },
+
+  createIssueToken: (installationId, repositoryId) =>
+    installationToken(installationId, repositoryId, { issues: "write", pull_requests: "write" }),
+
+  async canWrite(token, repository, login) {
+    const { permission } = await api(`/repos/${repository}/collaborators/${encodeURIComponent(login)}/permission`, token);
+    // "maintain" is reported as "write".
+    return permission === "admin" || permission === "write";
+  },
+
+  async getIssue(token, repository, number) {
+    const base = `/repos/${repository}`;
+    const issue = await api(`${base}/issues/${number}`, token);
+    // Oldest first only, so the newest are on the last two pages.
+    const last = Math.ceil(issue.comments / MAX_COMMENTS);
+    const comments: ApiComment[] = [];
+    for (let page = Math.max(1, last - 1); page <= last; page++) {
+      comments.push(...await api(`${base}/issues/${number}/comments?per_page=${MAX_COMMENTS}&page=${page}`, token));
+    }
+    if (issue.pull_request) {
+      const query = `sort=created&direction=desc&per_page=${MAX_COMMENTS}`;
+      comments.push(...await api(`${base}/pulls/${number}/comments?${query}`, token));
+    }
+    return {
+      number,
+      title: issue.title,
+      body: issue.body ?? "",
+      isPull: Boolean(issue.pull_request),
+      comments: comments
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))
+        .slice(-MAX_COMMENTS)
+        .map((c) => ({ author: c.user?.login ?? "ghost", body: c.body ?? "" })),
+    };
+  },
+
+  async createComment(token, repository, number, body, replyTo) {
+    const path = replyTo ? `pulls/${number}/comments/${replyTo}/replies` : `issues/${number}/comments`;
+    await api(`/repos/${repository}/${path}`, token, { method: "POST", body: { body } });
+  },
+
   async listRepositories(userToken) {
     const installations = await pages<{ id: number; suspended_at: string | null }>(
       "/user/installations",

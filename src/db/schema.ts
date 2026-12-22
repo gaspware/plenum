@@ -80,6 +80,8 @@ export const conversations = pgTable("conversations", {
   id: id(),
   projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
   title: text().notNull(),
+  /** A message waiting for the project to be free, from a GitHub mention. */
+  pendingMessage: text(),
   createdAt: createdAt(),
 });
 

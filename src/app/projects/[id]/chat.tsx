@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
-import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
+import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
 import type { Message, Partial, StoredEvent } from "@/lib/runs/events";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 
@@ -17,16 +17,20 @@ const ENDED = { done: "Run finished.", failed: "Run failed.", stopped: "Run stop
 type Props = {
   projectId: string;
   initialConversations: Conversation[];
+  /** From a link to one conversation; the newest otherwise. */
+  linked?: string;
   /** Where the editor area's Plan tab wants the plan. */
   planTarget: HTMLElement | null;
   onPlanChange: (open: boolean) => void;
   onShowPlan: () => void;
 };
 
-export function Chat({ projectId, initialConversations, planTarget, onPlanChange, onShowPlan }: Props) {
+export function Chat({ projectId, initialConversations, linked, planTarget, onPlanChange, onShowPlan }: Props) {
   const [conversations, setConversations] = useState(initialConversations);
   // Undefined: a new conversation, created by its first message.
-  const [conversationId, setConversationId] = useState<string | undefined>(initialConversations[0]?.id);
+  const [conversationId, setConversationId] = useState<string | undefined>(
+    initialConversations.find((c) => c.id === linked)?.id ?? initialConversations[0]?.id,
+  );
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [partial, setPartial] = useState<Partial>(null);
   const [draft, setDraft] = useState("");
@@ -112,6 +116,17 @@ export function Chat({ projectId, initialConversations, planTarget, onPlanChange
     setConversationId(id);
     return true;
   }
+
+  // A task started from an issue or pull request.
+  useEffect(() => {
+    const open = (event: Event) => {
+      const { detail } = event as CustomEvent<Conversation>;
+      setConversations((all) => [detail, ...all.filter((c) => c.id !== detail.id)]);
+      show(detail.id);
+    };
+    window.addEventListener(OPEN_CONVERSATION, open);
+    return () => window.removeEventListener(OPEN_CONVERSATION, open);
+  });
 
   // Ask AI in the editor. A message that cannot be sent stays in the box.
   useEffect(() => {

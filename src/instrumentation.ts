@@ -6,5 +6,7 @@ export async function register() {
     await recoverRuns();
     const { startRepairs } = await import("./lib/ci/repair");
     await startRepairs();
+    const { startQueued } = await import("./lib/runs/queue");
+    await startQueued();
   }
 }

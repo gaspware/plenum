@@ -9,17 +9,18 @@ import { Workspace } from "./workspace";
 
 export const dynamic = "force-dynamic";
 
-export default async function ProjectPage({ params }: PageProps<"/projects/[id]">) {
+export default async function ProjectPage({ params, searchParams }: PageProps<"/projects/[id]">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const db = getDb();
   const project = await findOwnProject(db, (await params).id, user.id);
   if (!project) notFound();
   const conversations = await listConversations(db, project.id);
+  const { conversation } = await searchParams;
   return (
     <Workspace
       key={project.id} projectId={project.id} repository={project.repository} branch={project.workingBranch}
-      conversations={conversations}
+      conversations={conversations} linked={typeof conversation === "string" ? conversation : undefined}
     />
   );
 }

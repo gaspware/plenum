@@ -35,7 +35,7 @@ type Claim = { controller: AbortController; ended: Promise<void>; end: () => voi
 
 const shared = globalThis as {
   plenumRuns?: Map<string, Claim>;
-  plenumIdle?: (projectId: string) => void;
+  plenumIdle?: Map<string, (projectId: string) => void>;
 };
 /** What holds each project in this process: a run, or its deletion. */
 const active = (shared.plenumRuns ??= new Map());
@@ -62,9 +62,9 @@ export async function holdProject(projectId: string) {
   return claim(projectId).end;
 }
 
-/** Called whenever a run ends, for work that was waiting on the project. */
-export function onIdle(listener: (projectId: string) => void) {
-  shared.plenumIdle = listener;
+/** Called whenever a run ends, for work that was waiting on the project. One listener per name. */
+export function onIdle(name: string, listener: (projectId: string) => void) {
+  (shared.plenumIdle ??= new Map()).set(name, listener);
 }
 
 export async function findConversation(db: Db, projectId: string, id?: string) {
@@ -78,7 +78,11 @@ export async function findConversation(db: Db, projectId: string, id?: string) {
 /** Stores the message and runs the agents in the background. `done` settles when the run ends. */
 export async function startRun(
   deps: RunDeps,
-  input: { projectId: string; userId: string; conversationId?: string; message: string; mode?: Mode },
+  input: {
+    projectId: string; userId: string; conversationId?: string; message: string; mode?: Mode;
+    /** For a new conversation; defaults to the start of the message. */
+    title?: string;
+  },
 ) {
   const { db, sandbox = new Sandboxes(), client } = deps;
   const { projectId, userId, mode = "implement" } = input;
@@ -90,7 +94,7 @@ export async function startRun(
     // No id starts a new conversation.
     const conversation =
       (input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined) ??
-      (await db.insert(conversations).values({ projectId, title: message.slice(0, 80) }).returning())[0];
+      (await db.insert(conversations).values({ projectId, title: (input.title ?? message).slice(0, 80) }).returning())[0];
     const [run] = await db.insert(runs)
       .values({ projectId, conversationId: conversation.id, status: "running" })
       .onConflictDoNothing().returning();
@@ -109,7 +113,7 @@ export async function startRun(
   }
   const done = execute(context, message, deps.after).finally(() => {
     end();
-    shared.plenumIdle?.(projectId);
+    shared.plenumIdle?.forEach((listener) => listener(projectId));
   });
   done.catch((error: Error) => console.error("Run could not be closed:", error.message));
   return { runId: context.runId, conversationId: context.conversationId, done };
