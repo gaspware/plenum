@@ -15,6 +15,7 @@ import { listRepositories } from "@/lib/projects/create";
 import { Repositories } from "./repositories";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "New project" };
 
 const errors: Record<string, string> = {
   repository: "That repository is not available to you.",

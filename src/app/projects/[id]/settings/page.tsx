@@ -2,7 +2,6 @@ import { desc, eq } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
-import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { runs } from "@/db/schema";
 import { getLimits, usageTotals, type Limits } from "@/lib/agents/budget";
@@ -14,8 +13,10 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 
 import { DeleteProject } from "./delete";
 import { ModelPicker } from "./model-picker";
+import { SettingsForm } from "./settings-form";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Project settings" };
 
 const LIMITS: [keyof Limits, string][] = [
   ["runTokens", "Run token budget"],
@@ -50,7 +51,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
   return (
     <>
     <AppHeader login={user.login} />
-    <main className="mx-auto w-full max-w-xl space-y-6 p-6">
+    <main id="content" className="mx-auto w-full max-w-xl space-y-6 p-6">
       <a className="text-sm underline" href={`/projects/${project.id}`}>← Back to project</a>
       <h1 className="text-2xl font-semibold">{project.repository} settings</h1>
       {justSaved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Settings saved.</p>}
@@ -62,7 +63,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
           </li>
         ))}
       </ul>
-      <form method="post" action={`/api/projects/${project.id}/settings`} className="space-y-6">
+      <SettingsForm action={`/api/projects/${project.id}/settings`}>
         <label className="block">
           Test command
           <input
@@ -81,8 +82,9 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
             <ModelPicker slot={slot.slot} provider={slot.provider} model={slot.model} available={available} />
           </fieldset>
         ))}
-        <fieldset className="grid gap-2 sm:grid-cols-2">
-          <legend className="font-semibold">Budgets and limits</legend>
+        <details className="rounded-lg border p-4">
+          <summary className="cursor-pointer font-semibold">Budgets and limits</summary>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
           {LIMITS.map(([name, label]) => (
             <label key={name}>
               {label}
@@ -92,9 +94,11 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
               />
             </label>
           ))}
-        </fieldset>
-        <fieldset className="space-y-4">
-          <legend className="font-semibold">Instructions</legend>
+          </div>
+        </details>
+        <details className="rounded-lg border p-4">
+          <summary className="cursor-pointer font-semibold">Instructions</summary>
+          <div className="mt-3 space-y-4">
           <dl className="text-sm">
             {BUILT_INS.map((set) => (
               <div key={set.id}><dt className="font-medium">{set.name}</dt><dd>{set.text}</dd></div>
@@ -127,9 +131,9 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
               </fieldset>
             );
           })}
-        </fieldset>
-        <Button type="submit">Save</Button>
-      </form>
+          </div>
+        </details>
+      </SettingsForm>
       <DeleteProject projectId={project.id} repository={project.repository} />
     </main>
     </>

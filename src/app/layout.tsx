@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Plenum",
+  title: { default: "Plenum", template: "%s · Plenum" },
   description: "A self-hosted coding agent by Gaspware",
 };
 

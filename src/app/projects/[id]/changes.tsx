@@ -56,6 +56,7 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [committing, setCommitting] = useState(false);
   const url = `/api/projects/${projectId}/changes`;
 
   async function request(init?: RequestInit) {
@@ -103,11 +104,13 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
   const commit = (event: FormEvent) => {
     event.preventDefault();
     void act(async () => {
+      setCommitting(true);
       const response = await request({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ message }),
       });
+      setCommitting(false);
       if (!response) return;
       setNotice(`Committed ${(await response.json()).commit}. Push it from the GitHub tab.`);
       setMessage("");
@@ -127,6 +130,7 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
         </Button>
       </div>
       {notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
+      {!changes && !notice && <p className="text-muted-foreground text-sm">Loading changes…</p>}
       {changes && !changes.diff && <p className="text-muted-foreground text-sm">No uncommitted changes. Edits by you or the agents show up here.</p>}
       {changes?.diff && (
         <>
@@ -145,7 +149,7 @@ export function Changes({ projectId, active }: { projectId: string; active: bool
               aria-label="Commit message" placeholder="Commit message" required rows={2}
               value={message} onChange={(e) => setMessage(e.target.value)} className="min-w-48 grow rounded-md border p-2"
             />
-            <Button type="submit" disabled={busy}>Commit</Button>
+            <Button type="submit" disabled={busy}>{committing ? "Committing…" : "Commit"}</Button>
             <Button type="button" variant="outline" disabled={busy} onClick={() => void discard()}>Discard</Button>
           </form>
         </>

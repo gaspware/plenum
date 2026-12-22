@@ -10,6 +10,12 @@ import { Workspace } from "./workspace";
 
 export const dynamic = "force-dynamic";
 
+export async function generateMetadata({ params }: PageProps<"/projects/[id]">) {
+  const user = await getCurrentUser();
+  const project = user && (await findOwnProject(getDb(), (await params).id, user.id));
+  return { title: project?.repository };
+}
+
 export default async function ProjectPage({ params, searchParams }: PageProps<"/projects/[id]">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
