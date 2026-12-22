@@ -14,7 +14,9 @@ import { enqueue, startNext } from "@/lib/runs/queue";
 import type { Workspace } from "@/lib/runs/tools";
 import { idle, SandboxLimitError, toStop, markBusy } from "@/sandbox/limit";
 
-import { deleteTask, listTasks } from "./index";
+import { searchConversations } from "@/lib/runs/conversations";
+
+import { deleteTask, listTasks, renameTask } from "./index";
 
 vi.mock("@/lib/auth/tokens", () => ({ getUserToken: async () => "user-token" }));
 
@@ -123,5 +125,18 @@ describe("sandbox limit", () => {
     expect(toStop(["a", "b"], 3)).toEqual([]);
     expect(idle(["a", "b"], 1000, Date.now() + 2000)).toEqual(["a"]);
     doneB();
+  });
+});
+
+describe("finding a chat", () => {
+  it("renames a task and searches names and messages, taking % and _ literally", async () => {
+    const [conversation] = await db.insert(schema.conversations).values({ projectId: project.id, title: "Old" }).returning();
+    await db.insert(schema.runEvents).values({ conversationId: conversation.id, type: "user", payload: { text: "Fix the 100% CPU loop" } });
+    expect(await renameTask(db, project.id, conversation.id, "Busy loop")).toBe(true);
+    expect(await renameTask(db, crypto.randomUUID(), conversation.id, "Not mine")).toBe(false);
+    expect(await searchConversations(db, project.id, "busy")).toEqual([{ id: conversation.id, title: "Busy loop", snippet: "" }]);
+    expect((await searchConversations(db, project.id, "100% cpu"))[0].snippet).toContain("100% CPU");
+    expect(await searchConversations(db, project.id, "1_0")).toEqual([]);
+    expect(await searchConversations(db, crypto.randomUUID(), "cpu")).toEqual([]);
   });
 });

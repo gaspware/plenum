@@ -8,6 +8,8 @@ import type { Task } from "@/lib/tasks";
 import { problem } from "@/lib/ui/problem";
 import { cn } from "@/lib/utils";
 
+import { ChatSearch } from "./chat-search";
+
 const POLL_MS = 4000;
 
 /** The project's tasks, kept current: several can run at once, also while another one is open. */
@@ -85,7 +87,7 @@ export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted, onRen
   }
 
   return (
-    <div className="border-b">
+    <div className="relative border-b">
       <div className="flex items-center gap-2 px-2 py-1.5">
         <Button type="button" size="sm" variant={selected ? "outline" : "default"} onClick={() => onSelect(undefined)}>
           <Plus aria-hidden />
@@ -108,6 +110,7 @@ export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted, onRen
             </button>
           ))}
         </nav>
+        <ChatSearch projectId={projectId} onSelect={onSelect} />
         {running > 1 && <span className="text-muted-foreground hidden shrink-0 text-xs sm:block">{running} running</span>}
         {task && (
           <Button type="button" size="sm" variant="ghost" aria-label="Rename this task" title="Rename this task" onClick={() => void rename(task)}>
