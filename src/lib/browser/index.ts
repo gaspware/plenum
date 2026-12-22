@@ -58,8 +58,9 @@ export async function browse(context: Context, input: unknown): Promise<BrowserR
     await ensureBrowser(context);
     request.url = await serve(context, args);
   }
-  const result = await sandbox.exec(workspace, ["node", BROWSER], {
-    signal, stdin: Buffer.from(JSON.stringify(request)), timeoutSeconds: 60, maxOutputBytes: 3 * 1024 * 1024,
+  // As an argument: an exec's stdin is never closed, so there would be no telling where the request ends.
+  const result = await sandbox.exec(workspace, ["node", BROWSER, JSON.stringify(request)], {
+    signal, timeoutSeconds: 60, maxOutputBytes: 3 * 1024 * 1024,
   });
   let reply: Reply;
   try {

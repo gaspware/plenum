@@ -1,4 +1,4 @@
-// The agents' browser. A call reads one request from stdin and prints one JSON reply. It talks to a
+// The agents' browser. A call takes one request as its argument and prints one JSON reply. It talks to a
 // daemon that keeps Chromium and the open page between calls, and that exits when unused.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
@@ -315,8 +315,7 @@ const ask = (body) => new Promise((resolve, reject) => {
 });
 
 async function call() {
-  let body = "";
-  for await (const chunk of process.stdin) body += chunk;
+  const body = process.argv[2];
   try {
     return await ask(body);
   } catch (error) {
