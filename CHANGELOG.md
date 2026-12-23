@@ -11,6 +11,8 @@ First release for others to install, under the AGPL-3.0 license.
 - MCP servers, saved prompts, variables, alerts, activity log, database backups with test restore.
 - Optional Claude Code terminal and chat.
 
+- GitLab (gitlab.com or self-managed) and Gitea accounts can be connected, for projects, merge requests, the repository tab, CI repair and mentions.
+
 Upgrading from a 0.x install: see [docs/install.md](docs/install.md#upgrade).
 
 Since the last 0.x build:
