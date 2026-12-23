@@ -373,7 +373,7 @@ async function keepPlan(context: RunContext, answer: string) {
   const content = answer.replaceAll(CODE_LEFT_OUT, "").trim();
   const [first] = planSteps(content);
   if (first) {
-    const heading = /^#{1,3}\s*(?!(?:Goal|Steps|Files|Verify)\b)(.+)$/im.exec(content)?.[1];
+    const heading = /^#{1,3}[ \t]+(?![ \t]|(?:Goal|Steps|Files|Verify)\b)(.+)$/im.exec(content)?.[1];
     await savePlan(context, { title: (heading ?? first.text).slice(0, 80), content });
     return;
   }
