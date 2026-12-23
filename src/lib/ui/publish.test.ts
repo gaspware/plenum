@@ -9,6 +9,15 @@ const status: Status = {
 const open = { url: "u", number: 3, state: "open" as const, draft: false, sha: "h" };
 
 describe("nextStep", () => {
+  it("follows the open pull request's checks", () => {
+    const at = { ...status, ahead: 1, pushed: true, pullRequest: open };
+    const pull = { checks: "passed" as const, mergeable: true, blocked: false };
+    expect(nextStep(at, pull).action).toBe("merge");
+    expect(nextStep(at, { ...pull, blocked: true }).action).toBe("view");
+    expect(nextStep(at, { ...pull, checks: "failed" }).headline).toBe("Checks failed");
+    expect(nextStep(at, { ...pull, checks: "running" }).action).toBe("view");
+  });
+
   it("offers only what can work", () => {
     const actions = (changes: Partial<Status>) => nextStep({ ...status, ...changes }).action;
     expect(actions({})).toBeNull();

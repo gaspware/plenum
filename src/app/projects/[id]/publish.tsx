@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
 import { problem } from "@/lib/ui/problem";
+import { overall, type Pull } from "@/lib/ui/hub";
 import { nextStep, STEPS, type Status } from "@/lib/ui/publish";
 import { scoped } from "@/lib/ui/scope";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,25 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
   const [plan, setPlan] = useState(false);
   const [issues, setIssues] = useState<OpenIssue[]>();
   const busy = doing !== "";
+  const [pull, setPull] = useState<Pull>();
+  const openNumber = status?.pullRequest?.state === "open" ? status.pullRequest.number : undefined;
+
+  // Checks and mergeability change on GitHub, so they are asked again while something is under way.
+  const loadPull = useCallback(async (number: number) => {
+    const response = await fetch(`/api/projects/${projectId}/hub?view=pull&number=${number}`).catch(() => null);
+    if (response?.ok) setPull(await response.json());
+  }, [projectId]);
+  const waiting = pull && (pull.mergeable === null || overall(pull.checks) === "running");
+  useEffect(() => {
+    if (!active || !openNumber) return;
+    const first = setTimeout(() => void loadPull(openNumber), 0);
+    const again = waiting ? setInterval(() => void loadPull(openNumber), 15_000) : undefined;
+    return () => {
+      clearTimeout(first);
+      clearInterval(again);
+    };
+  }, [active, openNumber, waiting, loadPull, status?.head]);
+  const current = pull && pull.number === openNumber && pull.sha === status?.head ? pull : undefined;
 
   const fail = useCallback((text: string) => setNotice({ text, failed: true }), []);
 
@@ -82,7 +102,9 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
   }
 
   const picked = status?.files.filter((file) => !skipped.has(file.path)) ?? [];
-  const next = status && nextStep(status);
+  const next = status && nextStep(status, current && {
+    checks: overall(current.checks), mergeable: current.mergeable, blocked: current.blocked,
+  });
   const opensPullRequest = status?.pullRequest?.state !== "open" &&
     (next?.action === "ship" || next?.action === "push" || next?.action === "open");
   const wantsText = opensPullRequest || next?.action === "ship" || next?.action === "finish";
@@ -210,7 +232,25 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
     });
   };
 
+  const merge = async () => {
+    if (!current || !window.confirm(`Merge #${current.number} into ${current.base}?`)) return;
+    await act("Merging…", async () => {
+      const response = await fetch(`/api/projects/${projectId}/hub`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "merge", number: current.number, sha: current.sha, method: current.methods[0], confirmed: true }),
+      }).catch(() => null);
+      if (!response?.ok) return fail(await problem(response, "Could not merge"));
+      await load(true);
+    });
+  };
+
+  const fixChecks = () => {
+    const failed = current?.checks.filter((c) => c.state === "failed").map((c) => c.name).join(", ");
+    window.dispatchEvent(new CustomEvent(ASK_AI, { detail: `Fix the failing CI checks on this branch: ${failed}.` }));
+  };
+
   const primary = () => {
+    if (next?.action === "merge") return void merge();
     if (next?.action === "finish") return void finish();
     if (next?.action === "fresh") return void fresh();
     if (next?.action === "ship" || next?.action === "push" || next?.action === "open") void ship(next.action);
@@ -262,6 +302,9 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
                 )}
               </div>
             )}
+            {current && overall(current.checks) === "failed" && !status.files.length && (
+              <Button type="button" onClick={fixChecks}>Fix with agent</Button>
+            )}
             {conflicted.length > 0 && (
               <Button type="button" variant="outline" disabled={busy} onClick={() => ask(conflicted.map((f) => f.path), status.baseBranch)}>
                 Let an agent resolve
@@ -279,7 +322,7 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
               )}
               {!next.action && doing && <p className="text-sm">{doing}</p>}
               {pullRequest && (
-                <Button asChild variant={next.action === "view" ? "default" : "link"} className={next.action === "view" ? "max-lg:w-full" : "px-0"}>
+                <Button asChild variant={next.action === "view" ? "default" : "link"} className={next.action === "view" ? "max-lg:w-full" : undefined}>
                   <a href={pullRequest.url} target="_blank" rel="noreferrer">
                     {next.action === "view" ? next.label : `Pull request #${pullRequest.number} (${pullRequest.state})`}
                   </a>
