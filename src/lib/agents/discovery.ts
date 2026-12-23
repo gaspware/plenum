@@ -21,7 +21,10 @@ const TTL_MS = 5 * 60_000;
 const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 
 type ModelList = {
+  /** Google's list. */
+  models?: { name?: unknown; supportedGenerationMethods?: unknown }[];
   data?: {
+    capabilities?: { function_calling?: unknown; vision?: unknown };
     id?: unknown; supported_parameters?: unknown; architecture?: { input_modalities?: unknown };
     /** OpenRouter only. A null list means every effort. */
     reasoning?: { supported_efforts?: unknown };
@@ -32,6 +35,14 @@ type ModelList = {
 const isOpenAIChat = (id: string) =>
   /^(gpt-|o\d|chatgpt-)/.test(id) && !/audio|realtime|transcribe|tts|image|search|embedding|instruct|moderation/.test(id);
 
+/** Only the chat models: Google also lists embedding, image and speech ones. */
+const googleModels = ({ models = [] }: ModelList): NonNullable<ModelList["data"]> => models.flatMap(
+  ({ name, supportedGenerationMethods: methods }) => {
+    const id = typeof name === "string" ? name.replace(/^models\//, "") : "";
+    const chat = Array.isArray(methods) && methods.includes("generateContent");
+    return chat && /^gemini-/.test(id) && !/embedding|image|tts|audio|live|transcribe|banana|robotics/.test(id) ? [{ id }] : [];
+  });
+
 function endpoints(provider: Provider, apiKey: string, baseUrl?: string) {
   const bearer: Record<string, string> = apiKey ? { authorization: `Bearer ${apiKey}` } : {};
   if (provider === "openai-compatible") return { headers: bearer, models: `${baseUrl}/models` };
@@ -40,6 +51,11 @@ function endpoints(provider: Provider, apiKey: string, baseUrl?: string) {
     return { headers, models: "https://api.anthropic.com/v1/models?limit=1000" };
   }
   if (provider === "openai") return { headers: bearer, models: "https://api.openai.com/v1/models" };
+  if (provider === "mistral") return { headers: bearer, models: "https://api.mistral.ai/v1/models" };
+  if (provider === "google") {
+    const headers: Record<string, string> = { "x-goog-api-key": apiKey };
+    return { headers, models: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000" };
+  }
   const base = (process.env.OPENROUTER_BASE_URL || OPENROUTER_URL).replace(/\/$/, "");
   // OpenRouter lists models without a key, so the key is checked on its own.
   return { headers: bearer, models: `${base}/models`, check: base === OPENROUTER_URL ? `${base}/key` : undefined };
@@ -57,18 +73,23 @@ export async function listModels(
   try {
     for (const target of check ? [check, url] : [url]) {
       const response = await get(target);
-      if (response.status === 401 || response.status === 403) return { ok: false, reason: "rejected" };
+      // Google answers 400 to a key it does not know.
+      const refused = provider === "google" && response.status === 400;
+      if (refused || response.status === 401 || response.status === 403) return { ok: false, reason: "rejected" };
       if (!response.ok) return { ok: false, reason: "unreachable" };
       if (target !== url) continue;
-      const { data = [] } = (await response.json()) as ModelList;
-      const models = data
+      const list = (await response.json()) as ModelList;
+      const data = provider === "google" ? googleModels(list) : (list.data ?? []);
+      const models = [...new Set(data
         // Agents need tools; only OpenRouter says which models have them.
+        .filter((m) => m.capabilities?.function_calling !== false)
         .filter((m) => !Array.isArray(m.supported_parameters) || m.supported_parameters.includes("tools"))
         .flatMap((m) => (typeof m.id === "string" ? [m.id] : []))
-        .filter((id) => provider !== "openai" || isOpenAIChat(id))
+        .filter((id) => provider !== "openai" || isOpenAIChat(id)))]
         .sort();
       const vision = Object.fromEntries(data.flatMap((m) => {
         const inputs = m.architecture?.input_modalities;
+        if (typeof m.id === "string" && typeof m.capabilities?.vision === "boolean") return [[m.id, m.capabilities.vision]];
         return typeof m.id === "string" && Array.isArray(inputs) ? [[m.id, inputs.includes("image")]] : [];
       }));
       const efforts = Object.fromEntries(data.flatMap((m) => {

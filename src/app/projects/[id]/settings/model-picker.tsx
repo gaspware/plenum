@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { field } from "@/components/page";
-import { modelOptions, PROVIDERS, type Effort, type Provider, type Slot } from "@/lib/agents/models";
+import { modelOptions, PROVIDERS, SUGGESTED_MODELS, type Effort, type Provider, type Slot } from "@/lib/agents/models";
 import { isLocalProvider } from "@/lib/local/shared";
 
 /** Provider and model for one agent, offering the models that provider's key can reach. */
@@ -22,6 +22,8 @@ export function ModelPicker(props: {
   const [effort, setEffort] = useState<string>(props.effort ?? "");
   const [fast, setFast] = useState(props.fast ?? false);
   const models = props.available[provider] ?? [];
+  const suggested = SUGGESTED_MODELS[provider]?.[props.slot];
+  const differs = suggested && (model !== suggested.model || (suggested.effort && effort !== suggested.effort));
   const options = modelOptions(
     { provider, model }, provider === "openrouter" ? props.openrouterEfforts?.[model] : undefined,
   );
@@ -68,6 +70,17 @@ export function ModelPicker(props: {
             {options.efforts.map((e) => <option key={e} value={e}>{e}</option>)}
           </select>
         </label>
+      )}
+      {differs && (
+        <button
+          type="button" className="text-primary justify-self-start self-end py-2 text-sm underline"
+          onClick={() => {
+            setModel(suggested.model);
+            setEffort(suggested.effort ?? "");
+          }}
+        >
+          Use suggested: {suggested.model}{suggested.effort && `, ${suggested.effort} reasoning`}
+        </button>
       )}
       {options.fast && (
         <label className="flex items-center gap-2 self-end py-2">

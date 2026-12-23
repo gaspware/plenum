@@ -14,6 +14,8 @@ const ENV_NAMES: Partial<Record<Provider, string>> = {
   anthropic: "ANTHROPIC_API_KEY",
   openai: "OPENAI_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
+  google: "GEMINI_API_KEY",
+  mistral: "MISTRAL_API_KEY",
 };
 
 const purpose = (userId: string, provider: Provider) => `model-key:${userId}:${provider}`;
