@@ -1,16 +1,16 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-23)
 
 First release for others to install, under the AGPL-3.0 license.
 
-- Coding agents (orchestrator, scout, builder, reviewer) that work in an isolated Docker sandbox per task, with plan mode, message steering, parallel tasks, undo and project memory.
-- OpenAI, Anthropic, OpenRouter, OpenAI-compatible and local (Ollama, LM Studio) models, with reasoning effort, fast mode, budgets and a usage page.
+- Coding agents that work in an isolated Docker sandbox per task: an orchestrator plans and delegates to helper threads you can open, write to and stop. With message steering, parallel tasks, undo and project memory.
+- `/plan` and `/ask` commands, and stored plans you can edit and build from the Plan tab.
+- OpenAI, Anthropic, Google, Mistral, OpenRouter, OpenAI-compatible and local (Ollama, LM Studio) models, with reasoning effort, fast mode, budgets and a usage page.
 - Editor with terminal, search, code intelligence, live preview, a browser for the agents, and vibe mode.
 - GitHub: a publish view that shows where the work is and the next step, per-file commit and discard, generated pull request text, start fresh after a merge, pull requests, issues, checks and branches, code review, CI repair, mentions, issue starts and scheduled tasks.
 - MCP servers, saved prompts, variables, alerts, activity log, database backups with test restore.
 - Optional Claude Code terminal and chat.
-
 - GitLab (gitlab.com or self-managed) and Gitea accounts can be connected, for projects, merge requests, the repository tab, CI repair and mentions.
 
 Upgrading from a 0.x install: see [docs/install.md](docs/install.md#upgrade).
