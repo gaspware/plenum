@@ -6,6 +6,7 @@ import type { Db } from "@/db";
 import { projects } from "@/db/schema";
 import { deleteUserTokens, getUserToken } from "@/lib/auth/tokens";
 import { ownBranch } from "@/lib/changes";
+import { cloneUrl, type ForgeId, type OtherForge } from "@/lib/forges/config";
 import { GitHubAuthError, type GitHubClient } from "@/lib/github";
 import type { BranchClient, GitHubAppClient } from "@/lib/github-app";
 import { cloneRepository } from "@/sandbox/clone";
@@ -37,7 +38,7 @@ export async function listRepositories(
     return await app.listRepositories(token);
   } catch (error) {
     // Revoked: the next call asks the user to sign in again.
-    if (error instanceof GitHubAuthError) await deleteUserTokens(db, userId);
+    if (error instanceof GitHubAuthError) await deleteUserTokens(db, userId, (github as { forge?: OtherForge }).forge);
     throw error;
   }
 }
@@ -66,7 +67,7 @@ export async function listBranches(deps: ProjectDeps, userId: string, repository
  * Either `branch`, an existing one to continue, or a new one: `newBranch`
  * (automatic when empty) starting at `from` (the default branch when empty).
  */
-export type ProjectInput = { repositoryId: number; branch?: string; newBranch?: string; from?: string };
+export type ProjectInput = { forge?: ForgeId; repositoryId: number; branch?: string; newBranch?: string; from?: string };
 
 /** Clones the repository into a new sandbox. The project is stored only when that succeeds. */
 export async function createProject(
@@ -75,6 +76,7 @@ export async function createProject(
   input: ProjectInput,
 ) {
   const { db, app, clone = cloneRepository, sandboxes = new Sandboxes() } = deps;
+  const forge = input.forge ?? "github";
   const { branch, newBranch, from } = input;
   if ([branch, newBranch, from].some((name) => name && !BRANCH.test(name))) throw new ProjectError("branch");
   const repository = await findRepository(deps, userId, input.repositoryId);
@@ -93,14 +95,14 @@ export async function createProject(
   try {
     await clone({
       projectId: id,
-      url: `https://github.com/${repository.fullName}.git`,
+      url: cloneUrl(forge, repository.fullName),
       baseBranch: branch || baseBranch,
       workingBranch,
       token,
     });
     await sandboxes.ensure(id);
     const [project] = await db.insert(projects)
-      .values({ id, userId, repository: repository.fullName, baseBranch, workingBranch, homeBranch: workingBranch })
+      .values({ id, userId, forge, repository: repository.fullName, baseBranch, workingBranch, homeBranch: workingBranch })
       .returning();
     return project;
   } catch (error) {

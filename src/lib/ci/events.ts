@@ -3,9 +3,12 @@ import { and, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { agentCommits, ciFailures, projects, workspaces } from "@/db/schema";
+import type { ForgeId } from "@/lib/forges/config";
 import { FAILED_CONCLUSIONS } from "@/lib/github-app";
 
 export type CiResult = {
+  /** Left out for GitHub. */
+  forge?: ForgeId;
   repository: string;
   sha: string;
   /** Branches GitHub names for the commit; may be empty. */
@@ -55,7 +58,8 @@ export async function recordCiResult(db: Db, result: CiResult) {
   const failed = FAILED_CONCLUSIONS.includes(conclusion);
   if (!failed && conclusion !== "success") return [];
   const waiting: string[] = [];
-  for (const project of await db.select().from(projects).where(eq(projects.repository, result.repository))) {
+  const matching = and(eq(projects.repository, result.repository), eq(projects.forge, result.forge ?? "github"));
+  for (const project of await db.select().from(projects).where(matching)) {
     if (!failed) {
       await db.update(ciFailures).set({ status: "passed" })
         .where(and(eq(ciFailures.projectId, project.id), eq(ciFailures.repairSha, sha)));

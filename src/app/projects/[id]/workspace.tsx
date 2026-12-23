@@ -28,6 +28,7 @@ import { useFiles } from "./files";
 import type { Place } from "./search";
 import { Sidebar } from "./sidebar";
 import { Preview } from "./preview";
+import { ForgeName } from "./forge";
 import { GitHubTab, useGitHubAlert } from "./github-tab";
 import { QuickOpen } from "./quick-open";
 import { ResizeHandle } from "./resize-handle";
@@ -47,6 +48,8 @@ const MAX_RECENT = 10;
 
 type Props = {
   projectId: string; repository: string; branch: string; initialTasks: Task[];
+  /** What the repository's forge is called. */
+  forge: string;
   linked?: string;
   hasModels: boolean;
   initialVibe: boolean;
@@ -54,7 +57,7 @@ type Props = {
   claudeChat: boolean;
 };
 
-export function Workspace({ projectId, repository, branch, initialTasks, linked, hasModels, initialVibe, claudeEnabled, claudeChat }: Props) {
+export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, hasModels, initialVibe, claudeEnabled, claudeChat }: Props) {
   const { tasks, reload, add } = useTasks(projectId, initialTasks);
   // Undefined: a new task, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -201,6 +204,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
   } as CSSProperties;
 
   return (
+    <ForgeName value={forge}>
     <main className="flex h-dvh w-full flex-col overflow-hidden">
       <header className="relative flex items-center gap-x-3 border-b px-3 py-2">
         <Link className="text-muted-foreground hover:text-foreground shrink-0 text-sm" href="/" aria-label="Back to projects">
@@ -308,7 +312,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
                     name === "preview" && "max-lg:hidden",
                   )}
                 >
-                  {name === "github" ? (vibe ? "Publish" : "GitHub") : name === "ci" ? "CI" : name}{name === "plan" && hasPlan && " •"}{name === "github" && githubAlert && <span className="text-destructive" title={githubAlert}> •</span>}
+                  {name === "github" ? (vibe ? "Publish" : forge) : name === "ci" ? "CI" : name}{name === "plan" && hasPlan && " •"}{name === "github" && githubAlert && <span className="text-destructive" title={githubAlert}> •</span>}
                 </button>
               ))}
             </div>
@@ -394,6 +398,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
       <CiNotice text={vibe ? "" : ci.notice} onDismiss={ci.dismiss} />
       {quickOpen && <QuickOpen paths={listing?.paths ?? []} onOpen={open} onClose={() => setQuickOpen(false)} />}
     </main>
+    </ForgeName>
   );
 }
 

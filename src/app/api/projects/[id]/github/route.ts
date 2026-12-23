@@ -1,6 +1,7 @@
 import { recordAudit } from "@/lib/audit";
 import { getUserToken, ReauthRequiredError } from "@/lib/auth/tokens";
 import { ChangesError, commitAuthor } from "@/lib/changes";
+import { withForge } from "@/lib/forges";
 import { github } from "@/lib/github";
 import { githubApp, GitHubConfigError, GitHubRequestError } from "@/lib/github-app";
 import { branchStatus, describeWork, openPullRequest, pushBranch, startFresh, updateBranch } from "@/lib/publish";
@@ -41,14 +42,15 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   }
 
   const deps = { db, github, app: githubApp, sandbox: new Sandboxes() };
+  const forge = withForge(deps, project.forge, user.id);
   try {
     if (action === "start") {
       const mode = body.plan === true ? "plan" : "implement";
-      return Response.json(await startFromIssue(deps, project, number, mode), { status: 202 });
+      return Response.json(await startFromIssue(deps, project, number, mode, body.pull === true), { status: 202 });
     }
     if (action === "issues") {
-      const token = await getUserToken(db, user.id, github);
-      return Response.json(await githubApp.listIssues!(token, project.repository));
+      const token = await getUserToken(db, user.id, forge.github);
+      return Response.json(await forge.app.listIssues!(token, project.repository));
     }
     if (action === "status") return Response.json(await branchStatus(deps, project, body.fetch !== false));
     if (action === "suggest") {
@@ -72,7 +74,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
       await recordAudit(db, project, "pull_request", opened.pullRequest);
       return Response.json(opened);
     }
-    const author = await commitAuthor(db, user.id, github);
+    const author = await commitAuthor(db, user.id, forge.github);
     const updated = await updateBranch(deps, project, author, confirmed, body.keepConflicts === true);
     await recordAudit(db, project, "commit", `Updated from ${project.baseBranch}`);
     return Response.json(updated);

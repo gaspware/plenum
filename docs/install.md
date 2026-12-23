@@ -65,6 +65,24 @@ On Coolify, follow [Deploy on Coolify](../README.md#deploy-on-coolify) instead o
 
 A model key in `.env` (`ANTHROPIC_API_KEY` and so on) is shared: everyone who can sign in spends from it.
 
+### GitLab and Gitea (optional)
+
+People still sign in with GitHub. They can then connect a GitLab or Gitea account under **Settings > Connected accounts** and make projects from its repositories.
+
+1. Register an OAuth application.
+   - GitLab: **Preferences > Applications** (or for the whole instance, **Admin > Applications**). Redirect URI `APP_URL/api/forges/gitlab/callback`, confidential, scopes `api` and `write_repository`.
+   - Gitea: **Settings > Applications > Manage OAuth2 Applications**. Redirect URI `APP_URL/api/forges/gitea/callback`.
+2. Set `GITLAB_CLIENT_ID` and `GITLAB_CLIENT_SECRET`, plus `GITLAB_URL` if it is not gitlab.com. For Gitea set `GITEA_URL`, `GITEA_CLIENT_ID` and `GITEA_CLIENT_SECRET`. The address must be reachable from the Plenum server.
+3. For CI repair and mentions, set `GITLAB_WEBHOOK_SECRET` or `GITEA_WEBHOOK_SECRET` to a long random value. Plenum adds the webhook when a project is created, which needs the Maintainer role on GitLab or admin rights on a Gitea repository. Mention `@plenum` in a comment; the answer is posted as the account that commented.
+
+For a certificate from your own authority, mount its PEM file into the app container and set `NODE_EXTRA_CA_CERTS` to the path. A Gitea or GitLab on a private address must also allow webhooks to reach Plenum.
+
+Differences from GitHub:
+
+- There are no per-repository tokens. Plenum holds a token for the whole account, encrypted, and never gives it to a sandbox.
+- Gitea needs 1.26 or later to re-run CI.
+- GitLab's API cannot request changes, so that review is posted as a comment.
+
 ### Published images
 
 Instead of building, releases from 1.0.0 can run the images in GitHub's registry. Set `PLENUM_VERSION=1.0.0`

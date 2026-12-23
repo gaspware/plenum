@@ -92,10 +92,12 @@ export interface IssueClient {
   getPull(token: string, repository: string, number: number): Promise<{ branch: string; fork: boolean }>;
   canWrite(token: string, repository: string, login: string): Promise<boolean>;
   /** The title, body and newest comments of an issue or pull request. `token` may be the user's. */
-  getIssue(token: string, repository: string, number: number): Promise<Issue>;
+  getIssue(token: string, repository: string, number: number, isPull?: boolean): Promise<Issue>;
   listIssues?(token: string, repository: string): Promise<OpenIssue[]>;
   /** `replyTo` is a review comment, to answer in its thread. */
-  createComment(token: string, repository: string, number: number, body: string, replyTo?: number): Promise<void>;
+  createComment(
+    token: string, repository: string, number: number, body: string, replyTo?: number, isPull?: boolean,
+  ): Promise<void>;
 }
 
 export type OpenIssue = { number: number; title: string; isPull: boolean };
