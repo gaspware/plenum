@@ -219,7 +219,7 @@ export async function openMcp(db: Db, projectId: string) {
     /** Returns text that is safe for the model. Failures are thrown, for the model to read. */
     async call(name: string, input: unknown, mode: Mode, signal: AbortSignal) {
       const entry = chosen.get(name);
-      if (!entry || (mode === "plan" && !entry.tool.readOnly)) throw new Error(`You do not have the tool "${name}"`);
+      if (!entry || (mode !== "implement" && !entry.tool.readOnly)) throw new Error(`You do not have the tool "${name}"`);
       const { row } = entry;
       const scrub = scrubCredential(credential(row));
       try {

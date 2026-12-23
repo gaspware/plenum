@@ -3,13 +3,14 @@ import { and, desc, eq, gte, sql } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { queuedMessages, runEvents, runs } from "@/db/schema";
+import type { Mode } from "@/lib/commands";
 import { ChangesError, type ChangesSandbox } from "@/lib/changes";
 
 import { applyUndo } from "./checkpoints";
 
 type Project = { id: string; workspace?: string; workingBranch: string };
 
-export type Rewound = { text: string; mode: "plan" | "implement"; imageIds: string[]; from: number };
+export type Rewound = { text: string; mode: Mode; imageIds: string[]; from: number };
 
 /**
  * The caller keeps runs out of the checkout meanwhile. `keepFiles` leaves the files as they are,
@@ -37,6 +38,6 @@ export async function rewind(
   // No longer offered for undo or redo: the message that made the changes is gone.
   if (run) await db.update(runs).set({ checkpoint: null }).where(eq(runs.id, run.id));
   await db.delete(runEvents).where(and(eq(runEvents.conversationId, conversationId), gte(runEvents.id, message.id)));
-  const { text, mode, images = [] } = message.payload as { text: string; mode?: "plan" | "implement"; images?: { id: string }[] };
+  const { text, mode, images = [] } = message.payload as { text: string; mode?: Mode; images?: { id: string }[] };
   return { text, mode: mode ?? "implement", imageIds: images.map((image) => image.id), from: message.id };
 }

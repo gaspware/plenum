@@ -190,6 +190,13 @@
       "when": 1798003320995,
       "tag": "0026_classy_black_knight",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798014974480,
+      "tag": "0027_colossal_wallflower",
+      "breakpoints": true
     }
   ]
 }

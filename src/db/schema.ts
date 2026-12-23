@@ -2,7 +2,9 @@ import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { InstructionSettings } from "../lib/agents/instructions";
+import type { Mode } from "@/lib/commands";
 import type { Kind } from "@/lib/memory/rules";
+import type { PlanStatus } from "@/lib/plans/rules";
 import type { RunStatus as ScheduleStatus } from "../lib/schedules/rules";
 import type { McpTool } from "@/lib/mcp/rules";
 
@@ -161,7 +163,7 @@ export const queuedMessages = pgTable(
     conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
     kind: text().$type<"steer" | "next">().notNull(),
     text: text().notNull(),
-    mode: text().$type<"plan" | "implement">().notNull(),
+    mode: text().$type<Mode>().notNull(),
     imageIds: jsonb().$type<string[]>().notNull().default([]),
     held: boolean().notNull().default(false),
     createdAt: createdAt(),
@@ -187,8 +189,24 @@ export const messageImages = pgTable(
 
 export const plans = pgTable("plans", {
   id: id(),
-  conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
+  projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+  /** Kept when its conversation is deleted: finished plans are the record of what was built. */
+  conversationId: uuid().references(() => conversations.id, { onDelete: "set null" }),
+  title: text().notNull(),
   content: text().notNull(),
+  status: text().$type<PlanStatus>().notNull().default("draft"),
+  doneSteps: integer().array().notNull().default([]),
+  builtAt: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.projectId)]);
+
+/** A sub-agent's work, kept so that the orchestrator can send it a follow-up. */
+export const threads = pgTable("threads", {
+  id: id(),
+  conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
+  slot: text().$type<"scout" | "builder" | "reviewer">().notNull(),
+  title: text().notNull(),
+  messages: jsonb().$type<unknown[]>().notNull().default([]),
   createdAt: createdAt(),
 });
 

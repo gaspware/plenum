@@ -1,0 +1,18 @@
+import { findPlan, updatePlan } from "@/lib/plans";
+import { MAX_PLAN_CHARS, PLAN_STATUSES } from "@/lib/plans/rules";
+import { ownProject } from "@/lib/runs/own-project";
+
+/** Edits a plan, or approves, drops or closes it. `building` is set only by the run that builds it. */
+export async function PATCH(request: Request, { params }: RouteContext<"/api/projects/[id]/plans/[planId]">) {
+  const { id, planId } = await params;
+  const own = await ownProject(id);
+  const plan = own && await findPlan(own.db, own.project.id, planId);
+  if (!own || !plan) return new Response("Not found", { status: 404 });
+  if (plan.status === "building") return new Response("The plan is being built.", { status: 409 });
+  const body = await request.json().catch(() => null);
+  const content = typeof body?.content === "string" && body.content.trim() ? body.content : undefined;
+  if (content && content.length > MAX_PLAN_CHARS) return new Response("The plan is too long.", { status: 400 });
+  const status = PLAN_STATUSES.find((s) => s === body?.status && s !== "building");
+  if (!content && !status) return new Response("Nothing to change", { status: 400 });
+  return Response.json(await updatePlan(own.db, own.project.id, plan.id, { content, status }));
+}
