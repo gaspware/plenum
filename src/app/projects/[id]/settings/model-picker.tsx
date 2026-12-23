@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { field } from "@/components/page";
-import { PROVIDERS, type Provider, type Slot } from "@/lib/agents/models";
+import { modelOptions, PROVIDERS, type Effort, type Provider, type Slot } from "@/lib/agents/models";
 import { isLocalProvider } from "@/lib/local/shared";
 
 /** Provider and model for one agent, offering the models that provider's key can reach. */
@@ -12,10 +12,19 @@ export function ModelPicker(props: {
   provider: Provider;
   model: string;
   available: Record<string, string[]>;
+  /** The efforts OpenRouter lists for each of its models. */
+  openrouterEfforts?: Record<string, string[]>;
+  effort?: Effort | null;
+  fast?: boolean;
 }) {
   const [provider, setProvider] = useState(props.provider);
   const [model, setModel] = useState(props.model);
+  const [effort, setEffort] = useState<string>(props.effort ?? "");
+  const [fast, setFast] = useState(props.fast ?? false);
   const models = props.available[provider] ?? [];
+  const options = modelOptions(
+    { provider, model }, provider === "openrouter" ? props.openrouterEfforts?.[model] : undefined,
+  );
   return (
     <>
       <label>
@@ -51,6 +60,21 @@ export function ModelPicker(props: {
           </span>
         )}
       </label>
+      {options.efforts.length > 0 && (
+        <label>
+          Reasoning effort
+          <select name={`${props.slot}.effort`} value={effort} onChange={(e) => setEffort(e.target.value)} className={field}>
+            <option value="">Model default</option>
+            {options.efforts.map((e) => <option key={e} value={e}>{e}</option>)}
+          </select>
+        </label>
+      )}
+      {options.fast && (
+        <label className="flex items-center gap-2 self-end py-2">
+          <input type="checkbox" name={`${props.slot}.fast`} checked={fast} onChange={(e) => setFast(e.target.checked)} />
+          Fast mode (2× price)
+        </label>
+      )}
     </>
   );
 }

@@ -1,6 +1,6 @@
 import type { Limits } from "./budget";
 import { parseInstructions, type InstructionSettings } from "./instructions";
-import { isProvider, SLOTS } from "./models";
+import { EFFORTS, isProvider, modelOptions, SLOTS } from "./models";
 import type { AgentSlot } from "./slots";
 
 /** The project settings form, validated. Null if anything is out of range. */
@@ -27,7 +27,15 @@ export function parseSettings(
   const slots = SLOTS.map((slot) => {
     const provider = text(`${slot}.provider`);
     valid &&= isProvider(provider);
-    return { slot, name: text(`${slot}.name`), provider, model: text(`${slot}.model`) } as AgentSlot;
+    const agent = { slot, name: text(`${slot}.name`), provider, model: text(`${slot}.model`) } as AgentSlot;
+    const raw = String(form.get(`${slot}.effort`) ?? "");
+    const effort = EFFORTS.find((e) => e === raw) ?? null;
+    valid &&= !raw || effort !== null;
+    // What the model does not take is dropped. OpenRouter's choices are the ones the form offered.
+    const options = modelOptions(agent, agent.provider === "openrouter" ? EFFORTS : undefined);
+    agent.effort = effort && options.efforts.includes(effort) ? effort : null;
+    agent.fast = options.fast && form.get(`${slot}.fast`) === "on";
+    return agent;
   });
   const limits: Limits = {
     runTokens: whole("runTokens"),

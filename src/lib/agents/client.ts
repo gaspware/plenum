@@ -82,11 +82,27 @@ function caching({ provider, model }: Target, cache?: boolean, instructions?: st
   };
 }
 
+/** The agent's effort and speed, in each provider's own words. */
+function tuning({ provider, effort, fast }: Target): Record<string, string | { effort: string }> {
+  if (provider === "anthropic") return { ...(effort && { effort }), ...(fast && { speed: "fast" }) };
+  if (provider === "openai") return { ...(effort && { reasoningEffort: effort }), ...(fast && { serviceTier: "fast" }) };
+  if (!effort || isLocalProvider(provider)) return {};
+  return provider === "openrouter" ? { reasoning: { effort } } : { reasoningEffort: effort };
+}
+
 export const callProvider: ModelClient = async (target, apiKey, { onText, baseURL, cache, fetch: relay, ...request }) => {
   let failure: unknown;
+  const cached = caching(target, cache, request.instructions);
+  const own = tuning(target);
   const result = streamText({
     ...request,
-    ...caching(target, cache, request.instructions),
+    ...cached,
+    ...(Object.keys(own).length > 0 && {
+      providerOptions: {
+        ...cached.providerOptions,
+        [target.provider]: { ...cached.providerOptions?.[target.provider], ...own },
+      },
+    }),
     model: languageModel(target, apiKey, baseURL, relay),
     // The default logs the whole error, which can quote the prompt.
     onError: ({ error }) => void (failure = error),
