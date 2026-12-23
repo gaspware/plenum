@@ -1,0 +1,10 @@
+# Runs the published images instead of building them:
+#   docker compose -f docker-compose.yml -f docker-compose.images.yml -f compose.override.yml up -d --no-build --wait
+# The published sandbox image has no Claude Code. To use that, build from source with CLAUDE_CODE=1.
+services:
+  web:
+    image: ghcr.io/gaspware/plenum:${PLENUM_VERSION:?}
+    environment:
+      SANDBOX_IMAGE: ghcr.io/gaspware/plenum-sandbox:${PLENUM_VERSION:?}
+  sandbox-image:
+    image: ghcr.io/gaspware/plenum-sandbox:${PLENUM_VERSION:?}

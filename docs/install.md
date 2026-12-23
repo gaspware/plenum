@@ -1,0 +1,94 @@
+# Install Plenum
+
+For a Linux server you trust, used by people you trust: see [Sandboxes](../README.md#sandboxes).
+On Coolify, follow [Deploy on Coolify](../README.md#deploy-on-coolify) instead of steps 3 to 5.
+
+## You need
+
+- A server with Docker and Compose. 8 GB of RAM runs the default three sandboxes of 2 GB each only just; lower `SANDBOX_MAX_RUNNING` on less.
+- A domain with an A record for the server, and ports 80 and 443 open.
+- A GitHub account, and an API key from a model provider.
+
+## Steps
+
+1. Create the [GitHub App](../README.md#github-app-sign-in) with `https://<your-domain>` as `APP_URL`.
+2. Get the code:
+
+   ```sh
+   git clone https://github.com/gaspware/plenum.git && cd plenum
+   ```
+
+3. Write the settings and an HTTPS proxy. Change the first two lines:
+
+   ```sh
+   DOMAIN=plenum.example.com
+   LOGIN=your-github-login
+   PASSWORD=$(openssl rand -hex 24)
+   umask 077
+   cat > .env <<EOF
+   APP_URL=https://$DOMAIN
+   POSTGRES_PASSWORD=$PASSWORD
+   DATABASE_URL=postgres://plenum:$PASSWORD@postgres:5432/plenum
+   APP_ENCRYPTION_KEY=$(openssl rand -base64 32)
+   ALLOWED_GITHUB_LOGINS=$LOGIN
+   GITHUB_APP_ID=
+   GITHUB_APP_CLIENT_ID=
+   GITHUB_APP_CLIENT_SECRET=
+   GITHUB_APP_PRIVATE_KEY=
+   GITHUB_APP_WEBHOOK_SECRET=
+   EOF
+   cat > compose.override.yml <<EOF
+   services:
+     proxy:
+       image: caddy:2
+       restart: unless-stopped
+       command: caddy reverse-proxy --from $DOMAIN --to web:3000
+       ports: ["80:80", "443:443"]
+       volumes: [caddy-data:/data]
+       depends_on: [web]
+   volumes:
+     caddy-data:
+   EOF
+   ```
+
+4. Fill in the `GITHUB_APP_*` lines in `.env`. The private key goes on one line, with `\n` for line breaks.
+5. Start it:
+
+   ```sh
+   docker compose up -d --build --wait
+   ```
+
+6. Install the [host firewall](../README.md#host-firewall-required). Without it a sandbox can reach your server and private network.
+7. Open your domain and sign in. The first allowed login is the owner.
+8. Add a model key in **Settings**, create a project, then open **Settings > Server > Run checks**.
+9. Keep a copy of `APP_ENCRYPTION_KEY` off the server, and set up [off-server backups](../README.md#backups).
+
+A model key in `.env` (`ANTHROPIC_API_KEY` and so on) is shared: everyone who can sign in spends from it.
+
+### Published images
+
+Instead of building, releases from 1.0.0 can run the images in GitHub's registry. Set `PLENUM_VERSION=1.0.0`
+and `COMPOSE_FILE=docker-compose.yml:docker-compose.images.yml:compose.override.yml` in `.env`, and in
+step 5 run `docker compose up -d --no-build --wait`. They do not include Claude Code.
+
+## Upgrade
+
+1. In **Settings > Database backups**, make a backup and download it. Note the version or commit you run (`git rev-parse HEAD`).
+2. Get the new version and start it. The database migrates itself.
+
+   ```sh
+   git fetch --tags && git checkout v1.0.0
+   docker compose up -d --build --wait
+   ```
+
+   On Coolify, redeploy. With published images, change `PLENUM_VERSION`, then `docker compose pull` and `up -d --no-build --wait`.
+3. Copy `sandbox/firewall.sh` to the host again if it changed.
+
+## Roll back
+
+Migrations only run forwards, so going back means the old code and the old database together.
+Whatever was done since the upgrade is lost.
+
+1. Check out the old version (on Coolify, deploy the old commit), but do not use it yet.
+2. [Restore the backup](../README.md#restore-a-backup-over-the-live-database) you made before upgrading.
+3. Start it with `docker compose up -d --build --wait`.

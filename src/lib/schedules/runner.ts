@@ -9,10 +9,12 @@ import { and, asc, desc, eq, isNotNull, lte } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { projects, queuedMessages, runs, scheduleRuns, schedules, workspaces } from "@/db/schema";
 import { alertInBackground } from "@/lib/alerts";
+import { mayRunFor } from "@/lib/auth/access";
 import { getUserToken } from "@/lib/auth/tokens";
 import type { ModelClient } from "@/lib/agents/client";
 import { recordAudit } from "@/lib/audit";
 import { commitAuthor, commitChanges, GIT, onWorkingBranch, ownBranch, run } from "@/lib/changes";
+import { allowedLogins } from "@/lib/config";
 import { github, type GitHubClient } from "@/lib/github";
 import { githubApp, type PublishClient } from "@/lib/github-app";
 import { openPullRequest, pushBranch } from "@/lib/publish";
@@ -128,6 +130,7 @@ async function start(deps: ScheduleDeps, entry: ScheduleRun) {
   const { db, sandbox } = deps;
   const [schedule] = await db.select().from(schedules).where(eq(schedules.id, entry.scheduleId));
   const [project] = await db.select().from(projects).where(eq(projects.id, entry.projectId));
+  if (!(await mayRunFor(db, project.userId, allowedLogins()))) throw new Error("The project's user no longer has access.");
   // A retry after every sandbox was busy reuses nothing: the unused checkout went with it.
   const id = randomUUID();
   await addWorkspace(db, project.id, id, ownBranch(id), project.baseBranch);

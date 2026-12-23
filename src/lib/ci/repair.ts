@@ -4,11 +4,13 @@ import { and, asc, eq } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { agentCommits, ciFailures, projects, runs } from "@/db/schema";
 import { alertInBackground } from "@/lib/alerts";
+import { mayRunFor } from "@/lib/auth/access";
 import { getLimits } from "@/lib/agents/budget";
 import type { ModelClient } from "@/lib/agents/client";
 import { headTail } from "@/lib/agents/truncate";
 import { recordAudit } from "@/lib/audit";
 import { commitAuthor, commitChanges, GIT, onWorkingBranch, run } from "@/lib/changes";
+import { allowedLogins } from "@/lib/config";
 import { github, type GitHubClient } from "@/lib/github";
 import { githubApp, type CiClient, type FailedCheck, type PublishClient } from "@/lib/github-app";
 import { listRepositories } from "@/lib/projects/create";
@@ -75,7 +77,7 @@ async function start(deps: RepairDeps, failure: Failure) {
   const project = await checkoutOf(db, row, failure.workspaceId);
   const [commit] = await db.select().from(agentCommits)
     .where(and(eq(agentCommits.projectId, project.id), eq(agentCommits.sha, failure.sha), eq(agentCommits.branch, project.workingBranch)));
-  if (!project.autoRepair) return void (await settle(db, failure.id, "off"));
+  if (!project.autoRepair || !(await mayRunFor(db, project.userId, allowedLogins()))) return void (await settle(db, failure.id, "off"));
   const { ciRepairAttempts } = await getLimits(db, project.id);
   if (commit.attempt >= ciRepairAttempts) {
     alertInBackground(db, { projectId: project.id, alert: "repair_limit" });

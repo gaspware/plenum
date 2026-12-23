@@ -4,6 +4,8 @@ Self-hosted coding agent web app, developed by Gaspware.
 
 Plenum runs as a Compose stack: the web app, PostgreSQL, a Docker socket proxy and the sandbox image. **It is for a trusted Docker host and trusted users** (see [Sandboxes](#sandboxes)).
 
+To install on a server, upgrade or roll back, see [docs/install.md](docs/install.md). Changes are in [CHANGELOG.md](CHANGELOG.md).
+
 ## Local Compose
 
 Needs Docker with Compose, on Linux.
@@ -88,7 +90,7 @@ Create a GitHub App (Settings → Developer settings → GitHub Apps) named Plen
 - Events: check suite, check run, workflow run, status, issue comment, pull request review comment
 - Generate a private key, and install the app on the repositories Plenum should work on
 
-Sign-in stays closed until the allowlist is set. The first allowlisted user to sign in becomes the owner, who can approve other accounts.
+Sign-in stays closed until the allowlist is set. The first allowlisted user to sign in becomes the owner, who can approve other accounts, and remove them again under **Settings > Server**.
 
 ### CI repair and mentions
 
@@ -178,3 +180,7 @@ docker start <web-container>
 ```
 
 Everyone signs in again afterwards. In Coolify, keep **Delete unused volumes** off.
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE). If you offer a changed Plenum to others over a network, you must offer them its source.

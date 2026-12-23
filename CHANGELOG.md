@@ -1,0 +1,19 @@
+# Changelog
+
+## 1.0.0 (unreleased)
+
+First release for others to install, under the AGPL-3.0 license.
+
+- Coding agents (orchestrator, scout, builder, reviewer) that work in an isolated Docker sandbox per task, with plan mode, message steering, parallel tasks, undo and project memory.
+- OpenAI, Anthropic, OpenRouter, OpenAI-compatible and local (Ollama, LM Studio) models, with reasoning effort, fast mode, budgets and a usage page.
+- Editor with terminal, search, code intelligence, live preview, a browser for the agents, and vibe mode.
+- GitHub: commit, pull request, code review, CI repair, mentions, issue starts and scheduled tasks.
+- MCP servers, saved prompts, variables, alerts, activity log, database backups with test restore.
+- Optional Claude Code terminal and chat.
+
+Upgrading from a 0.x install: see [docs/install.md](docs/install.md#upgrade).
+
+Since the last 0.x build:
+
+- The owner can remove an approved user under **Settings > Server**. Their sessions end, and their schedules and CI repairs stop.
+- Responses send `X-Content-Type-Options` and `Referrer-Policy`.

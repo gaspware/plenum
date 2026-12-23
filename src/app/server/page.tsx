@@ -4,7 +4,9 @@ import { AppHeader } from "@/components/app-header";
 import { Alert, Card, OWNER_PAGES, Page, Tabs } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
+import { approvedPeople } from "@/lib/auth/access";
 import { getOwner } from "@/lib/auth/current-user";
+import { allowedLogins } from "@/lib/config";
 import { freeSpace, listCheckouts, type Checkout } from "@/lib/server/disk";
 import { runChecks } from "@/lib/server/health";
 
@@ -59,13 +61,14 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
   if (!user) redirect("/");
   const { check, freed } = await searchParams;
   const db = getDb();
-  const [checks, checkouts, disk] = await Promise.all([
+  const [checks, checkouts, disk, people] = await Promise.all([
     check !== undefined ? runChecks(db) : null,
     listCheckouts(db).catch((error: Error) => {
       console.error("Could not read disk usage:", error.message);
       return null;
     }),
     freeSpace(),
+    approvedPeople(db, allowedLogins()),
   ]);
 
   return (
@@ -93,6 +96,25 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
               ))}
             </ul>
           )}
+        </Card>
+        <Card className="space-y-2">
+          <h2 className="font-semibold">People you approved</h2>
+          <p className="text-muted-foreground text-sm">
+            Removing someone signs them out and stops their scheduled runs and CI repairs. Logins in{" "}
+            <code>ALLOWED_GITHUB_LOGINS</code> are removed there instead.
+          </p>
+          {!people.length && <p className="text-muted-foreground text-sm">Nobody.</p>}
+          <ul className="space-y-2">
+            {people.map((person) => (
+              <li key={person.githubId}>
+                <form method="post" action="/api/access" className="flex items-center justify-between gap-4 text-sm">
+                  <span className="min-w-0 break-words">{person.login}</span>
+                  <input type="hidden" name="githubId" value={person.githubId} />
+                  <Button type="submit" size="sm" variant="destructive" name="action" value="revoke">Remove</Button>
+                </form>
+              </li>
+            ))}
+          </ul>
         </Card>
         <Card className="space-y-2">
           <h2 id="disk" className="font-semibold">Disk usage</h2>
