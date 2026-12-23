@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
-import { Alert, Card, Page } from "@/components/page";
+import { Alert, Card, OWNER_PAGES, Page, Tabs } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { getOwner } from "@/lib/auth/current-user";
@@ -72,6 +72,7 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
     <>
       <AppHeader current="/settings" login={user.login} />
       <Page title="Server" intro="The health of this installation and its disk. Only you, the owner, can see this page.">
+        <Tabs label="Settings pages" current="/server" links={OWNER_PAGES} />
         <Card className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-semibold">Health</h2>

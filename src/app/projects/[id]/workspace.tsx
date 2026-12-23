@@ -1,5 +1,6 @@
 "use client";
 
+import { Menu } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -68,6 +69,8 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
   const [mobile, setMobile] = useState<(typeof MOBILE)[number]>("chat");
   const [view, setView] = useState<(typeof VIEWS)[number]>("editor");
   const [vibe, setVibe] = useState(initialVibe);
+  /** The header's buttons, which narrow screens fold into a menu. */
+  const [menu, setMenu] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [planTarget, setPlanTarget] = useState<HTMLElement | null>(null);
   const [hasPlan, setHasPlan] = useState(false);
@@ -198,11 +201,13 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
 
   return (
     <main className="flex h-dvh w-full flex-col overflow-hidden">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-2">
-        <Link className="text-sm underline" href="/">← Projects</Link>
+      <header className="relative flex items-center gap-x-3 border-b px-3 py-2">
+        <Link className="text-muted-foreground hover:text-foreground shrink-0 text-sm" href="/" aria-label="Back to projects">
+          ←<span className="max-sm:hidden"> Projects</span>
+        </Link>
         <h1 className="min-w-0 truncate font-semibold">{repository}</h1>
         {!vibe && (
-          <span className="text-muted-foreground truncate font-mono text-xs" title="This task’s branch">
+          <span className="text-muted-foreground min-w-0 truncate font-mono text-xs max-sm:hidden" title="This task’s branch">
             {task ? task.branch : shared ? branch : "new branch"}
           </span>
         )}
@@ -213,12 +218,27 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
         >
           Vibe
         </Button>
-        {!vibe && <CommandPalette />}
-        {!vibe && <ShortcutsHelp />}
-        <ThemeToggle />
-        {!vibe && <a className="text-sm underline" href={`/projects/${projectId}/schedules`}>Schedules</a>}
-        {!vibe && <a className="text-sm underline" href={`/projects/${projectId}/settings#memory`}>Memory</a>}
-        <a className="text-sm underline" href={`/projects/${projectId}/settings`}>Settings</a>
+        <Button
+          type="button" size="sm" variant="ghost" className="lg:hidden" aria-label="Menu" aria-expanded={menu}
+          onClick={() => setMenu(!menu)}
+        >
+          <Menu aria-hidden />
+        </Button>
+        {menu && <button type="button" aria-label="Close menu" className="fixed inset-0 z-30 lg:hidden" onClick={() => setMenu(false)} />}
+        <div
+          onKeyDown={(e) => e.key === "Escape" && setMenu(false)}
+          className={cn(
+            "lg:static lg:flex lg:flex-row lg:items-center lg:gap-1 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none",
+            menu ? "bg-popover absolute top-full right-2 z-40 flex min-w-44 flex-col rounded-md border p-1 shadow-lg" : "hidden",
+          )}
+        >
+          {!vibe && <CommandPalette />}
+          {!vibe && <ShortcutsHelp />}
+          <ThemeToggle />
+          {!vibe && <HeaderLink href={`/projects/${projectId}/schedules`}>Schedules</HeaderLink>}
+          {!vibe && <HeaderLink href={`/projects/${projectId}/settings#memory`}>Memory</HeaderLink>}
+          <HeaderLink href={`/projects/${projectId}/settings`}>Settings</HeaderLink>
+        </div>
       </header>
       <TaskBar
         projectId={projectId} tasks={tasks} selected={conversationId} onSelect={select}
@@ -270,7 +290,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
           <section aria-label={vibe ? "App" : "Editor"} className={cn(panel(mobile === "editor" || mobile === "preview"), "flex-1")}>
             <div
               role="tablist" aria-label={vibe ? "App views" : "Editor views"} // On a phone, vibe mode's panel buttons already say the same.
-              className={cn("gap-1 overflow-x-auto border-b px-2", vibe ? "hidden lg:flex" : "flex")}
+              className={cn("gap-1 overflow-x-auto border-b px-2", vibe || mobile === "preview" ? "hidden lg:flex" : "flex")}
               onKeyDown={(e) => {
                 const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
                 if (!step) return;
@@ -282,7 +302,10 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
               {views.map((name) => (
                 <button
                   key={name} type="button" role="tab" aria-selected={shown === name} tabIndex={shown === name ? 0 : -1} onClick={() => setView(name)}
-                  className="aria-selected:border-foreground border-b-2 border-transparent px-2 py-1 text-sm capitalize"
+                  className={cn(
+                    "aria-selected:border-foreground border-b-2 border-transparent px-2 py-1 text-sm capitalize",
+                    name === "preview" && "max-lg:hidden",
+                  )}
                 >
                   {name === "github" ? (vibe ? "Publish" : "GitHub") : name === "ci" ? "CI" : name}{name === "plan" && hasPlan && " •"}
                 </button>
@@ -373,6 +396,10 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
     </main>
   );
 }
+
+const HeaderLink = ({ href, children }: { href: string; children: string }) => (
+  <Button asChild size="sm" variant="ghost"><a href={href}>{children}</a></Button>
+);
 
 const NoCheckout = () => (
   <p className="text-muted-foreground text-sm">This task gets its own checkout when you send its first message.</p>

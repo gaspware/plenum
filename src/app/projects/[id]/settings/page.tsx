@@ -2,6 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
+import { field, Page, Tabs } from "@/components/page";
 import { getDb } from "@/db";
 import { runs } from "@/db/schema";
 import { getLimits, usageTotals, type Limits } from "@/lib/agents/budget";
@@ -34,8 +35,6 @@ const LIMITS: [keyof Limits, string][] = [
   ["ciRepairAttempts", "CI repair attempts"],
 ];
 
-const field = "mt-1 block w-full rounded-md border p-2";
-
 export default async function ProjectSettings({ params, searchParams }: PageProps<"/projects/[id]/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
@@ -57,32 +56,32 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
   return (
     <>
     <AppHeader login={user.login} />
-    <main id="content" className="mx-auto w-full max-w-xl space-y-6 p-6">
-      <a className="text-sm underline" href={`/projects/${project.id}`}>← Back to project</a>
-      <h1 className="text-2xl font-semibold">{project.repository} settings</h1>
+    <Page title={`${project.repository} settings`} back={{ href: `/projects/${project.id}`, label: "Back to project" }}>
+      <Tabs
+        label="Project settings sections"
+        links={[
+          ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
+          [`/projects/${project.id}/schedules`, "Schedules →"],
+        ]}
+      />
       {justSaved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Settings saved.</p>}
-      <ul className="text-sm">
+      <p className="text-muted-foreground text-sm">
         {totals.map(([label, t]) => (
-          <li key={label}>
-            {label}: {(t.inputTokens + t.outputTokens).toLocaleString("en-US")} tokens, about ${t.costUsd.toFixed(2)}
-            {" "}(estimate)
-          </li>
+          <span key={label} className="block">
+            {label}: {(t.inputTokens + t.outputTokens).toLocaleString("en-US")} tokens, about ${t.costUsd.toFixed(2)} (estimate)
+          </span>
         ))}
-      </ul>
-      <a className="block text-sm underline" href="#memory">Memory ↓</a>
-      <a className="block text-sm underline" href={`/projects/${project.id}/schedules`}>Scheduled tasks →</a>
-      <a className="block text-sm underline" href="/usage">Usage across projects and monthly cap →</a>
-      <a className="block text-sm underline" href="#variables">Environment variables and secrets ↓</a>
-      <a className="block text-sm underline" href="#mcp">MCP servers ↓</a>
+        <a className="underline" href="/usage">Usage across projects and monthly cap</a>
+      </p>
       <SettingsForm action={`/api/projects/${project.id}/settings`}>
-        <label className="block">
+        <label id="general" className="block scroll-mt-4 text-sm">
           Test command
           <input
             name="testCommand" defaultValue={project.testCommand ?? ""} maxLength={1000}
             placeholder="Suggested from the repository when empty" className={field}
           />
         </label>
-        <label className="flex items-center gap-2">
+        <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" name="autoRepair" defaultChecked={project.autoRepair} />
           Repair failing CI automatically (commits and pushes to the failing branch)
         </label>
@@ -153,7 +152,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       <McpServers projectId={project.id} initial={await listServers(db, project.id)} />
       <DeleteProject projectId={project.id} repository={project.repository} />
-    </main>
+    </Page>
     </>
   );
 }

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
 import { LocalTime } from "@/components/local-time";
-import { Alert, Card, field, Page } from "@/components/page";
+import { Alert, Card, field, OWNER_PAGES, Page, Tabs } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { getOwner } from "@/lib/auth/current-user";
 import { CHECKED, getSettings, getState, listBackups, MAX_KEEP, type Backup } from "@/lib/backups";
@@ -64,6 +64,7 @@ export default async function Backups({ searchParams }: PageProps<"/backups">) {
     <>
       <AppHeader current="/settings" login={user.login} />
       <Page title="Database backups" intro="Copies of projects, conversations, settings and history. Only you, the owner, can see this page.">
+        <Tabs label="Settings pages" current="/backups" links={OWNER_PAGES} />
         {job && <Refresh />}
         {saved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Schedule saved.</p>}
         {deleted !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Backup deleted.</p>}

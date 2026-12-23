@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
-import { Alert, Card, field, Page } from "@/components/page";
+import { Alert, Card, field, OWNER_PAGES, Page, Tabs } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { countModels, discoverModels } from "@/lib/agents/discovery";
@@ -32,6 +32,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
     <>
       <AppHeader current="/settings" login={user.login} />
       <Page title="Settings" intro="Plenum needs one working model key. Keys are stored encrypted and never shown again.">
+        {user.role === "owner" && <Tabs label="Settings pages" current="/settings" links={OWNER_PAGES} />}
         {saved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Key saved.</p>}
         {removed !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Key removed.</p>}
         {error !== undefined && (
@@ -39,23 +40,13 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             {error === "blocked" ? PROBLEMS.blocked : "Enter an http or https base URL that resolves, without a password or query."}
           </Alert>
         )}
-        <p className="text-sm">
-          <a className="underline" href="#alerts">Alerts</a> for finished and failed runs are at the bottom of this page.
-        </p>
-        {user.role === "owner" && (
-          <p className="text-sm">
-            <a className="underline" href="/backups">Database backups</a>: daily copies, off-server storage and test restores.
-            <br />
-            <a className="underline" href="/server">Server</a>: health checks and disk usage.
-          </p>
-        )}
         {total === 0 ? (
           <Alert>
             <strong>No models available.</strong> Add a key for one of the providers below before running an agent.
           </Alert>
         ) : (
           <p role="status" className="text-sm">
-            {total} {total === 1 ? "model" : "models"} available.
+            {total} {total === 1 ? "model" : "models"} available. <a className="underline" href="/settings?check">Check again</a>
           </p>
         )}
         {providers.filter((p) => !isLocalProvider(p.provider)).map(({ provider, source, result }) => (
@@ -114,10 +105,8 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
           </Card>
         ))}
         <LocalModels />
-        <Button asChild variant="outline" size="sm">
-          {/* A plain link, so the providers are asked again. */}
-          <a href="/settings?check">Check again</a>
-        </Button>
+        {/* Plain links, so the providers are asked again. */}
+        {total === 0 && <Button asChild variant="outline" size="sm"><a href="/settings?check">Check again</a></Button>}
         {claudeConfig().enabled && (
           <Card className="space-y-3">
             <h2 className="font-semibold">Claude Code</h2>
