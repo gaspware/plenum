@@ -14,17 +14,19 @@ import { problem } from "@/lib/ui/problem";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 import { useStored, writeStored } from "@/lib/ui/stored";
 import { scoped } from "@/lib/ui/scope";
+import { parseCommand, withCommand, type Mode } from "@/lib/commands";
 
 import { AttachButton, AttachmentTray, Thumbnail, useAttachments, useVision } from "./attachments";
 import { AlertPrompt } from "./alert-prompt";
 import { MemoryCard, useNotes } from "./memory-card";
 import { MentionButton, useMentions, type ProjectFiles } from "./mentions";
 import { MessageText, type FileLinks } from "./message";
-import { PlanApproval } from "./plan";
+import { Plans } from "./plans";
 import { Queue } from "./queue";
 import { useSavedPrompts } from "./saved-prompts";
 import { VoiceButton } from "./voice";
 import { RunChanges, useUndo } from "./run-changes";
+import { ThreadHeader, threadOf, threadsOf, ThreadRow } from "./threads";
 
 const ENDED = { done: "Run finished.", failed: "Run failed.", stopped: "Run stopped." };
 
@@ -83,11 +85,14 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
   const running = events.findLast((e) => e.type === "status")?.status === "running";
   const undo = useUndo(projectId, scope, running);
   const memory = useNotes(projectId, events.findLast((e) => e.type === "memory")?.id);
-  const [chosenPlanMode, setPlanMode] = useState<boolean>();
+  const [openThread, setOpenThread] = useState<string>();
+  const threads = threadsOf(events, running);
+  const thread = openThread ? threads.get(openThread) : undefined;
+  // What helpers did shows in their own threads.
+  const visible = events.filter((e) => (thread ? threadOf(e) === thread.id : !threadOf(e)));
   // Instructions added mid-run do not change what the run was asked to do.
   const lastUser = events.findLast((e): e is Extract<StoredEvent, { type: "user" }> => e.type === "user" && !e.steered);
-  const planMode = chosenPlanMode ?? lastUser?.mode === "plan";
-  // A plan can be approved until the next message is sent.
+  // A plan waits to be reviewed until the next message is sent.
   const plan = events.findLast((e) => e.type === "plan");
   const openPlan = plan && plan.id > (lastUser?.id ?? 0) && !running ? plan : undefined;
 
@@ -129,7 +134,10 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
 
   const stop = () => void fetch(scoped(`/api/projects/${projectId}/stop`, conversationId ?? ""), { method: "POST" });
   useShortcut("stop", () => running && stop());
-  useShortcut("planMode", () => setPlanMode(!planMode));
+  useShortcut("planMode", () => {
+    const { mode, text } = parseCommand(draft);
+    setDraft(withCommand(mode === "plan" ? "implement" : "plan", text));
+  });
 
   const empty = !draft.trim() && !attachments.images.length;
 
@@ -142,18 +150,46 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
   async function submit(kind?: "steer" | "next") {
     const { images, busy } = attachments;
     if (sending || busy || blind || empty) return;
+    if (thread) return tell();
     setSending(true);
     const extras = { images: images.map(({ name, data }) => ({ name, data })) };
-    if (await start(draft, planMode ? "plan" : "implement", extras, kind)) {
+    const { mode, text } = parseCommand(draft);
+    if (await start(text, mode, extras, kind)) {
       setDraft("");
       attachments.clear();
     }
     setSending(false);
   }
 
+  /** To the open thread: at its next step, or through the orchestrator once it has finished. */
+  async function tell() {
+    const text = draft.trim();
+    if (!thread || !text) return;
+    setSending(true);
+    setError("");
+    if (thread.status === "working") {
+      if (await threadAction(thread.id, { message: text })) {
+        setDraft("");
+        setNotice("Sent to the thread.");
+      }
+    } else if (await start(`For thread ${thread.id} (${thread.title}): ${text}`, "implement", {}, running ? "steer" : undefined)) {
+      setDraft("");
+      setOpenThread(undefined);
+    }
+    setSending(false);
+  }
+
+  async function threadAction(id: string, body: { stop?: true; message?: string }) {
+    const response = await fetch(`/api/projects/${projectId}/threads/${id}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId, ...body }),
+    }).catch(() => null);
+    if (!response?.ok) setError(await problem(response, "Could not reach the thread"));
+    return Boolean(response?.ok);
+  }
+
   async function start(
-    message: string, mode: "plan" | "implement",
-    extras: { images?: { name: string; data: string }[]; imageIds?: string[] } = {},
+    message: string, mode: Mode,
+    extras: { images?: { name: string; data: string }[]; imageIds?: string[]; planId?: string } = {},
     kind?: "steer" | "next",
   ) {
     setError("");
@@ -178,7 +214,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
   useEffect(() => {
     const ask = async (event: Event) => {
       const { detail } = event as CustomEvent<string>;
-      if (!(await start(detail, planMode ? "plan" : "implement"))) setDraft(detail);
+      if (!(await start(detail, "implement"))) setDraft(detail);
     };
     window.addEventListener(ASK_AI, ask);
     return () => window.removeEventListener(ASK_AI, ask);
@@ -216,8 +252,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
     }
     const { text = "", mode, imageIds = [], from = 0 } = body;
     setEvents((all) => all.filter((e) => e.id < from));
-    setDraft(draft.trim() ? `${text}\n\n${draft}` : text);
-    setPlanMode(mode === "plan");
+    setDraft(withCommand(mode, draft.trim() ? `${text}\n\n${draft}` : text));
     for (const id of imageIds) await attachAgain(id, "image");
     input.current?.focus();
   }
@@ -232,8 +267,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
   /** Back into the message box, after whatever is already written there. */
   async function editQueued(item: QueuedItem) {
     if (!(await queueAction(item, "DELETE"))) return;
-    setDraft(draft.trim() ? `${draft}\n\n${item.text}` : item.text);
-    setPlanMode(item.mode === "plan");
+    setDraft(draft.trim() ? `${draft}\n\n${item.text}` : withCommand(item.mode, item.text));
     for (const id of item.imageIds) await attachAgain(id, "image");
     input.current?.focus();
   }
@@ -258,6 +292,15 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
           Export
         </a>
       )}
+      {thread && (
+        <ThreadHeader
+          thread={thread} onBack={() => setOpenThread(undefined)}
+          onStop={() => void threadAction(thread.id, { stop: true })}
+        />
+      )}
+      {!thread && running && [...threads.values()].filter((t) => t.status === "working").map((t) => (
+        <ThreadRow key={t.id} thread={t} onOpen={setOpenThread} />
+      ))}
       <ol
         ref={list} className="min-h-0 flex-1 space-y-3 overflow-auto" aria-live="polite"
         onScroll={({ currentTarget: el }) => {
@@ -270,7 +313,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
             <p className="font-semibold">What should Plenum do?</p>
             <p className="text-muted-foreground">
               Each task gets a branch and sandbox of its own, so you can start another while one runs.
-              Describe a change or ask a question. Turn on Plan mode to approve a plan before any file changes.
+              Describe a change or ask a question. Start with /plan to review a plan before any file changes.
             </p>
             {EXAMPLES.map((example) => (
               <Button
@@ -283,11 +326,23 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
             ))}
           </li>
         )}
-        {events.map((e, i) => {
+        {visible.map((e, i) => {
           // A call and the result right after it read as one step.
-          const previous = events[i - 1];
+          const previous = visible[i - 1];
           if (e.type === "tool_result" && previous?.type === "tool" && previous.agent === e.agent) return null;
-          const next = events[i + 1];
+          const next = visible[i + 1];
+          if (e.type === "thread") {
+            // One line per thread, where it started, showing how it stands now.
+            if (visible.findIndex((v) => v.type === "thread" && v.threadId === e.threadId) !== i) return null;
+            return <li key={e.id}><ThreadRow thread={threads.get(e.threadId)!} onOpen={setOpenThread} /></li>;
+          }
+          if (e.type === "plan") {
+            return (
+              <li key={e.id}>
+                <Button type="button" variant="outline" size="sm" onClick={onShowPlan}>Plan: {e.title}</Button>
+              </li>
+            );
+          }
           if (e.type === "tool") {
             const result = next?.type === "tool_result" && next.agent === e.agent ? next : undefined;
             return <Step key={e.id} call={e} result={result} />;
@@ -333,16 +388,19 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
               </li>
             );
           }
+          if (e.type === "user" && e.mode && e.mode !== "implement") {
+            return <Entry key={e.id} event={{ ...e, text: withCommand(e.mode, e.text) }} files={links} />;
+          }
           return <Entry key={e.id} event={e} files={links} />;
         })}
-        {!running && lastUser && !queued.length && (
+        {!thread && !running && lastUser && !queued.length && (
           <li className="text-right">
             <Button type="button" size="sm" variant="ghost" disabled={rewinding} onClick={() => void editLast()}>
               {rewinding ? "Taking back…" : "Edit last message"}
             </Button>
           </li>
         )}
-        {partial && (
+        {partial && !thread && (
           <li>
             <Who agent={partial.agent} model={partial.model} />
             <MessageText text={partial.text} />
@@ -368,15 +426,13 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
       {openPlan && (
         <Button type="button" variant="outline" onClick={onShowPlan}>Review plan</Button>
       )}
-      {openPlan && planTarget && createPortal(
-        <PlanApproval
-          key={openPlan.id}
-          content={openPlan.content}
-          onApprove={async (content) => {
-            // The design the plan was made from is shown again.
-            const extras = { imageIds: lastUser?.images?.map((image) => image.id) };
-            if (await start(`Implement this approved plan:\n\n${content}`, "implement", extras)) setPlanMode(false);
-          }}
+      {planTarget && createPortal(
+        <Plans
+          projectId={projectId} latest={plan?.planId} busy={running || sending}
+          changed={events.findLast((e) => e.type === "plan" || e.type === "status" || e.type === "thread")?.id ?? 0}
+          // The design the plan was made from is shown again.
+          onBuild={(planId) =>
+            start("Build the plan", "implement", { planId, imageIds: lastUser?.images?.map((image) => image.id) })}
         />,
         planTarget,
       )}
@@ -404,9 +460,9 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
           <textarea
             ref={input} aria-label="Message" value={draft} rows={3}
             required={!attachments.images.length} onPaste={attachments.onPaste}
-            placeholder={running
-              ? "Add to this run…"
-              : "Message Plenum. @ adds a file, / a saved prompt."}
+            placeholder={thread
+              ? "Write to this thread…"
+              : running ? "Add to this run…" : "Message Plenum. @ adds a file, / a command or saved prompt."}
             {...mentions.inputProps}
             onKeyDown={(e) => {
               if (mentions.onKey(e) || prompts.onKey(e) || e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
@@ -420,11 +476,10 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
         <MentionButton onClick={mentions.start} />
         <AttachButton onPick={(files) => void attachments.add(files)} />
         <VoiceButton onText={(text) => setDraft(draft.trim() ? `${draft.trimEnd()} ${text}` : text)} onError={setError} />
-        <label className="mr-auto flex items-center gap-1 text-sm" title={SHORTCUTS.planMode.label}>
-          <input type="checkbox" checked={planMode} onChange={(e) => setPlanMode(e.target.checked)} />
-          Plan mode
-        </label>
-        {running ? (
+        <span className="text-muted-foreground mr-auto text-xs" title={`/plan: ${SHORTCUTS.planMode.label}`}>
+          {parseCommand(draft).mode !== "implement" && `/${parseCommand(draft).mode}: nothing gets changed`}
+        </span>
+        {running && !thread ? (
           // Together, so that they wrap as one row in a narrow panel.
           <div className="flex gap-2">
             <Button type="button" variant="outline" title={SHORTCUTS.stop.label} onClick={stop}>

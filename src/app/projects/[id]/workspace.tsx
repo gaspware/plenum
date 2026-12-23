@@ -344,7 +344,6 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "plan" && "hidden")}>
               <div ref={setPlanTarget} />
-              {!hasPlan && <p className="text-muted-foreground text-sm">No plan is waiting. Turn on Plan mode in the chat to approve a plan before any file changes.</p>}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "changes" && "hidden")}>
               {ready ? <Changes key={scope} projectId={projectId} scope={scope} active={shown === "changes"} /> : <NoCheckout />}

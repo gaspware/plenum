@@ -1,8 +1,9 @@
 "use client";
 
-/** `/` at the start of the message box suggests saved prompts. */
+/** `/` at the start of the message box suggests commands and saved prompts. */
 import { useEffect, useState, type KeyboardEvent } from "react";
 
+import { COMMANDS } from "@/lib/commands";
 import { typedPrompt, type Prompt } from "@/lib/prompts/rules";
 
 export function useSavedPrompts({ draft, setDraft }: { draft: string; setDraft: (value: string) => void }) {
@@ -19,9 +20,13 @@ export function useSavedPrompts({ draft, setDraft }: { draft: string; setDraft: 
     void fetch("/api/settings/prompts").then(async (r) => r.ok && setPrompts(await r.json())).catch(() => {});
   }, [open]);
 
-  const shown = open && dismissed !== draft ? prompts?.filter((p) => p.name.includes(query)) : undefined;
+  const commands = Object.entries(COMMANDS).map(([name, { description }]) => ({ id: `/${name}`, name, text: description }));
+  const shown = open && dismissed !== draft
+    ? [...commands, ...(prompts ?? []).filter((p) => !(p.name in COMMANDS))].filter((p) => p.name.includes(query))
+    : undefined;
   const current = Math.min(active, (shown?.length ?? 0) - 1);
-  const choose = (prompt: Prompt) => setDraft(prompt.text);
+  const choose = (prompt: { name: string; text: string }) =>
+    setDraft(prompt.name in COMMANDS ? `/${prompt.name} ` : prompt.text);
 
   return {
     /** Returns whether the list used the key. */
@@ -43,7 +48,7 @@ export function useSavedPrompts({ draft, setDraft }: { draft: string; setDraft: 
         className="bg-popover text-popover-foreground absolute inset-x-0 bottom-full z-20 mb-1 overflow-hidden rounded-lg border shadow-lg"
       >
         {shown.length ? (
-          <ul role="listbox" aria-label="Saved prompts" className="max-h-[min(18rem,40dvh)] overflow-auto p-1">
+          <ul role="listbox" aria-label="Commands and saved prompts" className="max-h-[min(18rem,40dvh)] overflow-auto p-1">
             {shown.map((prompt, i) => (
               <li
                 key={prompt.id} role="option" aria-selected={i === current} onPointerMove={() => setActive(i)}
@@ -57,7 +62,7 @@ export function useSavedPrompts({ draft, setDraft }: { draft: string; setDraft: 
           </ul>
         ) : (
           <p role="status" className="text-muted-foreground p-3 text-sm">
-            No saved prompt matches. <a className="underline" href="/settings#prompts" target="_blank">Manage prompts</a>
+            No command or saved prompt matches. <a className="underline" href="/settings#prompts" target="_blank">Manage prompts</a>
           </p>
         )}
       </div>
