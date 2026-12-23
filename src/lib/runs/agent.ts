@@ -22,7 +22,7 @@ import { browse, type Screenshot } from "@/lib/browser";
 import type { McpRun } from "@/lib/mcp";
 import { REMEMBER, remember } from "@/lib/memory";
 import { createPlan, tickSteps, updatePlan } from "@/lib/plans";
-import { planProblem, withoutCode } from "@/lib/plans/rules";
+import { CODE_LEFT_OUT, planProblem, planSteps, withoutCode } from "@/lib/plans/rules";
 
 import { emit, setPartial, type Speaker, type ThreadStatus } from "./events";
 import { waitNotice } from "./waiting";
@@ -336,7 +336,11 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
       if (root ? context.steered.length !== seen : context.thread!.live.mailbox.length) continue;
       // A model may answer with the work itself. Unless it asked something, it is told once to save the plan.
       const answer = withoutCode(response.text);
-      if (!planning || context.team.savedPlan || reminded || (answer === response.text && answer.includes("?"))) {
+      const asked = answer === response.text && answer.includes("?");
+      if (!planning || context.team.savedPlan || asked) return response.text;
+      // Small models may never call a tool: a plan written as the answer is saved all the same.
+      if (reminded) {
+        await keepPlan(context, answer);
         return response.text;
       }
       reminded = true;
@@ -363,6 +367,20 @@ async function waitForThreads(context: RunContext, seen: number) {
   }
   signal.throwIfAborted();
   if (team.fatal) throw team.fatal;
+}
+
+async function keepPlan(context: RunContext, answer: string) {
+  const content = answer.replaceAll(CODE_LEFT_OUT, "").trim();
+  const [first] = planSteps(content);
+  if (first) {
+    const heading = /^#{1,3}\s*(?!(?:Goal|Steps|Files|Verify)\b)(.+)$/im.exec(content)?.[1];
+    await savePlan(context, { title: (heading ?? first.text).slice(0, 80), content });
+    return;
+  }
+  await emit(context.db, context.conversationId, {
+    type: "notice",
+    text: "No plan was saved: the orchestrator's model did not write one. A stronger model for the orchestrator helps.",
+  });
 }
 
 async function savePlan(context: RunContext, input: unknown) {

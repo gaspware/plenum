@@ -244,6 +244,20 @@ describe("runs", () => {
     expect(await db.select().from(schema.plans)).toHaveLength(1);
   });
 
+  it("saves a plan that a model only wrote as its answer", async () => {
+    const fake = script(say("Sure."), say(PLAN));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "plan it", mode: "plan" })).done;
+    expect(await db.select().from(schema.plans)).toMatchObject([{ title: "Change the greeting.", content: PLAN }]);
+  });
+
+  it("says so when a model writes code and never a plan", async () => {
+    const code = say("```html\n<h1>About</h1>\n```");
+    const fake = script(code, code);
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "about.html", mode: "plan" })).done;
+    expect(await db.select().from(schema.plans)).toHaveLength(0);
+    expect((await events()).some((e) => String(e.text).startsWith("No plan was saved"))).toBe(true);
+  });
+
   it("answers a question without offering to save a plan", async () => {
     const fake = script(say("It is a greeting."));
     await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "what is it?", mode: "ask" })).done;

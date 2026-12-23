@@ -23,9 +23,11 @@ export function planSteps(content: string) {
   return [...section.matchAll(/^(\d+)[.)]\s+(.+)$/gm)].map((m) => ({ number: Number(m[1]), text: m[2].trim() }));
 }
 
+export const CODE_LEFT_OUT = "[code left out: a plan holds none]";
+
 /** Drops fenced code, also a block still being written. */
 export const withoutCode = (text: string) =>
-  text.replace(/^[ \t]*(```|~~~)[\s\S]*?(^[ \t]*\1[^\n]*$|(?![\s\S]))/gm, "[code left out: a plan holds none]");
+  text.replace(/^[ \t]*(```|~~~)[\s\S]*?(^[ \t]*\1[^\n]*$|(?![\s\S]))/gm, CODE_LEFT_OUT);
 
 /** Why a plan cannot be saved by an agent, or undefined. */
 export function planProblem(title: string, content: string) {
