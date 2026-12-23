@@ -200,7 +200,8 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
     }).catch(() => null);
     let response = await post(kind ? "queue" : "runs");
     // Another conversation's run has the project: wait in line instead of failing.
-    if (!kind && response?.status === 409) response = await post("queue");
+    // A plan is not queued: the queue would keep only the words.
+    if (!kind && !extras.planId && response?.status === 409) response = await post("queue");
     if (!response?.ok) {
       setError(await problem(response, kind ? "Could not send the message" : "Could not start the run"));
       return false;

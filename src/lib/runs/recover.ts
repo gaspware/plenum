@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
-import { ciFailures, runs } from "@/db/schema";
+import { ciFailures, plans, runs } from "@/db/schema";
 import { alertInBackground } from "@/lib/alerts";
 import { Sandboxes } from "@/sandbox";
 
@@ -13,6 +13,8 @@ export async function recoverRuns(db: Db = getDb(), sandbox: Pick<Sandboxes, "st
   const interrupted = await db.update(runs).set({ status: "stopped" }).where(eq(runs.status, "running")).returning();
   await db.update(ciFailures).set({ status: "stopped", reason: "The app restarted." })
     .where(eq(ciFailures.status, "repairing"));
+  // Nothing is building either.
+  await db.update(plans).set({ status: "approved" }).where(eq(plans.status, "building"));
   for (const { projectId, workspaceId, conversationId } of interrupted) {
     const workspace = workspaceId ?? projectId;
     if (conversationId) {
