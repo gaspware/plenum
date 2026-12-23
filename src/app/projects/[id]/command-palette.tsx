@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { allCommands, type Command } from "@/lib/ui/commands";
@@ -19,14 +20,16 @@ export function CommandPalette() {
   return (
     <>
       <Button type="button" variant="ghost" size="sm" title={SHORTCUTS.commands.label} onClick={show}>Commands</Button>
-      {commands && (
+      {/* In the body: narrow screens hide the header menu that holds the button. */}
+      {commands && createPortal(
         <QuickOpen
           label="Commands" placeholder="Command" empty="No commands match."
           paths={commands.map((command) => command.title)} hint={(title) => find(title)?.keys}
           onClose={() => setCommands(undefined)}
           // After the dialog is gone, so that a command can move the focus.
           onOpen={(title) => requestAnimationFrame(() => find(title)?.run())}
-        />
+        />,
+        document.body,
       )}
     </>
   );

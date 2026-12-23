@@ -1,6 +1,6 @@
 "use client";
 
-import { Pin, PinOff } from "lucide-react";
+import { Pin, PinOff, Settings } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -37,9 +37,9 @@ export function ProjectList({ projects }: { projects: ListedProject[] }) {
       <ul className="space-y-3">
         {shown.map((project) => (
           <li key={project.id}>
-            <Card className="flex flex-wrap items-center gap-3">
+            <Card className="flex items-center gap-1 sm:gap-2">
               <div className="min-w-0 grow">
-                <a className="font-semibold break-all hover:underline" href={`/projects/${project.id}`}>
+                <a className="font-semibold wrap-anywhere hover:underline" href={`/projects/${project.id}`}>
                   {project.repository}
                 </a>
                 <p className="text-muted-foreground font-mono text-xs break-all">
@@ -69,10 +69,12 @@ export function ProjectList({ projects }: { projects: ListedProject[] }) {
                   {project.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
                 </Button>
               </form>
-              <Button asChild size="sm"><a href={`/projects/${project.id}`}>Open</a></Button>
-              <Button asChild size="sm" variant="outline">
-                <a href={`/projects/${project.id}/settings`}>Settings</a>
+              <Button asChild size="sm" variant="ghost">
+                <a href={`/projects/${project.id}/settings`} title="Settings" aria-label={`Settings for ${project.repository}`}>
+                  <Settings aria-hidden />
+                </a>
               </Button>
+              <Button asChild size="sm"><a href={`/projects/${project.id}`}>Open</a></Button>
             </Card>
           </li>
         ))}

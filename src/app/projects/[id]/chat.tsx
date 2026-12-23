@@ -254,7 +254,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
         </div>
       )}
       {conversationId && (
-        <a className="self-end text-sm underline" href={`/api/projects/${projectId}/export?conversation=${conversationId}`}>
+        <a className="text-muted-foreground hover:text-foreground self-end text-xs underline" href={`/api/projects/${projectId}/export?conversation=${conversationId}`}>
           Export
         </a>
       )}
@@ -405,8 +405,8 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
             ref={input} aria-label="Message" value={draft} rows={3}
             required={!attachments.images.length} onPaste={attachments.onPaste}
             placeholder={running
-              ? "Add to this run. Ctrl/⌘+Enter sends, add Shift to queue it for after."
-              : "Message Plenum. @ adds a file, / a saved prompt. Paste or drop images. Ctrl/⌘+Enter sends."}
+              ? "Add to this run…"
+              : "Message Plenum. @ adds a file, / a saved prompt."}
             {...mentions.inputProps}
             onKeyDown={(e) => {
               if (mentions.onKey(e) || prompts.onKey(e) || e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
@@ -445,7 +445,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
             </Button>
           </div>
         ) : (
-          <Button type="submit" disabled={sending || attachments.busy || blind}>{sending ? "Sending…" : "Send"}</Button>
+          <Button type="submit" title="Send (Ctrl/⌘+Enter)" disabled={sending || attachments.busy || blind}>{sending ? "Sending…" : "Send"}</Button>
         )}
       </form>
     </div>

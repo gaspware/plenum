@@ -92,7 +92,10 @@ async function SignedIn({ user }: { user: User }) {
   return (
     <>
       <AppHeader current="/" login={user.login} />
-      <Page title="Projects">
+      <Page
+        title="Projects"
+        action={projects.length > 0 && <Button asChild size="sm"><Link href="/projects/new">New project</Link></Button>}
+      >
         {(!token || token.expires < new Date()) && (
           <Alert>
             Your GitHub authorization has expired. <a className="underline" href="/api/auth/login">Sign in again</a>.
@@ -134,15 +137,12 @@ async function SignedIn({ user }: { user: User }) {
             <Button asChild><Link href="/projects/new">Create your first project</Link></Button>
           </Card>
         ) : (
-          <>
-            <ProjectList
+          <ProjectList
               projects={projects.map(({ id, repository, workingBranch, baseBranch, pinned }) => {
                 const { running = false, needs } = statuses.get(id) ?? {};
                 return { id, repository, workingBranch, baseBranch, pinned, running, needs: needs && NEEDS[needs] };
               })}
-            />
-            <Button asChild variant="outline"><Link href="/projects/new">New project</Link></Button>
-          </>
+          />
         )}
       </Page>
     </>
