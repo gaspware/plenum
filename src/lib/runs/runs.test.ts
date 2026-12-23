@@ -237,6 +237,27 @@ describe("runs", () => {
     expect(await db.select().from(schema.plans)).toMatchObject([{ title: "Greeting", status: "draft", content: PLAN }]);
   });
 
+  it("has a model that answers a plan with code save a plan instead", async () => {
+    const fake = script(say("Here:\n```html\n<h1>About</h1>\n```"), save(PLAN), say("Planned."));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "about.html", mode: "plan" })).done;
+    expect(JSON.stringify(await events())).not.toContain("<h1>");
+    expect(await db.select().from(schema.plans)).toHaveLength(1);
+  });
+
+  it("saves a plan that a model only wrote as its answer", async () => {
+    const fake = script(say("Sure."), say(PLAN));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "plan it", mode: "plan" })).done;
+    expect(await db.select().from(schema.plans)).toMatchObject([{ title: "Change the greeting.", content: PLAN }]);
+  });
+
+  it("says so when a model writes code and never a plan", async () => {
+    const code = say("```html\n<h1>About</h1>\n```");
+    const fake = script(code, code);
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "about.html", mode: "plan" })).done;
+    expect(await db.select().from(schema.plans)).toHaveLength(0);
+    expect((await events()).some((e) => String(e.text).startsWith("No plan was saved"))).toBe(true);
+  });
+
   it("answers a question without offering to save a plan", async () => {
     const fake = script(say("It is a greeting."));
     await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "what is it?", mode: "ask" })).done;
@@ -452,6 +473,18 @@ describe("messages sent during a run", () => {
     const conversationId = await enqueue({ db, sandbox, client: model.client }, ids.projectId, sent());
     await vi.waitFor(async () => expect(await status()).toEqual(["done"]));
     expect(await waiting(conversationId)).toEqual([]);
+  });
+
+  it("keeps a command sent during a run for a run of its own", async () => {
+    let conversationId = "";
+    const model = interrupting(
+      () => enqueue({ db, sandbox }, ids.projectId, sent({ conversationId, mode: "ask" as "implement" })),
+      say("finished"),
+    );
+    const run = await begin(model.client);
+    conversationId = run.conversationId;
+    await run.done;
+    expect(model.requests).toHaveLength(1);
   });
 
   it("does not steer another conversation's run", async () => {

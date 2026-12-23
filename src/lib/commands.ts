@@ -21,7 +21,8 @@ export const COMMANDS = {
     description: "Plan the work before any file changes",
     role: LEAD +
       "You are planning; nothing may be changed. Send scout to read what you need to know. If an answer from the " +
-      "user would change the plan, ask it and stop. Otherwise save the plan with save_plan: Markdown with the " +
+      "user would change the plan, ask it and stop. A request to make or change something is a request to plan " +
+      "it: never write the file or its code, in the plan or in your answer. Otherwise save the plan with save_plan: Markdown with the " +
       "sections Goal, Steps (a numbered list), Files and Verify. Describe what to do, never how in code: no code " +
       "blocks or snippets, the builder decides the code. Then answer in a sentence or two.",
     helpers: ["scout"],
