@@ -45,8 +45,8 @@ export async function enqueue(
     (input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined) ??
     (await createConversation(db, projectId, { title: text.slice(0, 80) }));
   const saved = await saveImages(db, conversation.id, input.images);
-  // Only the running conversation's run can take instructions.
-  const steers = input.kind === "steer" && (await isRunning(db, conversation.id));
+  // Only the running conversation's run can take instructions, and a command needs a run of its own.
+  const steers = input.kind === "steer" && input.mode === "implement" && (await isRunning(db, conversation.id));
   await addQueued(db, {
     projectId, conversationId: conversation.id, text, mode: input.mode, kind: steers ? "steer" : "next",
     imageIds: [...input.imageIds, ...saved.map((image) => image.id)],
@@ -62,7 +62,7 @@ export async function sendQueued(deps: QueueDeps, projectId: string, id: string)
   if (!row) return false;
   const workspace = (await findConversation(db, projectId, row.conversationId))?.workspaceId ?? projectId;
   if (isRunActive(workspace)) {
-    await addQueued(db, { ...row, held: false, kind: (await isRunning(db, row.conversationId)) ? "steer" : "next" });
+    await addQueued(db, { ...row, held: false, kind: row.mode === "implement" && (await isRunning(db, row.conversationId)) ? "steer" : "next" });
   } else if (!(await startFollowUp(deps, row))) {
     await addQueued(db, { ...row, held: false, kind: "next" });
   }

@@ -22,7 +22,7 @@ import { browse, type Screenshot } from "@/lib/browser";
 import type { McpRun } from "@/lib/mcp";
 import { REMEMBER, remember } from "@/lib/memory";
 import { createPlan, tickSteps, updatePlan } from "@/lib/plans";
-import { planProblem } from "@/lib/plans/rules";
+import { planProblem, withoutCode } from "@/lib/plans/rules";
 
 import { emit, setPartial, type Speaker, type ThreadStatus } from "./events";
 import { waitNotice } from "./waiting";
@@ -165,6 +165,9 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     instructions += "\nYou are building the approved plan. Give each delegate call the numbers of the steps it finishes.";
   }
   let seen = context.delivered;
+  const planning = root && mode === "plan";
+  const shown = (value: string) => (planning ? withoutCode(value) : value);
+  let reminded = false;
   // Only the newest screenshot is sent as pixels; earlier ones stay in the messages as a line of text.
   let shot: Attachment | undefined;
 
@@ -206,7 +209,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         onText: (delta) => {
           streamed += delta;
           // Only the orchestrator streams: threads working at once would overwrite each other.
-          if (root) setPartial(conversationId, { ...speaker, text: streamed });
+          if (root) setPartial(conversationId, { ...speaker, text: shown(streamed) });
         },
         onWait: context.unattended ? undefined : async () => {
           streamed = "";
@@ -224,13 +227,13 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
       }, context.client);
     } catch (error) {
       // Keep what was already shown, for example when the user presses Stop mid-answer.
-      if (streamed) await emit(db, conversationId, { type: "text", ...speaker, text: redact((await projectEnv(db, projectId)).scrub(streamed)) });
+      if (streamed) await emit(db, conversationId, { type: "text", ...speaker, text: shown(redact((await projectEnv(db, projectId)).scrub(streamed))) });
       throw error;
     } finally {
       setPartial(conversationId, null);
       await retried;
     }
-    if (response.text) await emit(db, conversationId, { type: "text", ...speaker, text: redact((await projectEnv(db, projectId)).scrub(response.text)) });
+    if (response.text) await emit(db, conversationId, { type: "text", ...speaker, text: shown(redact((await projectEnv(db, projectId)).scrub(response.text))) });
 
     // The model client answers calls it could not parse, so those need no result from us.
     const answered = new Set(response.messages.flatMap((m) =>
@@ -330,7 +333,19 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     if (response.toolCalls.length === 0) {
       // Instructions that arrived during the final answer are still part of this run.
       if (root) await context.steer();
-      if (root ? context.steered.length === seen : !context.thread!.live.mailbox.length) return response.text;
+      if (root ? context.steered.length !== seen : context.thread!.live.mailbox.length) continue;
+      // A model may answer with the work itself. Unless it asked something, it is told once to save the plan.
+      const answer = withoutCode(response.text);
+      if (!planning || context.team.savedPlan || reminded || (answer === response.text && answer.includes("?"))) {
+        return response.text;
+      }
+      reminded = true;
+      const reminder: ModelMessage[] = [{
+        role: "user",
+        content: "[Plenum] No plan was saved. Save it with save_plan, in words and without code, or ask your question.",
+      }];
+      messages = [...messages, ...reminder];
+      await appendHistory(db, conversationId, reminder);
     }
   }
 }
