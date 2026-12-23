@@ -6,12 +6,12 @@ import { isLocalProvider } from "@/lib/local/shared";
 
 import { BlockedAddressError, guardedFetch } from "./guarded-fetch";
 import { getCredential, keySources, type Credential } from "./keys";
-import { PROVIDERS, type Provider } from "./models";
+import { EFFORTS, PROVIDERS, type Provider } from "./models";
 
 /** What a provider answered when asked for its models. */
 export type Discovery =
   /** `vision` says which models accept images, where the provider tells. */
-  | { ok: true; models: string[]; vision?: Record<string, boolean> }
+  | { ok: true; models: string[]; vision?: Record<string, boolean>; efforts?: Record<string, string[]> }
   | { ok: false; reason: "no-key" | "rejected" | "unreachable" | "empty" | "blocked" };
 
 export type ProviderModels = { provider: Provider; source: "yours" | "instance" | null; result: Discovery };
@@ -21,7 +21,11 @@ const TTL_MS = 5 * 60_000;
 const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 
 type ModelList = {
-  data?: { id?: unknown; supported_parameters?: unknown; architecture?: { input_modalities?: unknown } }[];
+  data?: {
+    id?: unknown; supported_parameters?: unknown; architecture?: { input_modalities?: unknown };
+    /** OpenRouter only. A null list means every effort. */
+    reasoning?: { supported_efforts?: unknown };
+  }[];
 };
 
 // OpenAI lists everything on the account; only these can run an agent.
@@ -67,8 +71,17 @@ export async function listModels(
         const inputs = m.architecture?.input_modalities;
         return typeof m.id === "string" && Array.isArray(inputs) ? [[m.id, inputs.includes("image")]] : [];
       }));
+      const efforts = Object.fromEntries(data.flatMap((m) => {
+        const listed = m.reasoning?.supported_efforts;
+        const all = listed === null ? [...EFFORTS] : listed;
+        return typeof m.id === "string" && Array.isArray(all) ? [[m.id, all.map(String)]] : [];
+      }));
       if (!models.length) return { ok: false, reason: "empty" };
-      return Object.keys(vision).length ? { ok: true, models, vision } : { ok: true, models };
+      return {
+        ok: true, models,
+        ...(Object.keys(vision).length && { vision }),
+        ...(Object.keys(efforts).length && { efforts }),
+      };
     }
   } catch (error) {
     // Undici wraps a refused lookup as the cause of its own error.

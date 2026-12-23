@@ -95,6 +95,9 @@ export const agentSettings = pgTable(
     name: text().notNull(),
     provider: text().notNull(),
     model: text().notNull(),
+    /** Null for the model's own default. */
+    effort: text(),
+    fast: boolean().notNull().default(false),
   },
   (t) => [unique().on(t.projectId, t.slot)],
 );

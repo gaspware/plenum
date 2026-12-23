@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 
 import { callProvider } from "./client";
-import { estimateCost } from "./models";
+import { estimateCost, modelOptions, type Target } from "./models";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -27,13 +27,19 @@ it("throws the provider error", async () => {
 });
 
 /** The request body a call sends. The answer is an error, which is enough here. */
-async function sent(provider: "anthropic" | "openai" | "openrouter", model: string, cache: boolean) {
+async function sent(
+  provider: "anthropic" | "openai" | "openrouter" | "openai-compatible", model: string, cache: boolean,
+  tuned: Pick<Target, "effort" | "fast"> = {},
+) {
   let body = "";
   vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit) => {
     body = String(init.body);
     return Response.json({ error: { message: "no" } }, { status: 400 });
   });
-  const call = callProvider({ provider, model }, "key", { ...request, instructions: "be brief", cache });
+  const call = callProvider(
+    { provider, model, ...tuned }, "key",
+    { ...request, instructions: "be brief", cache, baseURL: "http://model.test/v1" },
+  );
   await expect(call).rejects.toThrow();
   return JSON.parse(body);
 }
@@ -59,4 +65,26 @@ it("prices cache reads below and cache writes above plain input", () => {
   const cost = estimateCost(sonnet, 1_000_000, 0, { cacheReadTokens: 800_000, cacheWriteTokens: 100_000 });
   expect(cost).toBeCloseTo(0.2 + 0.25 + 0.08);
   expect(estimateCost(sonnet, 1_000_000, 0)).toBe(2);
+});
+
+it("sends effort and fast mode in each provider's own words", async () => {
+  const tuned = { effort: "high", fast: true } as const;
+  const claude = await sent("anthropic", "claude-opus-5-5", true, tuned);
+  expect(claude).toMatchObject({ output_config: { effort: "high" }, speed: "fast", cache_control: mark });
+  const openai = await sent("openai", "gpt-6.2-sol", false, tuned);
+  expect(openai).toMatchObject({ reasoning: { effort: "high" }, service_tier: "fast" });
+  expect(openai.prompt_cache_options).toEqual({ mode: "explicit" });
+  const routed = await sent("openrouter", "anthropic/claude-sonnet-5.6", true, { effort: "low" });
+  expect(routed).toMatchObject({ reasoning: { effort: "low" }, cache_control: mark });
+});
+
+it("offers only what a model takes, and prices fast mode", () => {
+  const opus = { provider: "anthropic", model: "claude-opus-5-5" } as const;
+  expect(modelOptions(opus)).toMatchObject({ fast: true, efforts: ["low", "medium", "high", "xhigh", "max"] });
+  expect(modelOptions({ ...opus, model: "claude-sonnet-4-6" })).toMatchObject({
+    fast: false, efforts: ["low", "medium", "high", "max"],
+  });
+  expect(modelOptions({ ...opus, model: "claude-haiku-4-5" }).efforts).toEqual([]);
+  expect(modelOptions({ provider: "openrouter", model: "x/y" }, ["high", "low", "none"]).efforts).toEqual(["low", "high"]);
+  expect(estimateCost({ ...opus, fast: true }, 1_000_000, 1_000_000)).toBe(2 * estimateCost(opus, 1_000_000, 1_000_000)!);
 });

@@ -183,6 +183,13 @@
       "when": 1797977892899,
       "tag": "0025_groovy_big_bertha",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798003320995,
+      "tag": "0026_classy_black_knight",
+      "breakpoints": true
     }
   ]
 }

@@ -11,12 +11,14 @@ import { scrubDeep, type Scrub } from "@/lib/variables/scrub";
 import { releaseCall, reserveCall, settleCall } from "./budget";
 import { callProvider, type ModelClient, type ModelRequest, type ModelResponse } from "./client";
 import { getCredential, type Credential } from "./keys";
-import type { Slot, Target } from "./models";
+import type { Effort, Slot, Target } from "./models";
 import { redact, redactDeep } from "./redact";
 import { getAgentSlots } from "./slots";
 import { visionOf } from "./vision";
 
 export const MAX_OUTPUT_TOKENS = 8_000;
+/** Reasoning counts against the output limit, so more effort needs more room. */
+const EFFORT_OUTPUT_TOKENS: Partial<Record<Effort, number>> = { high: 16_000, xhigh: 32_000, max: 32_000 };
 
 export class MissingKeyError extends Error {
   constructor(agent: string, provider: string) {
@@ -113,6 +115,8 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
     messages: redactMessages(rest.messages, scrub),
     maxOutputTokens: rest.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
   };
+  // A caller with its own limit wants a short answer, which high effort would use up on reasoning.
+  const short = rest.maxOutputTokens !== undefined;
   // About four characters per token. Replaced by the provider's count after the call.
   const inputEstimate = Math.ceil(
     JSON.stringify([request.instructions, request.messages, request.tools]).length / 4,
@@ -120,12 +124,16 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
 
   async function attempt(target: Target, { apiKey, baseUrl }: Credential): Promise<ModelResponse & { target: Target }> {
     request.abortSignal?.throwIfAborted();
+    if (short) target = { ...target, effort: null };
+    const maxOutputTokens = short
+      ? request.maxOutputTokens
+      : (target.effort && EFFORT_OUTPUT_TOKENS[target.effort]) || request.maxOutputTokens;
     // A fallback model may not see images, and then gets only the references.
     const sees = images.length > 0 && (await visionOf(target, { apiKey, baseUrl })) !== false;
     const shown = showImages(request.messages, sees ? images : []);
     const estimate = inputEstimate + shown.tokens;
     const id = await reserveCall(db, {
-      ...target, projectId, runId, slot, inputTokens: estimate, outputTokens: request.maxOutputTokens,
+      ...target, projectId, runId, slot, inputTokens: estimate, outputTokens: maxOutputTokens,
     });
     let streamed = false;
     let lost = false;
@@ -133,6 +141,7 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
     try {
       const response = await client(target, apiKey, {
         ...request,
+        maxOutputTokens,
         messages: shown.messages,
         baseURL: baseUrl,
         fetch: isLocalProvider(provider) ? localFetch(userId, provider, () => (lost = true)) : undefined,
@@ -141,7 +150,7 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
           request.onText?.(delta);
         },
       });
-      const { inputTokens = estimate, outputTokens = request.maxOutputTokens, inputTokenDetails } = response.usage;
+      const { inputTokens = estimate, outputTokens = maxOutputTokens, inputTokenDetails } = response.usage;
       await settleCall(db, id, target, inputTokens, outputTokens, inputTokenDetails);
       return { ...response, target };
     } catch (error) {
@@ -173,7 +182,8 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
 
   const slots = await getAgentSlots(db, projectId, userId);
   const agent = slots.find((s) => s.slot === slot)!;
-  const primary: Target = { provider: agent.provider, model: agent.model };
+  const { provider, model, effort, fast } = agent;
+  const primary: Target = { provider, model, effort, fast };
   const credential = await getCredential(db, userId, primary.provider);
   if (!credential) throw new MissingKeyError(agent.name, primary.provider);
 
@@ -181,13 +191,13 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
     return await reach(primary, credential);
   } catch (error) {
     if (!(error instanceof ProviderError)) throw error;
-    for (const { provider, model } of slots) {
+    for (const { provider, model, effort, fast } of slots) {
       if (provider === primary.provider && model === primary.model) continue;
       if (isLocalProvider(provider) && !hasLocalModel(userId, provider, model)) continue;
       const other = await getCredential(db, userId, provider);
       if (!other) continue;
       onRetry?.(error, { provider, model });
-      return await reach({ provider, model }, other);
+      return await reach({ provider, model, effort, fast }, other);
     }
     throw error;
   }

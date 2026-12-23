@@ -7,7 +7,7 @@ import { isLocalProvider } from "@/lib/local/shared";
 
 import { providerModels } from "./discovery";
 import { getCredential, keySources } from "./keys";
-import { DEFAULT_MODELS, DEFAULT_NAMES, isProvider, PROVIDERS, SLOTS, type Slot, type Target } from "./models";
+import { DEFAULT_MODELS, DEFAULT_NAMES, EFFORTS, isProvider, PROVIDERS, SLOTS, type Slot, type Target } from "./models";
 
 export type AgentSlot = Target & { slot: Slot; name: string };
 
@@ -29,12 +29,17 @@ export async function getAgentSlots(db: Db, projectId: string, userId: string): 
   return SLOTS.map((slot) => {
     const row = rows.find((r) => r.slot === slot);
     return row && isProvider(row.provider)
-      ? { slot, name: row.name, provider: row.provider, model: row.model }
+      ? {
+          slot, name: row.name, provider: row.provider, model: row.model,
+          effort: EFFORTS.find((e) => e === row.effort) ?? null, fast: row.fast,
+        }
       : { slot, name: DEFAULT_NAMES[slot], provider: fallback, model: DEFAULT_MODELS[fallback][slot] || first };
   });
 }
 
-export async function saveAgentSlot(db: Db, projectId: string, { slot, name, provider, model }: AgentSlot) {
-  await db.insert(agentSettings).values({ projectId, slot, name, provider, model })
-    .onConflictDoUpdate({ target: [agentSettings.projectId, agentSettings.slot], set: { name, provider, model } });
+export async function saveAgentSlot(db: Db, projectId: string, agent: AgentSlot) {
+  const { slot, name, provider, model, effort = null, fast = false } = agent;
+  const set = { name, provider, model, effort, fast };
+  await db.insert(agentSettings).values({ projectId, slot, ...set })
+    .onConflictDoUpdate({ target: [agentSettings.projectId, agentSettings.slot], set });
 }
