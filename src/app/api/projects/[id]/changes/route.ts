@@ -25,6 +25,12 @@ async function handle(request: Request, { params }: Context, action: (own: Own) 
   }
 }
 
+/** The `paths` of a request body; undefined means all files. */
+function paths(body: { paths?: unknown } | null) {
+  const list = body?.paths;
+  return Array.isArray(list) && list.length && list.every((path) => typeof path === "string") ? (list as string[]) : undefined;
+}
+
 const busy = () => new Response("Wait for the run to finish, or stop it.", { status: 409 });
 
 export function GET(request: Request, context: Context) {
@@ -37,7 +43,9 @@ export function GET(request: Request, context: Context) {
 export function DELETE(request: Request, context: Context) {
   return handle(request, context, async ({ db, project }) => {
     if (isRunActive(project.workspace)) return busy();
-    await discardChanges(new Sandboxes(), project);
+    const body = await request.json().catch(() => null);
+    if (body?.paths && !paths(body)) return new Response("Invalid files", { status: 400 });
+    await discardChanges(new Sandboxes(), project, paths(body));
     await dropCheckpoints(db, project.id, project.workspace);
     await dropReview(db, project);
     return new Response(null, { status: 204 });
@@ -49,9 +57,10 @@ export function POST(request: Request, context: Context) {
     const body = await request.json().catch(() => null);
     const message = typeof body?.message === "string" ? body.message.trim() : "";
     if (!message || message.length > MAX_MESSAGE) return new Response("Invalid message", { status: 400 });
+    if (body.paths && !paths(body)) return new Response("Invalid files", { status: 400 });
     if (isRunActive(project.workspace)) return busy();
     const author = await commitAuthor(db, user.id, github);
-    const commit = await commitChanges(new Sandboxes(), project, author, message);
+    const commit = await commitChanges(new Sandboxes(), project, author, message, paths(body));
     await dropReview(db, project);
     await recordAudit(db, project, "commit", commit);
     return Response.json({ commit });

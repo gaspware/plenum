@@ -78,6 +78,8 @@ const app: PublishClient = {
   createPushToken: async () => "write-token",
   revokeToken: async () => {},
   findPullRequest: async () => null,
+  branchHead: async () => null,
+  deleteBranch: async () => {},
   createPullRequest: async (_, __, pull) => {
     pulls.push(pull);
     return "https://github.com/ada/app/pull/7";
@@ -200,7 +202,9 @@ describe("scheduled runs", () => {
   it("skips a run while the last pull request is still open", async () => {
     await saveSchedule(db, project, { ...input, openPullRequest: true });
     await go(writer());
-    const find = vi.spyOn(app, "findPullRequest").mockResolvedValue("https://github.com/ada/app/pull/7");
+    const find = vi.spyOn(app, "findPullRequest").mockResolvedValue({
+      url: "https://github.com/ada/app/pull/7", number: 7, state: "open", draft: false, sha: "s",
+    });
     expect(await go(writer())).toMatchObject({ status: "skipped", reason: expect.stringContaining("/pull/7") });
     expect(find).toHaveBeenCalledWith("user-token", "ada/app", pulls[0].head);
     expect(pulls).toHaveLength(1);

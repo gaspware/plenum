@@ -55,8 +55,11 @@ export interface CiClient {
 export interface PublishClient extends GitHubAppClient {
   /** An installation token that can write one repository's contents. */
   createPushToken(installationId: number, repositoryId: number): Promise<string>;
-  /** The URL of the open pull request from the branch, if any. */
-  findPullRequest(userToken: string, repository: string, branch: string): Promise<string | null>;
+  /** The newest pull request from the branch, open or not. */
+  findPullRequest(userToken: string, repository: string, branch: string): Promise<PullRequest | null>;
+  /** The branch's commit on GitHub; null when the branch is not there. */
+  branchHead(userToken: string, repository: string, branch: string): Promise<string | null>;
+  deleteBranch(userToken: string, repository: string, branch: string): Promise<void>;
   /** Opened as the user. Resolves to its URL. */
   createPullRequest(
     userToken: string,
@@ -64,6 +67,15 @@ export interface PublishClient extends GitHubAppClient {
     pull: { head: string; base: string; title: string; body: string },
   ): Promise<string>;
 }
+
+export type PullRequest = {
+  url: string;
+  number: number;
+  state: "open" | "merged" | "closed";
+  draft: boolean;
+  /** The last commit of the pull request. */
+  sha: string;
+};
 
 export type Comment = { author: string; body: string };
 export type Issue = { number: number; title: string; body: string; isPull: boolean; comments: Comment[] };
@@ -172,6 +184,8 @@ async function asApp(path: string, init?: Parameters<typeof api>[2]) {
 type ApiComment = { user: { login: string } | null; body: string | null; created_at: string };
 
 let slug: string | undefined;
+
+const encodeRef = (branch: string) => branch.split("/").map(encodeURIComponent).join("/");
 
 const MAX_CHECKS = 3;
 export const FAILED_CONCLUSIONS = ["failure", "timed_out", "startup_failure"];
@@ -331,8 +345,25 @@ export const githubApp: PublishClient & CiClient & IssueClient & BranchClient & 
 
   async findPullRequest(userToken, repository, branch) {
     const head = encodeURIComponent(`${repository.split("/")[0]}:${branch}`);
-    const [pull] = await api(`/repos/${repository}/pulls?state=open&head=${head}`, userToken);
-    return pull?.html_url ?? null;
+    const [pull] = await api(`/repos/${repository}/pulls?state=all&sort=created&direction=desc&head=${head}`, userToken);
+    return pull ? {
+      url: pull.html_url,
+      number: pull.number,
+      state: pull.merged_at ? "merged" : pull.state,
+      draft: Boolean(pull.draft),
+      sha: pull.head.sha,
+    } : null;
+  },
+
+  async branchHead(userToken, repository, branch) {
+    // Matches by prefix, so a missing branch is an empty list and not an error.
+    const refs: { ref: string; object: { sha: string } }[] =
+      await api(`/repos/${repository}/git/matching-refs/heads/${encodeRef(branch)}`, userToken);
+    return refs.find((r) => r.ref === `refs/heads/${branch}`)?.object.sha ?? null;
+  },
+
+  async deleteBranch(userToken, repository, branch) {
+    await api(`/repos/${repository}/git/refs/heads/${encodeRef(branch)}`, userToken, { method: "DELETE" });
   },
 
   async createPullRequest(userToken, repository, pull) {

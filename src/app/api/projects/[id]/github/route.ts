@@ -3,10 +3,13 @@ import { getUserToken, ReauthRequiredError } from "@/lib/auth/tokens";
 import { ChangesError, commitAuthor } from "@/lib/changes";
 import { github } from "@/lib/github";
 import { githubApp, GitHubConfigError, GitHubRequestError } from "@/lib/github-app";
-import { branchStatus, openPullRequest, pushBranch, updateBranch } from "@/lib/publish";
+import { branchStatus, describeWork, openPullRequest, pushBranch, startFresh, updateBranch } from "@/lib/publish";
+import { writeText } from "@/lib/publish-text";
+import { dropCheckpoints } from "@/lib/runs/checkpoints";
 import { startFromIssue } from "@/lib/issues/start";
 import { isRunActive, RunActiveError } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
+import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import { Sandboxes } from "@/sandbox";
 
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/github">) {
@@ -19,16 +22,16 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   const title = typeof body?.title === "string" ? body.title.trim() : "";
   const description = typeof body?.body === "string" ? body.body : "";
 
-  if (!["status", "update", "push", "pull-request", "start", "issues"].includes(action)) {
+  if (!["status", "update", "push", "pull-request", "fresh", "suggest", "start", "issues"].includes(action)) {
     return new Response("Invalid action", { status: 400 });
   }
-  if ((action === "push" || action === "pull-request") && !confirmed) {
+  if (["push", "pull-request", "fresh"].includes(action) && !confirmed) {
     return new Response("Confirmation required", { status: 400 });
   }
   if (action === "pull-request" && (!title || title.length > 256 || description.length > 60_000)) {
     return new Response("Invalid title or description", { status: 400 });
   }
-  if ((action === "update" || action === "push") && isRunActive(project.workspace)) {
+  if (["update", "push", "fresh"].includes(action) && isRunActive(project.workspace)) {
     return new Response("Wait for the run to finish, or stop it.", { status: 409 });
   }
 
@@ -47,7 +50,18 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
       const token = await getUserToken(db, user.id, github);
       return Response.json(await githubApp.listIssues!(token, project.repository));
     }
-    if (action === "status") return Response.json(await branchStatus(deps, project));
+    if (action === "status") return Response.json(await branchStatus(deps, project, body.fetch !== false));
+    if (action === "suggest") {
+      const work = await describeWork(deps, project);
+      return Response.json(await writeText(db, { project, userId: user.id, work }));
+    }
+    if (action === "fresh") {
+      await startFresh(deps, project);
+      // The old commits are gone from the branch, so there is nothing to undo back to.
+      await dropCheckpoints(db, project.id, project.workspace);
+      await recordAudit(db, project, "commit", `Started fresh from ${project.baseBranch}`);
+      return Response.json({});
+    }
     if (action === "push") {
       const pushed = await pushBranch(deps, project);
       await recordAudit(db, project, "push", pushed.commit);
@@ -59,13 +73,16 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
       return Response.json(opened);
     }
     const author = await commitAuthor(db, user.id, github);
-    const updated = await updateBranch(deps, project, author, confirmed);
+    const updated = await updateBranch(deps, project, author, confirmed, body.keepConflicts === true);
     await recordAudit(db, project, "commit", `Updated from ${project.baseBranch}`);
     return Response.json(updated);
   } catch (error) {
     if (error instanceof ReauthRequiredError) return new Response(error.message, { status: 401 });
     if (error instanceof GitHubConfigError) return new Response(error.message, { status: 500 });
     if (error instanceof RunActiveError || error instanceof GitHubRequestError) {
+      return new Response(error.message, { status: 409 });
+    }
+    if (error instanceof MissingKeyError || error instanceof ProviderError) {
       return new Response(error.message, { status: 409 });
     }
     if (error instanceof ChangesError) return new Response(error.message, { status: 409 });

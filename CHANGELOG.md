@@ -7,7 +7,7 @@ First release for others to install, under the AGPL-3.0 license.
 - Coding agents (orchestrator, scout, builder, reviewer) that work in an isolated Docker sandbox per task, with plan mode, message steering, parallel tasks, undo and project memory.
 - OpenAI, Anthropic, OpenRouter, OpenAI-compatible and local (Ollama, LM Studio) models, with reasoning effort, fast mode, budgets and a usage page.
 - Editor with terminal, search, code intelligence, live preview, a browser for the agents, and vibe mode.
-- GitHub: commit, pull request, code review, CI repair, mentions, issue starts and scheduled tasks.
+- GitHub: a publish view that shows where the work is and the next step, per-file commit and discard, generated pull request text, start fresh after a merge, code review, CI repair, mentions, issue starts and scheduled tasks.
 - MCP servers, saved prompts, variables, alerts, activity log, database backups with test restore.
 - Optional Claude Code terminal and chat.
 

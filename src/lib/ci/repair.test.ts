@@ -50,6 +50,8 @@ const app: PublishClient & CiClient = {
   createPushToken: async () => "write-token",
   revokeToken: async () => {},
   findPullRequest: async () => null,
+  branchHead: async () => null,
+  deleteBranch: async () => {},
   createPullRequest: async () => "",
   failedChecks: async () => [{ name: "test", log: "AssertionError: expected fixed" }],
 };

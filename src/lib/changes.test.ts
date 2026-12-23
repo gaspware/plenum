@@ -61,6 +61,15 @@ describe("changes", () => {
     expect(git("status", "--porcelain")).toBe("");
   });
 
+  it("commits and discards only the picked files", async () => {
+    write("other.txt", "later\n");
+    await commitChanges(sandbox, project, author, "One file", ["new.txt"]);
+    expect(git("show", "--name-only", "--format=")).toBe("new.txt");
+    await discardChanges(sandbox, project, ["a.txt", "other.txt"]);
+    expect(git("status", "--porcelain")).toBe("");
+    await expect(commitChanges(sandbox, project, author, "x", ["../etc"])).rejects.toThrow("Refresh");
+  });
+
   it("refuses when the workspace is on another branch", async () => {
     git("switch", "--quiet", "-c", "main");
     await expect(commitChanges(sandbox, project, author, "x")).rejects.toThrow(ChangesError);

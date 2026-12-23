@@ -1,31 +1,70 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
-import { FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
+import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
 import { problem } from "@/lib/ui/problem";
+import { nextStep, STEPS, type Status } from "@/lib/ui/publish";
 import { scoped } from "@/lib/ui/scope";
+import { cn } from "@/lib/utils";
 
 type OpenIssue = { number: number; title: string; isPull: boolean };
-type Status = { behind: number; dirty: boolean; baseBranch: string; pullRequest: string | null };
+type Text = { title: string; body: string };
 
 type Props = { projectId: string; scope: string; active: boolean; ready: boolean; vibe: boolean };
+
+const field = "bg-background w-full rounded-md border p-2 text-sm";
 
 /** Without a checkout (`ready` false), only starting from an issue is offered. */
 export function Publish({ projectId, scope, active, ready, vibe }: Props) {
   const [status, setStatus] = useState<Status>();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
-  /** The action under way, to label its button. */
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const [notice, setNotice] = useState<{ text: string; failed?: boolean }>();
+  /** The action under way, in words; empty when none. */
   const [doing, setDoing] = useState("");
   const [number, setNumber] = useState("");
   const [plan, setPlan] = useState(false);
-  const [message, setMessage] = useState("");
-  const [stale, setStale] = useState(0);
   const [issues, setIssues] = useState<OpenIssue[]>();
+  const busy = doing !== "";
+
+  const fail = useCallback((text: string) => setNotice({ text, failed: true }), []);
+
+  const request = useCallback(async <T,>(path: "github" | "changes", method: string, payload: object): Promise<T | null> => {
+    const response = await fetch(scoped(`/api/projects/${projectId}/${path}`, scope), {
+      method, headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
+    }).catch(() => null);
+    if (response?.ok) return response.status === 204 ? ({} as T) : response.json();
+    fail(await problem(response, "Request failed"));
+    return null;
+  }, [projectId, scope, fail]);
+
+  const github = <T,>(payload: object) => request<T>("github", "POST", payload);
+
+  const load = useCallback(async (fetchBase = false) => {
+    const latest = await request<Status>("github", "POST", { action: "status", fetch: fetchBase });
+    if (latest) setStatus(latest);
+    return latest;
+  }, [request]);
+
+  // Loads each time the tab is opened, then follows runs, saves, commits and work done on GitHub.
+  useEffect(() => {
+    if (!active || !ready) return;
+    let timer = setTimeout(() => void load(true), 0);
+    const changed = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void load(), 2000);
+    };
+    window.addEventListener(FILES_CHANGED, changed);
+    window.addEventListener("focus", changed);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(FILES_CHANGED, changed);
+      window.removeEventListener("focus", changed);
+    };
+  }, [active, ready, load]);
 
   // Only a convenience: the number can always be typed.
   useEffect(() => {
@@ -35,195 +74,314 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
     }).then(async (response) => response.ok && setIssues(await response.json())).catch(() => {});
   }, [active, vibe, projectId, scope]);
 
-  async function send<T>(payload: object): Promise<T | null> {
-    const response = await fetch(scoped(`/api/projects/${projectId}/github`, scope), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    }).catch(() => null);
-    if (response?.ok) return response.json();
-    setNotice(await problem(response, "Request failed"));
-    return null;
-  }
-
-  const load = async () => setStatus((await send<Status>({ action: "status" })) ?? undefined);
-
-  async function act(action: () => Promise<void>) {
-    setBusy(true);
-    setNotice("");
+  async function act(label: string, action: () => Promise<void>) {
+    setDoing(label);
+    setNotice(undefined);
     await action();
-    setBusy(false);
     setDoing("");
   }
 
-  // Vibe mode has no Changes tab, so this panel commits, and follows runs and undo to know when to offer it.
-  useEffect(() => {
-    if (!vibe || !active) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const changed = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => setStale((n) => n + 1), 2000);
-    };
-    window.addEventListener(FILES_CHANGED, changed);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener(FILES_CHANGED, changed);
-    };
-  }, [vibe, active]);
+  const picked = status?.files.filter((file) => !skipped.has(file.path)) ?? [];
+  const next = status && nextStep(status);
+  const opensPullRequest = status?.pullRequest?.state !== "open" &&
+    (next?.action === "ship" || next?.action === "push" || next?.action === "open");
+  const wantsText = opensPullRequest || next?.action === "ship" || next?.action === "finish";
 
-  const commit = (event: FormEvent) => {
-    event.preventDefault();
-    void act(async () => {
-      setDoing("commit");
-      const response = await fetch(scoped(`/api/projects/${projectId}/changes`, scope), {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message }),
-      }).catch(() => null);
-      if (!response?.ok) return setNotice(await problem(response, "Could not save the changes"));
-      setMessage("");
-      // A commit ends what can be undone.
-      window.dispatchEvent(new Event(FILES_CHANGED));
+  /** What the user typed, else a model's words, else something plain. */
+  async function text(): Promise<Text> {
+    if (title.trim()) return { title: title.trim(), body };
+    setDoing("Writing the description…");
+    const written = await github<Text>({ action: "suggest" });
+    setNotice(undefined);
+    const fallback = status?.commits[0]?.subject ?? `Update ${picked.length} ${picked.length === 1 ? "file" : "files"}`;
+    return { title: written?.title ?? fallback, body: body || written?.body || "" };
+  }
+
+  const suggest = () => act("Writing the description…", async () => {
+    const written = await github<Text>({ action: "suggest" });
+    if (!written) return;
+    setTitle(written.title);
+    setBody(written.body);
+  });
+
+  /** Commit, push and open a pull request, from wherever the work is. */
+  async function ship(action: "ship" | "push" | "open") {
+    const steps = [
+      action === "ship" && `commit ${picked.length} ${picked.length === 1 ? "file" : "files"}`,
+      action !== "open" && "push to GitHub",
+      opensPullRequest && "open a pull request",
+    ].filter(Boolean).join(", ");
+    if (!window.confirm(`Plenum will ${steps}. Continue?`)) return;
+    await act("Working…", async () => {
+      const written = action === "ship" || opensPullRequest ? await text() : { title, body };
+      if (action === "ship") {
+        setDoing("Committing…");
+        const paths = picked.length === status!.files.length ? undefined : picked.map((file) => file.path);
+        const message = written.body ? `${written.title}\n\n${written.body}` : written.title;
+        if (!(await request("changes", "POST", { message, paths }))) return;
+        setSkipped(new Set());
+        // A commit ends what can be undone.
+        window.dispatchEvent(new Event(FILES_CHANGED));
+      }
+      if (action !== "open") {
+        setDoing("Pushing…");
+        if (!(await github({ action: "push", confirmed: true }))) return void (await load());
+      }
+      if (opensPullRequest) {
+        setDoing("Opening the pull request…");
+        if (!(await github({ action: "pull-request", confirmed: true, ...written }))) return void (await load());
+      }
+      setTitle("");
+      setBody("");
       await load();
-      setNotice("Saved. Push to send it to GitHub.");
+      setNotice({ text: opensPullRequest ? "Done. The pull request is open." : "Pushed." });
     });
-  };
+  }
 
-  // Loads each time the tab is opened.
-  useEffect(() => {
-    if (!active || !ready) return;
-    let closed = false;
-    void fetch(scoped(`/api/projects/${projectId}/github`, scope), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "status" }),
-    })
-      .then(async (response) => {
-        if (closed) return;
-        if (!response.ok) return setNotice(await problem(response, "Could not load the branch status"));
-        setStatus(await response.json());
-        setNotice("");
-      })
-      .catch(async () => setNotice(await problem(null, "")));
-    return () => { closed = true; };
-  }, [active, ready, projectId, scope, stale]);
-
-  const update = () => act(async () => {
-    // Ask again: the tree may have changed since the panel loaded.
-    const latest = await send<Status>({ action: "status" });
-    if (!latest) return;
-    if (latest.dirty && !window.confirm("There are uncommitted changes. Update anyway?")) return;
-    const result = await send<{ conflicts: boolean }>({ action: "update", confirmed: latest.dirty });
-    if (!result) return;
-    setNotice(result.conflicts
-      ? `Updated, but your uncommitted changes conflict. ${vibe ? "Ask in the chat to resolve them." : "Resolve the markers in the files."}`
-      : "Updated.");
+  const finish = () => act("Finishing the merge…", async () => {
+    const message = title.trim() || `Merge ${status!.baseBranch}`;
+    if (!(await request("changes", "POST", { message }))) return;
+    setTitle("");
+    window.dispatchEvent(new Event(FILES_CHANGED));
     await load();
   });
 
-  const push = () => act(async () => {
-    if (!window.confirm("Push the committed changes to GitHub?")) return;
-    setDoing("push");
-    const result = await send<{ commit: string }>({ action: "push", confirmed: true });
-    if (result) setNotice(`Pushed ${result.commit}.`);
-  });
-
-  const open = (event: FormEvent) => {
-    event.preventDefault();
-    void act(async () => {
-      if (!window.confirm("Open a pull request on GitHub?")) return;
-      setDoing("pr");
-      const result = await send<{ pullRequest: string }>({ action: "pull-request", confirmed: true, title, body });
-      if (result) await load();
+  const fresh = async () => {
+    const base = status!.baseBranch;
+    if (!window.confirm(`Move this task's branch to the latest ${base} and delete the merged branch on GitHub?`)) return;
+    await act("Starting fresh…", async () => {
+      if (!(await github({ action: "fresh", confirmed: true }))) return;
+      window.dispatchEvent(new Event(FILES_CHANGED));
+      await load();
+      setNotice({ text: `Your branch now matches ${base}.` });
     });
   };
 
+  const update = () => act("Updating…", async () => {
+    // Ask again: the tree may have changed since the panel loaded.
+    const latest = await load(true);
+    if (!latest) return;
+    const dirty = latest.files.length > 0;
+    if (dirty && !window.confirm("There are uncommitted changes. Update anyway?")) return;
+    const result = await github<{ conflicts: boolean }>({ action: "update", confirmed: dirty });
+    if (!result) return;
+    window.dispatchEvent(new Event(FILES_CHANGED));
+    await load();
+    setNotice(result.conflicts
+      ? { text: "Updated, but your uncommitted changes conflict. Ask an agent to resolve them.", failed: true }
+      : { text: "Updated." });
+  });
+
+  const ask = (files: string[], base: string) => window.dispatchEvent(new CustomEvent(ASK_AI, {
+    detail: `Resolve the merge conflicts with ${base} in these files, keeping what both sides meant to do. ` +
+      `Remove every conflict marker. Do not commit.\n\n${files.map((file) => `- ${file}`).join("\n")}`,
+  }));
+
+  const resolve = () => act("Merging…", async () => {
+    const result = await github<{ files?: string[] }>({ action: "update", keepConflicts: true });
+    if (!result) return;
+    window.dispatchEvent(new Event(FILES_CHANGED));
+    await load();
+    if (result.files) ask(result.files, status!.baseBranch);
+  });
+
+  const discard = async (path: string) => {
+    if (!window.confirm(`Discard the changes to ${path}? This cannot be undone.`)) return;
+    await act("Discarding…", async () => {
+      if (!(await request("changes", "DELETE", { paths: [path] }))) return;
+      window.dispatchEvent(new Event(FILES_CHANGED));
+      await load();
+    });
+  };
+
+  const toggle = (path: string) => setSkipped((before) => {
+    const after = new Set(before);
+    if (!after.delete(path)) after.add(path);
+    return after;
+  });
+
   const startIssue = (event: FormEvent) => {
     event.preventDefault();
-    void act(async () => {
-      setDoing("start");
-      const conversation = await send<{ id: string; title: string }>({ action: "start", number: Number(number), plan });
+    void act("Starting…", async () => {
+      const conversation = await github<{ id: string; title: string }>({ action: "start", number: Number(number), plan });
       if (!conversation) return;
       setNumber("");
       window.dispatchEvent(new CustomEvent(OPEN_CONVERSATION, { detail: conversation }));
     });
   };
 
+  const primary = () => {
+    if (next?.action === "finish") return void finish();
+    if (next?.action === "fresh") return void fresh();
+    if (next?.action === "ship" || next?.action === "push" || next?.action === "open") void ship(next.action);
+  };
+
+  const conflicted = status?.files.filter((file) => file.status === "conflict") ?? [];
+  const pullRequest = status?.pullRequest;
+
   return (
-    <div className="space-y-2">
-      {!vibe && <h2 className="text-sm font-semibold">Work on an issue or pull request</h2>}
-      <form onSubmit={startIssue} className={vibe ? "hidden" : "flex flex-wrap items-center gap-2"}>
-        {issues && issues.length > 0 && (
-          <select
-            aria-label="Open issues and pull requests" value={issues.some((i) => String(i.number) === number) ? number : ""}
-            onChange={(e) => setNumber(e.target.value)} className="bg-background w-full min-w-0 rounded-md border p-2 text-sm"
-          >
-            <option value="" disabled>Choose an open issue or pull request</option>
-            {issues.map((issue) => (
-              <option key={issue.number} value={issue.number}>
-                #{issue.number} {issue.isPull ? "(PR) " : ""}{issue.title}
-              </option>
-            ))}
-          </select>
-        )}
-        <input
-          type="number" min={1} required aria-label="Issue or pull request number" placeholder="Issue or PR #"
-          value={number} onChange={(e) => setNumber(e.target.value)} className="w-36 rounded-md border p-2"
-        />
-        <label className="flex items-center gap-1 text-sm">
-          <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} />
-          Plan first
-        </label>
-        <Button type="submit" variant="outline" disabled={busy}>{doing === "start" ? "Starting…" : "Start task"}</Button>
-      </form>
+    <div className="mx-auto w-full max-w-2xl space-y-3">
       {vibe && !ready && <p className="text-muted-foreground text-sm">Send a message first. Then you can publish what it changes.</p>}
-      {!ready && notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
-      {ready && (
+      {ready && !status && !notice && <p className="text-muted-foreground text-sm">Checking where your work is…</p>}
+      {status && next && (
         <>
-          <h2 className="pt-3 text-sm font-semibold">Publish your work</h2>
-          <p className="text-muted-foreground text-sm">
-            {vibe ? "Save your changes, push them, then create a pull request." : "Commit in the Changes tab, push, then create a pull request."}
-          </p>
-          {vibe && status?.dirty && (
-            <form onSubmit={commit} className="flex flex-wrap items-center gap-2">
-              <input
-                aria-label="What changed" placeholder="What changed?" required
-                value={message} onChange={(e) => setMessage(e.target.value)} className="min-w-48 grow rounded-md border p-2"
-              />
-              <Button type="submit" disabled={busy}>{doing === "commit" ? "Saving…" : "Save changes"}</Button>
-            </form>
-          )}
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
-            <Button type="button" disabled={busy} onClick={() => void push()}>{doing === "push" ? "Pushing…" : "Push"}</Button>
-          </div>
-          {notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
-          {!status && !notice && <p className="text-muted-foreground text-sm">Loading branch status…</p>}
-          {status && status.behind > 0 && (
-            <p className="flex items-center gap-2 text-sm">
-              {status.behind} {status.behind === 1 ? "commit" : "commits"} behind {status.baseBranch}.
-              <Button type="button" variant="outline" disabled={busy} onClick={() => void update()}>Update</Button>
-            </p>
-          )}
-          {status?.pullRequest && (
-            <a className="text-sm underline" href={status.pullRequest} target="_blank" rel="noreferrer">
-              View pull request
-            </a>
-          )}
-          {status && !status.pullRequest && (
-            <form onSubmit={open} className="flex flex-col gap-2">
-              <input
-                aria-label="Pull request title" placeholder="Pull request title" required maxLength={256}
-                value={title} onChange={(e) => setTitle(e.target.value)} className="rounded-md border p-2"
-              />
-              <textarea
-                aria-label="Pull request description" placeholder="Description (optional)" rows={3}
-                value={body} onChange={(e) => setBody(e.target.value)} className="rounded-md border p-2"
-              />
-              <Button type="submit" disabled={busy} className="self-start">
-                {doing === "pr" ? "Creating…" : "Create pull request"}
+          <ol aria-label="Progress" className="flex gap-1 text-xs">
+            {STEPS.map((name, i) => (
+              <li
+                key={name} aria-current={i === next.step ? "step" : undefined}
+                className={cn(
+                  "text-muted-foreground min-w-0 flex-1 border-t-2 pt-1",
+                  i <= next.step && "border-foreground",
+                  i === next.step && "text-foreground font-semibold",
+                )}
+              >
+                {name}
+              </li>
+            ))}
+          </ol>
+          <section aria-label="Next step" className="space-y-2 rounded-lg border p-3">
+            <h2 className="font-semibold">{next.headline}</h2>
+            <p className="text-muted-foreground text-sm">{next.detail}</p>
+            <p className="text-muted-foreground font-mono text-xs break-all">{status.branch} → {status.baseBranch}</p>
+            {wantsText && (
+              <div className="space-y-2">
+                <input
+                  aria-label="Title" maxLength={256} value={title} onChange={(e) => setTitle(e.target.value)} className={field}
+                  placeholder={next.action === "finish" ? `Merge ${status.baseBranch}` : "Title (leave empty and it is written for you)"}
+                />
+                {next.action !== "finish" && (
+                  <>
+                    <textarea
+                      aria-label="Description" placeholder="Description (optional)" rows={3}
+                      value={body} onChange={(e) => setBody(e.target.value)} className={field}
+                    />
+                    <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void suggest()}>
+                      Write it for me
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
+            {conflicted.length > 0 && (
+              <Button type="button" variant="outline" disabled={busy} onClick={() => ask(conflicted.map((f) => f.path), status.baseBranch)}>
+                Let an agent resolve
               </Button>
-            </form>
+            )}
+            {/* Stays in reach on a phone, however long the panel is. */}
+            <div className="max-lg:bg-background flex flex-wrap items-center gap-3 max-lg:sticky max-lg:bottom-0 max-lg:py-2">
+              {next.action && next.action !== "view" && (
+                <Button
+                  type="button" className="max-lg:w-full" onClick={primary}
+                  disabled={busy || (next.action === "ship" && !picked.length)}
+                >
+                  {doing || next.label}
+                </Button>
+              )}
+              {!next.action && doing && <p className="text-sm">{doing}</p>}
+              {pullRequest && (
+                <Button asChild variant={next.action === "view" ? "default" : "link"} className={next.action === "view" ? "max-lg:w-full" : "px-0"}>
+                  <a href={pullRequest.url} target="_blank" rel="noreferrer">
+                    {next.action === "view" ? next.label : `Pull request #${pullRequest.number} (${pullRequest.state})`}
+                  </a>
+                </Button>
+              )}
+            </div>
+          </section>
+          {notice && (
+            <p role="status" className={cn("text-sm whitespace-pre-wrap", notice.failed && "text-destructive")}>{notice.text}</p>
+          )}
+          {status.behind > 0 && !status.merging && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
+              <span className="grow">
+                {status.baseBranch} has {status.behind} newer {status.behind === 1 ? "commit" : "commits"}.
+              </span>
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void update()}>Update</Button>
+              {!status.files.length && status.ahead > 0 && (
+                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void resolve()}>
+                  Update and resolve conflicts
+                </Button>
+              )}
+            </div>
+          )}
+          {status.files.length > 0 && (
+            <section aria-label="Changed files" className="space-y-1">
+              <h3 className="text-sm font-semibold">Changed files</h3>
+              <ul className="rounded-lg border">
+                {status.files.map((file) => (
+                  <li key={file.path} className="flex items-center gap-2 border-b px-3 py-1 text-sm last:border-b-0">
+                    <label className="flex min-w-0 grow items-center gap-2 py-1">
+                      <input
+                        type="checkbox" checked={status.merging || !skipped.has(file.path)}
+                        disabled={status.merging || busy} onChange={() => toggle(file.path)}
+                      />
+                      <span className="min-w-0 font-mono text-xs break-all">{file.path}</span>
+                    </label>
+                    <span className={cn("text-muted-foreground shrink-0 text-xs", file.status === "conflict" && "text-destructive")}>
+                      {file.status}
+                    </span>
+                    {!vibe && !status.merging && (
+                      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void discard(file.path)}>
+                        Discard
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {!vibe && <p className="text-muted-foreground text-xs">The Changes tab shows the lines.</p>}
+            </section>
+          )}
+          {!vibe && status.commits.length > 0 && (
+            <section aria-label="Commits" className="space-y-1">
+              <h3 className="text-sm font-semibold">Commits on this branch</h3>
+              <ul className="rounded-lg border">
+                {status.commits.map((commit) => (
+                  <li key={commit.sha} className="flex items-baseline gap-2 border-b px-3 py-1 text-sm last:border-b-0">
+                    <code className="text-muted-foreground text-xs">{commit.sha}</code>
+                    <span className="min-w-0 grow break-words">{commit.subject}</span>
+                    <span className="text-muted-foreground shrink-0 text-xs">
+                      {commit.pushed ? new Date(commit.date).toLocaleDateString() : "not pushed"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </>
+      )}
+      {!status && notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice.text}</p>}
+      {ready && !status && notice && (
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void act("Checking…", async () => void (await load(true)))}>
+          Try again
+        </Button>
+      )}
+      {!vibe && (
+        <details open={!ready} className="rounded-lg border p-3">
+          <summary className="cursor-pointer text-sm font-semibold">Work on an issue or pull request</summary>
+          <form onSubmit={startIssue} className="flex flex-wrap items-center gap-2 pt-2">
+            {issues && issues.length > 0 && (
+              <select
+                aria-label="Open issues and pull requests" value={issues.some((i) => String(i.number) === number) ? number : ""}
+                onChange={(e) => setNumber(e.target.value)} className={cn(field, "min-w-0")}
+              >
+                <option value="" disabled>Choose an open issue or pull request</option>
+                {issues.map((issue) => (
+                  <option key={issue.number} value={issue.number}>
+                    #{issue.number} {issue.isPull ? "(PR) " : ""}{issue.title}
+                  </option>
+                ))}
+              </select>
+            )}
+            <input
+              type="number" min={1} required aria-label="Issue or pull request number" placeholder="Issue or PR #"
+              value={number} onChange={(e) => setNumber(e.target.value)} className="w-36 rounded-md border p-2 text-sm"
+            />
+            <label className="flex items-center gap-1 text-sm">
+              <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} />
+              Plan first
+            </label>
+            <Button type="submit" variant="outline" disabled={busy}>Start task</Button>
+          </form>
+        </details>
       )}
     </div>
   );

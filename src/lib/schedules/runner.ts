@@ -115,7 +115,8 @@ async function openEarlier(deps: ScheduleDeps, { scheduleId, projectId }: Schedu
   if (!last?.branch) return null;
   const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
   const token = await getUserToken(db, project.userId, deps.github);
-  return deps.app.findPullRequest(token, project.repository, last.branch);
+  const pull = await deps.app.findPullRequest(token, project.repository, last.branch);
+  return pull?.state === "open" ? pull.url : null;
 }
 
 function message({ name, prompt, openPullRequest }: Schedule) {
