@@ -4,7 +4,7 @@ import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Db } from "@/db";
 import { agentCommits } from "@/db/schema";
 import { deleteUserTokens, getUserToken, ReauthRequiredError } from "@/lib/auth/tokens";
-import { asAuthor, ChangesError, GIT, onWorkingBranch, run, type Author, type ChangesSandbox } from "@/lib/changes";
+import { asAuthor, changedFiles, ChangesError, DIFF_SCRIPT, GIT, isMerging, onWorkingBranch, run, type Author, type ChangesSandbox } from "@/lib/changes";
 import { GitHubAuthError, type GitHubClient } from "@/lib/github";
 import { GitHubRequestError, type PublishClient, type Repository } from "@/lib/github-app";
 import { listRepositories } from "@/lib/projects/create";
@@ -75,25 +75,125 @@ async function fetchBase(deps: PublishDeps, project: Project, repository: Reposi
   await output(deps, project, "update-ref", baseRef(project), commit);
 }
 
-export function branchStatus(deps: PublishDeps, project: Project) {
+const MAX_COMMITS = 30;
+
+export type BranchCommit = { sha: string; subject: string; date: string; pushed: boolean };
+
+const succeeds = async (deps: PublishDeps, project: Project, ...args: string[]) =>
+  (await deps.sandbox.exec(project.workspace ?? project.id, [...GIT, ...args])).exitCode === 0;
+
+/** Where the work is: in files, in commits, on GitHub. `fetch` false skips asking for a newer base branch. */
+export function branchStatus(deps: PublishDeps, project: Project, fetch = true) {
   return onGitHub(deps, project, async (repository, userToken) => {
+    const [pullRequest, remote] = await Promise.all([
+      deps.app.findPullRequest(userToken, project.repository, project.workingBranch),
+      deps.app.branchHead(userToken, project.repository, project.workingBranch),
+    ]);
     const local = await onWorkingBranch(deps.sandbox, project, async () => {
-      await fetchBase(deps, project, repository);
+      const id = project.workspace ?? project.id;
+      if (fetch || !(await succeeds(deps, project, "rev-parse", "--quiet", "--verify", baseRef(project)))) {
+        await fetchBase(deps, project, repository);
+      }
+      const head = await output(deps, project, "rev-parse", "HEAD");
+      const count = async (...range: string[]) => Number(await output(deps, project, "rev-list", "--count", ...range));
+      const known = remote !== null && (await succeeds(deps, project, "cat-file", "-e", `${remote}^{commit}`));
+      const unpushed = new Set(
+        (await output(deps, project, "rev-list", "HEAD", "--not", baseRef(project), ...(known ? [remote] : [])))
+          .split("\n").filter(Boolean),
+      );
+      const log = await output(
+        deps, project, "log", `-${MAX_COMMITS}`, "--format=%H%x09%cI%x09%s", `${baseRef(project)}..HEAD`,
+      );
+      const commits: BranchCommit[] = log.split("\n").filter(Boolean).map((line) => {
+        const [sha, date, ...subject] = line.split("\t");
+        return { sha: sha.slice(0, 7), date, subject: subject.join("\t"), pushed: !unpushed.has(sha) };
+      });
       return {
-        behind: Number(await output(deps, project, "rev-list", "--count", `HEAD..${baseRef(project)}`)),
-        dirty: (await output(deps, project, "status", "--porcelain")) !== "",
+        head,
+        ahead: await count(`${baseRef(project)}..HEAD`),
+        behind: await count(`HEAD..${baseRef(project)}`),
+        unpushed: unpushed.size,
+        /** Someone else has pushed to the branch. */
+        diverged: remote !== null && remote !== head && (!known || (await count(`HEAD..${remote}`)) > 0),
+        files: await changedFiles(deps.sandbox, id),
+        merging: await isMerging(deps.sandbox, id),
+        commits,
       };
     });
-    const pullRequest = await deps.app.findPullRequest(userToken, project.repository, project.workingBranch);
-    return { ...local, baseBranch: project.baseBranch, pullRequest };
+    return {
+      ...local,
+      baseBranch: project.baseBranch,
+      branch: project.workingBranch,
+      pushed: remote !== null,
+      pullRequest,
+    };
   });
 }
 
-/** Merges the latest base branch. Uncommitted changes are set aside and put back, once the user agrees. */
-export function updateBranch(deps: PublishDeps, project: Project, author: Author, confirmed: boolean) {
+const TEMPLATE_SCRIPT = `
+for file in .github/pull_request_template.md .github/PULL_REQUEST_TEMPLATE.md pull_request_template.md PULL_REQUEST_TEMPLATE.md docs/pull_request_template.md; do
+  if [ -f "$file" ]; then head -c 4000 "$file"; break; fi
+done
+`;
+
+/** What the branch and the checkout hold that the base branch does not, for writing about it. */
+export function describeWork(deps: PublishDeps, project: Project) {
+  return onWorkingBranch(deps.sandbox, project, async () => {
+    const id = project.workspace ?? project.id;
+    const sh = async (script: string) => (await run(deps.sandbox, id, ["sh", "-c", script])).stdout.toString().trim();
+    const known = await succeeds(deps, project, "rev-parse", "--quiet", "--verify", baseRef(project));
+    const committed = known
+      ? await output(deps, project, "diff", "--no-ext-diff", "--no-textconv", `${baseRef(project)}...HEAD`)
+      : "";
+    const commits = known ? await output(deps, project, "log", "-30", "--format=- %s", `${baseRef(project)}..HEAD`) : "";
+    const uncommitted = await sh(DIFF_SCRIPT);
+    return { diff: [committed, uncommitted].filter(Boolean).join("\n"), commits, template: await sh(TEMPLATE_SCRIPT) };
+  });
+}
+
+/**
+ * After a merge: moves the working branch to the latest base branch, and removes the merged branch on
+ * GitHub so that the next push is not refused. Nothing that is not merged is lost.
+ */
+export function startFresh(deps: PublishDeps, project: Project) {
+  return onGitHub(deps, project, async (repository, userToken) => {
+    if (project.workingBranch === repository.defaultBranch || project.workingBranch === project.baseBranch) {
+      throw new ChangesError(`Plenum does not reset ${project.workingBranch}.`);
+    }
+    const [pullRequest, remote] = await Promise.all([
+      deps.app.findPullRequest(userToken, project.repository, project.workingBranch),
+      deps.app.branchHead(userToken, project.repository, project.workingBranch),
+    ]);
+    if (pullRequest?.state !== "merged") throw new ChangesError("The pull request is not merged.");
+    await onWorkingBranch(deps.sandbox, project, async () => {
+      if (await output(deps, project, "status", "--porcelain")) {
+        throw new ChangesError("Commit or discard your changes first.");
+      }
+      if ((await output(deps, project, "rev-parse", "HEAD")) !== pullRequest.sha) {
+        throw new ChangesError("The branch has commits that were not merged. Push them and open a new pull request.");
+      }
+      await fetchBase(deps, project, repository);
+      await output(deps, project, "reset", "--quiet", "--hard", baseRef(project));
+    });
+    // Left alone when someone added to it after the merge.
+    if (remote === pullRequest.sha) await deps.app.deleteBranch(userToken, project.repository, project.workingBranch);
+    await deps.db.update(agentCommits).set({ pullRequest: null })
+      .where(and(eq(agentCommits.projectId, project.id), eq(agentCommits.branch, project.workingBranch)));
+  });
+}
+
+/**
+ * Merges the latest base branch. Uncommitted changes are set aside and put back, once the user agrees.
+ * A merge with conflicts is undone, unless `keepConflicts` asks for the markers, to have them resolved.
+ */
+export function updateBranch(
+  deps: PublishDeps, project: Project, author: Author, confirmed: boolean, keepConflicts = false,
+) {
   return onGitHub(deps, project, (repository) =>
     onWorkingBranch(deps.sandbox, project, async () => {
-      if (!confirmed && (await output(deps, project, "status", "--porcelain"))) {
+      const dirty = await output(deps, project, "status", "--porcelain");
+      if (keepConflicts && dirty) throw new ChangesError("Commit or discard your changes first.");
+      if (!confirmed && dirty) {
         throw new ChangesError("There are uncommitted changes. Confirm the update.");
       }
       await fetchBase(deps, project, repository);
@@ -101,10 +201,13 @@ export function updateBranch(deps: PublishDeps, project: Project, author: Author
         ...asAuthor(author), ...GIT, "merge", "--quiet", "--no-edit", "--autostash", baseRef(project),
       ]);
       if (merge.exitCode !== 0) {
+        const files = (await output(deps, project, "diff", "--name-only", "--diff-filter=U")).split("\n").filter(Boolean);
+        if (files.length && keepConflicts) return { conflicts: true, files };
         // Restores the autostash too. Fails harmlessly when the merge never started.
         await deps.sandbox.exec(project.workspace ?? project.id, [...GIT, "merge", "--abort"]);
         const reason = merge.stdout.toString().trim() || merge.stderr.toString().trim();
-        throw new ChangesError(`Could not update from ${project.baseBranch}; nothing changed.\n${reason}`);
+        const hint = files.length ? `\nIn conflict: ${files.join(", ")}` : "";
+        throw new ChangesError(`Could not update from ${project.baseBranch}; nothing changed.\n${reason}${hint}`);
       }
       return { conflicts: (await output(deps, project, "diff", "--name-only", "--diff-filter=U")) !== "" };
     }));
@@ -118,16 +221,36 @@ export function pushBranch(deps: PublishDeps, project: Project, attempt = 0) {
     }
     return onWorkingBranch(deps.sandbox, project, async () => {
       const head = await output(deps, project, "rev-parse", "HEAD");
+      const ahead = await deps.sandbox.exec(project.workspace ?? project.id, [
+        ...GIT, "rev-list", "--count", `${baseRef(project)}..HEAD`,
+      ]);
+      if (ahead.exitCode === 0 && ahead.stdout.toString().trim() === "0") {
+        throw new ChangesError("There is nothing to push yet. Commit your changes first.");
+      }
       // Recorded first: CI can report before the push returns.
       await recordCommit(deps.db, project, head, attempt);
       await withToken(
         deps,
         deps.app.createPushToken(repository.installationId, repository.id),
         { projectId: project.workspace ?? project.id, script: PUSH_SCRIPT, args: [url(project), head, project.workingBranch] },
-      );
+      ).catch((error) => {
+        throw error instanceof ChangesError ? new ChangesError(pushProblem(error.message)) : error;
+      });
       return { commit: head.slice(0, 7) };
     });
   });
+}
+
+/** Git's refusal in plain words, where Plenum knows the cause. */
+function pushProblem(message: string) {
+  if (/without `?workflows?`? permission/i.test(message)) {
+    return "GitHub refused the push because it changes a file in .github/workflows. " +
+      "Plenum has no permission for that, on purpose. Change workflow files on GitHub, or discard that part.";
+  }
+  if (/non-fast-forward|fetch first|\[rejected\]/i.test(message)) {
+    return "GitHub has commits on this branch that this task does not have, so nothing was pushed.";
+  }
+  return message;
 }
 
 async function recordCommit(db: Db, project: Project, sha: string, attempt: number) {
@@ -150,6 +273,13 @@ export function openPullRequest(deps: PublishDeps, project: Project, title: stri
       base: project.baseBranch,
       title,
       body,
+    }).catch((error) => {
+      if (!(error instanceof GitHubRequestError)) throw error;
+      if (/No commits between|head.*invalid|Validation Failed/i.test(error.message)) {
+        throw new ChangesError(`GitHub has nothing to compare with ${project.baseBranch}. Commit and push your changes first.`);
+      }
+      if (/already exists/i.test(error.message)) throw new ChangesError("This branch already has an open pull request.");
+      throw error;
     });
     await deps.db.update(agentCommits).set({ pullRequest })
       .where(and(eq(agentCommits.projectId, project.id), eq(agentCommits.branch, project.workingBranch)));
