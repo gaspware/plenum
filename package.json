@@ -1,6 +1,6 @@
 {
   "name": "plenum",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -72,5 +72,6 @@
   },
   "engines": {
     "node": ">=22"
-  }
+  },
+  "license": "AGPL-3.0-only"
 }

@@ -1,7 +1,7 @@
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { accessRequests, users } from "@/db/schema";
+import { accessRequests, sessions, users } from "@/db/schema";
 import type { GitHubUser } from "@/lib/github";
 
 export type User = typeof users.$inferSelect;
@@ -13,6 +13,16 @@ export async function hasAccess(db: Db, user: Pick<User, "githubId" | "login" | 
   const [approved] = await db.select().from(accessRequests)
     .where(and(eq(accessRequests.githubId, user.githubId), isNotNull(accessRequests.approvedAt)));
   return Boolean(approved);
+}
+
+/**
+ * Whether work may still start unattended for this user. An unset allowlist closes sign-in, so
+ * there is nobody to have removed them.
+ */
+export async function mayRunFor(db: Db, userId: string, allowed: Set<string>) {
+  if (allowed.size === 0) return true;
+  const [user] = await db.select().from(users).where(eq(users.id, userId));
+  return Boolean(user) && hasAccess(db, user, allowed);
 }
 
 /**
@@ -54,5 +64,22 @@ export async function approveRequest(db: Db, approver: User, githubId: number) {
   if (approver.role !== "owner") return false;
   const rows = await db.update(accessRequests).set({ approvedAt: new Date() })
     .where(eq(accessRequests.githubId, githubId)).returning();
+  return rows.length > 0;
+}
+
+/** People the owner approved who are not on the allowlist, which only the server's settings can change. */
+export async function approvedPeople(db: Db, allowed: Set<string>) {
+  const rows = await db.select().from(accessRequests).where(isNotNull(accessRequests.approvedAt))
+    .orderBy(accessRequests.login);
+  return rows.filter((r) => !allowed.has(r.login.toLowerCase()));
+}
+
+/** Withdraws an approval and signs the person out. Their projects stay. */
+export async function revokeAccess(db: Db, revoker: User, githubId: number) {
+  if (revoker.role !== "owner") return false;
+  const [user] = await db.select().from(users).where(eq(users.githubId, githubId));
+  if (user?.role === "owner") return false;
+  const rows = await db.delete(accessRequests).where(eq(accessRequests.githubId, githubId)).returning();
+  if (user) await db.delete(sessions).where(eq(sessions.userId, user.id));
   return rows.length > 0;
 }

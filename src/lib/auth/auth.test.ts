@@ -8,7 +8,7 @@ import * as schema from "@/db/schema";
 import { missingSignInConfig } from "@/lib/config";
 import { GitHubAuthError, type GitHubClient, type UserTokens } from "@/lib/github";
 
-import { admit, approveRequest, hasAccess, pendingRequests } from "./access";
+import { admit, approvedPeople, approveRequest, hasAccess, mayRunFor, pendingRequests, revokeAccess } from "./access";
 import { createSession, findSessionUser } from "./session";
 import { getUserToken, ReauthRequiredError, saveUserTokens } from "./tokens";
 
@@ -41,6 +41,24 @@ beforeAll(async () => {
 beforeEach(async () => {
   await db.delete(schema.users);
   await db.delete(schema.accessRequests);
+});
+
+describe("revokeAccess", () => {
+  it("lets the owner remove an approved person, ending their sessions and unattended work", async () => {
+    const owner = (await admit(db, ada, allowed))!;
+    await admit(db, eve, allowed);
+    await approveRequest(db, owner, eve.id);
+    const member = (await admit(db, eve, allowed))!;
+    const cookie = await createSession(db, member.id);
+    expect(await approvedPeople(db, allowed)).toMatchObject([{ login: "eve" }]);
+
+    expect(await revokeAccess(db, member, eve.id)).toBe(false);
+    expect(await revokeAccess(db, owner, eve.id)).toBe(true);
+    expect(await findSessionUser(db, cookie)).toBeNull();
+    expect(await mayRunFor(db, member.id, allowed)).toBe(false);
+    expect(await mayRunFor(db, owner.id, allowed)).toBe(true);
+    expect(await admit(db, eve, allowed)).toBeNull();
+  });
 });
 
 describe("admit", () => {
