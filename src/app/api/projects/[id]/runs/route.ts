@@ -1,3 +1,4 @@
+import { findPlan } from "@/lib/plans";
 import { ownProject } from "@/lib/runs/own-project";
 import { RunActiveError, startRun } from "@/lib/runs/engine";
 import { parseMessage } from "@/lib/runs/request";
@@ -5,10 +6,20 @@ import { parseMessage } from "@/lib/runs/request";
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/runs">) {
   const own = await ownProject((await params).id);
   if (!own) return new Response("Not found", { status: 404 });
-  const input = await parseMessage(own.db, own.project.id, own.user.id, await request.json().catch(() => null));
+  const body = await request.json().catch(() => null);
+  let planId: string | undefined;
+  if (typeof body?.planId === "string") {
+    const plan = await findPlan(own.db, own.project.id, body.planId);
+    if (!plan || plan.status === "building") return new Response("That plan cannot be built now.", { status: 409 });
+    planId = plan.id;
+    body.message = `Implement the approved plan "${plan.title}":\n\n${plan.content}`;
+    body.mode = "implement";
+    body.conversationId = plan.conversationId ?? body.conversationId;
+  }
+  const input = await parseMessage(own.db, own.project.id, own.user.id, body);
   if (input instanceof Response) return input;
   try {
-    const run = await startRun({ db: own.db }, { projectId: own.project.id, userId: own.user.id, ...input });
+    const run = await startRun({ db: own.db }, { projectId: own.project.id, userId: own.user.id, ...input, planId });
     return Response.json({ runId: run.runId, conversationId: run.conversationId }, { status: 202 });
   } catch (error) {
     if (error instanceof RunActiveError) return new Response(error.message, { status: 409 });

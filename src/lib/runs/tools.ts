@@ -2,6 +2,7 @@
 import { jsonSchema, tool, type ToolSet } from "ai";
 
 import type { Slot } from "@/lib/agents/models";
+import { COMMANDS, type Mode } from "@/lib/commands";
 import { fileWindow, headTail } from "@/lib/agents/truncate";
 import type { ProjectEnv } from "@/lib/variables";
 import { fileVersion, type Sandboxes } from "@/sandbox";
@@ -46,42 +47,51 @@ const DEFINITIONS = {
     },
     ["action"],
   ),
-  delegate: define(
-    "Give a task to a sub-agent and get its summary. It sees only the task, so include all it needs.",
-    { agent: { type: "string", enum: ["scout", "builder", "reviewer"] }, task: string },
-    ["agent", "task"],
-  ),
 };
 
 type ToolName = keyof typeof DEFINITIONS;
 
 export const TOOLS: Record<Slot, ToolName[]> = {
-  orchestrator: ["delegate"],
+  orchestrator: [],
   scout: ["list", "read", "search", "git_status"],
   builder: ["list", "read", "search", "git_status", "edit", "write", "shell", "browser"],
   reviewer: ["read", "search", "shell", "git_diff", "browser"],
 };
 
-export type Mode = "plan" | "implement";
+export type { Mode };
 
-/** All a sub-agent gets in plan mode. Builder is not available at all. */
-const PLAN_TOOLS: ToolName[] = ["list", "read", "search", "git_status"];
-const PLAN_AGENTS: SubagentSlot[] = ["scout", "reviewer"];
-export const SUBAGENTS: Record<Mode, SubagentSlot[]> = { plan: PLAN_AGENTS, implement: ["scout", "builder", "reviewer"] };
+/** All a sub-agent gets under a command. Builder is not available at all. */
+const READ_TOOLS: ToolName[] = ["list", "read", "search", "git_status"];
+export const subagents = (mode: Mode): SubagentSlot[] =>
+  mode === "implement" ? ["scout", "builder", "reviewer"] : COMMANDS[mode].helpers;
+
+function orchestratorTools(mode: Mode, hasImages: boolean, buildingPlan: boolean): ToolSet {
+  const delegate = define(
+    "Start a helper on a task in its own thread. It sees only the task, so include all it needs. Its report arrives " +
+      "later as a message.",
+    {
+      agent: { type: "string", enum: subagents(mode) },
+      title: { type: "string", description: "A few words naming the piece of work." },
+      task: string,
+      thread: { type: "string", description: "An earlier thread's id, to follow up with the same helper." },
+      ...(hasImages && { images: { type: "boolean", description: "Also show the helper the user's attached images." } }),
+      ...(buildingPlan && {
+        steps: { type: "array", items: integer, description: "The plan's step numbers this finishes." },
+      }),
+    },
+    ["agent", "task"],
+  );
+  if (mode === "implement" || !COMMANDS[mode].savesPlan) return { delegate };
+  const save = define("Save the plan for the user to review.", { title: string, content: string }, ["title", "content"]);
+  return { delegate, save_plan: save };
+}
 
 /** The tools an agent is offered, and the only ones the server runs for it. */
-export function toolSet(slot: Slot, mode: Mode, hasImages = false): ToolSet {
-  if (slot === "orchestrator" && (mode === "plan" || hasImages)) {
-    const agent = { type: "string", enum: SUBAGENTS[mode] };
-    const { description } = DEFINITIONS.delegate;
-    const images: Record<string, object> = hasImages
-      ? { images: { type: "boolean", description: "Also show the sub-agent the user's attached images." } }
-      : {};
-    return { delegate: define(description as string, { agent, task: string, ...images }, ["agent", "task"]) };
-  }
+export function toolSet(slot: Slot, mode: Mode, hasImages = false, buildingPlan = false): ToolSet {
+  if (slot === "orchestrator") return orchestratorTools(mode, hasImages, buildingPlan);
   if (mode === "implement") return Object.fromEntries(TOOLS[slot].map((name) => [name, DEFINITIONS[name]]));
-  if (slot === "builder") return {};
-  return Object.fromEntries(PLAN_TOOLS.map((name) => [name, DEFINITIONS[name]]));
+  if (!subagents(mode).includes(slot)) return {};
+  return Object.fromEntries(READ_TOOLS.map((name) => [name, DEFINITIONS[name]]));
 }
 
 export function text(input: unknown, key: string, fallback?: string): string {

@@ -94,7 +94,7 @@ describe("runs", () => {
     const next = script(say("done"));
     await (await startRun({ db, sandbox, client: next.client }, { ...ids, message: "again", mode: "plan", workspaceId: null })).done;
     expect(next.requests[0].instructions).toContain("command: Tests: npm test");
-    expect(Object.keys(next.requests[0].tools!)).toEqual(["delegate"]);
+    expect(Object.keys(next.requests[0].tools!)).toEqual(["delegate", "save_plan"]);
   });
 
   const shot = { name: "shot.png", mediaType: "image/png" as const, data: "PIXELS", width: 750, height: 100 };
@@ -217,21 +217,52 @@ describe("runs", () => {
     expect(await events()).toContainEqual(expect.objectContaining({ type: "tool_result", ok: false }));
   });
 
-  it("refuses writes and tests in plan mode", async () => {
+  const PLAN = "## Goal\nGreet differently.\n\n## Steps\n1. Change the greeting.\n2. Check it.";
+  const save = (content: string) => say("", ["save_plan", { title: "Greeting", content }]);
+
+  it("changes nothing in plan mode, and saves a plan without code", async () => {
     const fake = script(
       delegate("builder"),
       delegate("scout"), edit, say("read only"),
-      delegate("reviewer"), say("", ["shell", { command: "npm test" }]), say("no tests"),
-      say("1. Change a.txt."),
+      delegate("reviewer"), save("## Steps\n1. Run\n```sh\nls\n```"), save(PLAN), say("Planned."),
     );
     const run = await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "plan it", mode: "plan" });
     await run.done;
     expect(files.get("a.txt")).toBe("hello world");
     // Only the file list for the map.
     expect(vi.mocked(sandbox.exec).mock.calls.map(([, command]) => command[1])).toEqual(["ls-files"]);
-    expect((await events()).filter((e) => e.type === "tool_result" && !e.ok)).toHaveLength(3);
+    // Builder, the scout's edit, reviewer and the plan with code.
+    expect((await events()).filter((e) => e.type === "tool_result" && !e.ok)).toHaveLength(4);
     expect(Object.keys(fake.requests[2].tools!)).toEqual(["list", "read", "search", "git_status"]);
-    expect(await events()).toContainEqual(expect.objectContaining({ type: "plan", content: "1. Change a.txt." }));
+    expect(await db.select().from(schema.plans)).toMatchObject([{ title: "Greeting", status: "draft", content: PLAN }]);
+  });
+
+  it("answers a question without offering to save a plan", async () => {
+    const fake = script(say("It is a greeting."));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "what is it?", mode: "ask" })).done;
+    expect(Object.keys(fake.requests[0].tools!)).toEqual(["delegate"]);
+  });
+
+  it("ticks a plan's steps as threads finish them, then marks it done", async () => {
+    const [plan] = await db.insert(schema.plans).values({ projectId: ids.projectId, title: "Greeting", content: PLAN })
+      .returning();
+    const step = (n: number) => say("", ["delegate", { agent: "builder", task: `step ${n}`, steps: [n] }]);
+    const fake = script(step(1), say("one"), step(2), say("two"), say("Built."));
+    await (await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "build", planId: plan.id })).done;
+    expect(await db.select().from(schema.plans)).toMatchObject([{ status: "done", doneSteps: [1, 2] }]);
+  });
+
+  it("reports a thread back, and keeps its history for a follow-up", async () => {
+    const first = script(delegate("scout"), say("Found it."), say("done"));
+    await (await startRun({ db, sandbox, client: first.client }, { ...ids, message: "look" })).done;
+    expect(JSON.stringify(first.requests[2].messages)).toContain("Report from thread");
+    const [thread] = await db.select().from(schema.threads);
+    expect((await events()).filter((e) => e.type === "thread").map((e) => e.status)).toEqual(["working", "done"]);
+    const follow = say("", ["delegate", { agent: "scout", task: "and then?", thread: thread.id }]);
+    const next = script(follow, say("More."), say("done"));
+    const { conversationId } = thread;
+    await (await startRun({ db, sandbox, client: next.client }, { ...ids, message: "more", conversationId })).done;
+    expect(await db.select().from(schema.threads)).toHaveLength(1);
   });
 
   it("shows agents where the files are, except the reviewer", async () => {
@@ -362,9 +393,9 @@ describe("messages sent during a run", () => {
     conversationId = run.conversationId;
     await run.done;
 
-    // The first call was already on its way; the sub-agent's and the next one have the instruction.
+    // The instruction is for the orchestrator; a helper keeps to the task it was given.
     expect(contents(model.requests[0])).not.toContain("use tabs");
-    expect(contents(model.requests[1])).toContain("use tabs");
+    expect(contents(model.requests[1])).not.toContain("use tabs");
     expect(contents(model.requests[2])).toContain("use tabs");
     expect(JSON.stringify(await loadHistory(db, conversationId))).toContain("use tabs");
     expect((await events()).filter((e) => e.steered)).toHaveLength(1);

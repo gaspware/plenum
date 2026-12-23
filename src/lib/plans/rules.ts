@@ -1,0 +1,31 @@
+/** What a plan is. Safe to import in the browser. */
+export const PLAN_STATUSES = ["draft", "approved", "building", "done", "dropped"] as const;
+export type PlanStatus = (typeof PLAN_STATUSES)[number];
+
+export type Plan = {
+  id: string;
+  conversationId: string | null;
+  title: string;
+  content: string;
+  status: PlanStatus;
+  /** Numbers of the steps that are finished. */
+  doneSteps: number[];
+  createdAt: string;
+  builtAt: string | null;
+};
+
+export const MAX_PLAN_CHARS = 20_000;
+export const MAX_PLAN_TITLE = 120;
+
+/** The numbered items under the Steps heading. */
+export function planSteps(content: string) {
+  const section = /^#{1,3}\s*Steps\b.*$([\s\S]*?)(?=^#{1,3}\s|(?![\s\S]))/im.exec(content)?.[1] ?? "";
+  return [...section.matchAll(/^(\d+)[.)]\s+(.+)$/gm)].map((m) => ({ number: Number(m[1]), text: m[2].trim() }));
+}
+
+/** Why a plan cannot be saved by an agent, or undefined. */
+export function planProblem(title: string, content: string) {
+  if (!title.trim() || !content.trim()) return "A plan needs a title and content.";
+  if (content.length > MAX_PLAN_CHARS) return `A plan may be at most ${MAX_PLAN_CHARS} characters. Shorten it.`;
+  if (/^\s*(```|~~~)/m.test(content)) return "A plan holds no code blocks. Describe the steps in words and save it again.";
+}

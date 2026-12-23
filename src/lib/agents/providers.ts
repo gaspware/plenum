@@ -4,6 +4,8 @@ import type { Provider } from "./models";
 export const PROVIDER_INFO: Record<Provider, { label: string; keyUrl?: string }> = {
   anthropic: { label: "Anthropic", keyUrl: "https://console.anthropic.com/settings/keys" },
   openai: { label: "OpenAI", keyUrl: "https://platform.openai.com/api-keys" },
+  google: { label: "Google", keyUrl: "https://aistudio.google.com/apikey" },
+  mistral: { label: "Mistral", keyUrl: "https://console.mistral.ai/api-keys" },
   openrouter: { label: "OpenRouter", keyUrl: "https://openrouter.ai/settings/keys" },
   "openai-compatible": { label: "OpenAI-compatible API" },
   ollama: { label: "Ollama" },

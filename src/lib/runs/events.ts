@@ -3,19 +3,24 @@ import { and, asc, desc, eq, gt } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { runEvents } from "@/db/schema";
+import type { Mode } from "@/lib/commands";
 import type { Slot } from "@/lib/agents/models";
 import type { ImageInfo } from "@/lib/images/shared";
 import type { Kind } from "@/lib/memory/rules";
 
 import type { FileChange } from "./checkpoints";
 
-export type Speaker = { agent: string; slot: Slot; model: string };
+/** `threadId` marks what a helper did in its own thread. */
+export type Speaker = { agent: string; slot: Slot; model: string; threadId?: string };
+export type ThreadStatus = "working" | "needs_you" | "done" | "failed" | "stopped";
 
 export type RunEvent =
   /** `steered`: added while the run was already going. */
-  | { type: "user"; text: string; mode?: "plan" | "implement"; images?: ImageInfo[]; steered?: boolean }
-  /** The result of a plan-mode run, for the user to edit and approve. */
-  | { type: "plan"; content: string }
+  | { type: "user"; text: string; mode?: Mode; images?: ImageInfo[]; steered?: boolean }
+  /** An agent saved a plan, for the user to edit and approve. */
+  | { type: "plan"; planId: string; title: string; content: string }
+  /** A helper's thread started or changed state. */
+  | { type: "thread"; threadId: string; title: string; slot: Slot; status: ThreadStatus }
   | ({ type: "text"; text: string } & Speaker)
   | ({ type: "tool"; tool: string; input: string } & Speaker)
   | ({ type: "tool_result"; ok: boolean; output: string } & Speaker)
@@ -36,7 +41,7 @@ export type Partial = (Speaker & { text: string }) | null;
 
 /** A message waiting for a run. See followups.ts. */
 export type QueuedItem = {
-  id: string; kind: "steer" | "next"; text: string; mode: "plan" | "implement"; imageIds: string[]; held: boolean;
+  id: string; kind: "steer" | "next"; text: string; mode: Mode; imageIds: string[]; held: boolean;
 };
 
 export type Message = { event: StoredEvent } | { partial: Partial } | { queue: QueuedItem[] };

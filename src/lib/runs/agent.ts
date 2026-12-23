@@ -1,10 +1,11 @@
 /** One agent's loop: model step, tools, repeat until it answers without calling a tool. */
 import type { ModelMessage, ToolResultPart, ToolSet } from "ai";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { projects } from "@/db/schema";
+import { projects, threads } from "@/db/schema";
 import { countSubagentCall } from "@/lib/agents/budget";
+import { COMMANDS } from "@/lib/commands";
 import { callAgent, MissingKeyError } from "@/lib/agents/call";
 import { getCredential } from "@/lib/agents/keys";
 import type { ModelClient } from "@/lib/agents/client";
@@ -20,11 +21,14 @@ import { visionOf } from "@/lib/agents/vision";
 import { browse, type Screenshot } from "@/lib/browser";
 import type { McpRun } from "@/lib/mcp";
 import { REMEMBER, remember } from "@/lib/memory";
+import { createPlan, tickSteps, updatePlan } from "@/lib/plans";
+import { planProblem } from "@/lib/plans/rules";
 
-import { emit, setPartial, type Speaker } from "./events";
+import { emit, setPartial, type Speaker, type ThreadStatus } from "./events";
 import { waitNotice } from "./waiting";
 import { appendHistory } from "./history";
-import { runTool, SUBAGENTS, text, toolSet, type Mode, type SubagentSlot, type Workspace } from "./tools";
+import { closeThread, copyCheckout, openThread, type LiveThread } from "./threads";
+import { runTool, subagents, text, toolSet, type Mode, type SubagentSlot, type Workspace } from "./tools";
 
 export type RunContext = {
   unattended?: boolean;
@@ -54,32 +58,71 @@ export type RunContext = {
   /** Everything added so far, and how much of it the orchestrator has in its history. */
   steered: ModelMessage[];
   delivered: number;
+  team: Team;
+  /** The plan this run builds. */
+  planId?: string;
+  /** Set for a helper. */
+  thread?: { id: string; live: LiveThread; save: (messages: ModelMessage[]) => Promise<unknown> };
 };
+
+/** What a run's agents share about its threads. */
+export type Team = {
+  running: Map<string, Promise<void>>;
+  /** Finished threads the orchestrator has not heard about. */
+  reports: string[];
+  /** The builder working in the checkout itself; a second one gets a copy. */
+  writer?: string;
+  /** A failure that ends the run, such as a spent budget. */
+  fatal?: unknown;
+  savedPlan?: string;
+};
+
+export const newTeam = (): Team => ({ running: new Map(), reports: [] });
+
+const MAX_THREADS = 2;
+/** Past this a follow-up starts over, rather than resend a long history. */
+const MAX_THREAD_HISTORY = 200_000;
+const WAIT_MS = 500;
+
+const BLOCKED = " If you cannot go on without an answer from the user, end with a line starting NEEDS YOU: and the question.";
 
 const INSTRUCTIONS: Record<Slot, string> = {
   orchestrator:
-    "You lead a coding task in a Git repository. You cannot touch files yourself: delegate to scout (read-only " +
-    "exploration), builder (changes) and reviewer (checks the diff and runs tests). After builder changes files, " +
-    "delegate to reviewer. Do not commit or push. Answer the user briefly when the task is done.",
-  scout: "Explore the repository to answer the task. Do not change anything. Reply with a short summary.",
-  builder: "Implement the task in the repository. Do not commit or push. Reply with a short summary of the changes.",
+    "You lead a coding task in a Git repository, and do as little as possible yourself: plan, delegate and judge " +
+    "the reports. You cannot read, change or run files. Helpers do that, each in a thread of its own: scout reads " +
+    "and searches, builder makes every change however small, reviewer checks a wide or risky change (not a routine " +
+    "one, unless the user asks). Say what to achieve and where, and leave the code to builder. Answer what you " +
+    "already can without a helper. Use one thread at a time; two only for clearly independent work. To follow up " +
+    "with a helper, pass its thread id, so it need not start over. After delegating, end your turn: the report " +
+    "arrives as a message. Do not commit or push. Answer the user briefly when the task is done.",
+  scout: "Explore the repository to answer the task. Do not change anything. Reply with a short summary." + BLOCKED,
+  builder:
+    "Implement the task in the repository. Do not commit or push. Reply with a short summary of the changes." + BLOCKED,
   reviewer:
     "Check the uncommitted changes against the task and run the project's tests. Do not edit files or commit. " +
-    "Reply with a short report that includes the test result.",
+    "Reply with a short report that includes the test result." + BLOCKED,
 };
 
-const PLAN_ROLES: Partial<Record<Slot, string>> = {
-  orchestrator:
-    "You are planning a coding task in a Git repository; nothing may be changed. You cannot touch files yourself: " +
-    "delegate to scout or reviewer, which can only read. Answer with a plan the user can edit and approve: the " +
-    "steps, the files involved and how to verify the result.",
+const READ_ONLY_ROLES: Partial<Record<Slot, string>> = {
   reviewer: "Read the code the task concerns and report risks and what to test. You cannot run tests or change files.",
 };
+
+/** Runs the orchestrator, and leaves no thread working behind it. */
+export async function runLead(context: RunContext, messages: ModelMessage[]) {
+  try {
+    return await runAgent(context, "orchestrator", messages);
+  } finally {
+    for (const id of context.team.running.keys()) openThread(id, context.conversationId).controller.abort();
+    await Promise.allSettled(context.team.running.values());
+  }
+}
 
 /** Returns the agent's final answer. The orchestrator passes and persists its history. */
 export async function runAgent(context: RunContext, slot: Slot, messages: ModelMessage[]): Promise<string> {
   const { db, projectId, userId, runId, conversationId, signal, mode } = context;
-  const role = (mode === "plan" && PLAN_ROLES[slot]) || INSTRUCTIONS[slot];
+  const root = slot === "orchestrator";
+  const role = mode === "implement" ? INSTRUCTIONS[slot]
+    : root ? COMMANDS[mode].role : READ_ONLY_ROLES[slot] ?? INSTRUCTIONS[slot];
   let instructions = assembleInstructions(role, slot, context.settings, context.repoFile, context.notes);
   // The reviewer starts from the diff.
   if (context.repoMap && slot !== "reviewer") instructions += `\n\n${mapInstructions(context.repoMap)}`;
@@ -87,7 +130,9 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
   // Scout only reads, and what it reads is the least trusted. Plan mode changes nothing.
   const memory: ToolSet = mode === "implement" && slot !== "scout" ? { remember: REMEMBER } : {};
   // Images can arrive mid-run, which changes what delegate accepts.
-  const toolsNow = () => ({ ...toolSet(slot, mode, Boolean(context.images)), ...memory, ...external });
+  const toolsNow = () => ({
+    ...toolSet(slot, mode, Boolean(context.images), Boolean(context.planId)), ...memory, ...external,
+  });
   let tools = toolsNow();
   // It only delegates, so it needs to know what its sub-agents can reach. Names are enough for that.
   const reachable = slot === "orchestrator" ? context.mcp?.names(mode) : undefined;
@@ -116,27 +161,35 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         "Secret values appear to you as [secret NAME]. Use them by variable name, and never write them into files.";
     }
   }
-  const root = slot === "orchestrator";
-  // A sub-agent's task was written with the earlier instructions in mind.
-  let seen = root ? context.delivered : context.steered.length;
+  if (root && context.planId) {
+    instructions += "\nYou are building the approved plan. Give each delegate call the numbers of the steps it finishes.";
+  }
+  let seen = context.delivered;
   // Only the newest screenshot is sent as pixels; earlier ones stay in the messages as a line of text.
   let shot: Attachment | undefined;
 
   for (;;) {
     signal.throwIfAborted();
-    await context.steer();
-    const added = context.steered.slice(seen);
-    if (added.length) {
-      seen = context.steered.length;
-      messages = [...messages, ...added];
-      if (root) {
+    if (root) {
+      if (context.team.fatal) throw context.team.fatal;
+      await context.steer();
+      const added = context.steered.slice(seen);
+      if (added.length) {
+        seen = context.steered.length;
+        messages = [...messages, ...added];
         await appendHistory(db, conversationId, added);
         context.delivered = seen;
       }
+    } else {
+      // What the user wrote to this thread.
+      const told = context.thread!.live.mailbox.splice(0);
+      for (const content of told) messages = [...messages, { role: "user", content }];
     }
     tools = toolsNow();
     const agent = (await getAgentSlots(db, projectId, userId)).find((s) => s.slot === slot)!;
-    const speaker: Speaker = { agent: agent.name, slot, model: `${agent.provider}/${agent.model}` };
+    const speaker: Speaker = {
+      agent: agent.name, slot, model: `${agent.provider}/${agent.model}`, threadId: context.thread?.id,
+    };
     let streamed = "";
     let retried: Promise<void> | undefined;
     let response;
@@ -152,7 +205,8 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         abortSignal: signal,
         onText: (delta) => {
           streamed += delta;
-          setPartial(conversationId, { ...speaker, text: streamed });
+          // Only the orchestrator streams: threads working at once would overwrite each other.
+          if (root) setPartial(conversationId, { ...speaker, text: streamed });
         },
         onWait: context.unattended ? undefined : async () => {
           streamed = "";
@@ -194,6 +248,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
       let captured: (Screenshot & { imageId: string }) | undefined;
       try {
         if (toolName === "delegate" && root) output = await delegate(context, input);
+        else if (toolName === "save_plan" && tools.save_plan) output = await savePlan(context, input);
         else if (toolName === "remember" && tools.remember) {
           saved = await remember(db, projectId, agent.name, input, context.saves);
           output = "Saved.";
@@ -258,13 +313,55 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
       });
     }
     messages = [...messages, ...step];
-    if (root) await appendHistory(db, conversationId, step);
+    if (root) {
+      await appendHistory(db, conversationId, step);
+      const { team } = context;
+      if (team.running.size || team.reports.length) {
+        await waitForThreads(context, seen);
+        const reports = team.reports.splice(0);
+        if (reports.length) {
+          const added: ModelMessage[] = [{ role: "user", content: reports.join("\n\n") }];
+          messages = [...messages, ...added];
+          await appendHistory(db, conversationId, added);
+        }
+        continue;
+      }
+    } else await context.thread!.save(messages);
     if (response.toolCalls.length === 0) {
       // Instructions that arrived during the final answer are still part of this run.
       if (root) await context.steer();
-      if (!root || context.steered.length === seen) return response.text;
+      if (root ? context.steered.length === seen : !context.thread!.live.mailbox.length) return response.text;
     }
   }
+}
+
+/** Until a thread reports or the user writes: asking the model meanwhile would only cost tokens. */
+async function waitForThreads(context: RunContext, seen: number) {
+  const { team, signal } = context;
+  while (team.running.size && !team.reports.length && !team.fatal) {
+    signal.throwIfAborted();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([...team.running.values(), new Promise((done) => (timer = setTimeout(done, WAIT_MS)))]);
+    clearTimeout(timer);
+    await context.steer();
+    if (context.steered.length > seen) return;
+  }
+  signal.throwIfAborted();
+  if (team.fatal) throw team.fatal;
+}
+
+async function savePlan(context: RunContext, input: unknown) {
+  const { db, projectId, conversationId, team } = context;
+  const { scrub } = await projectEnv(db, projectId);
+  const title = redact(scrub(text(input, "title")));
+  const content = redact(scrub(text(input, "content")));
+  const problem = planProblem(title, content);
+  if (problem) throw new Error(problem);
+  const plan = (team.savedPlan && await updatePlan(db, projectId, team.savedPlan, { title, content })) ||
+    await createPlan(db, projectId, conversationId, title, content);
+  team.savedPlan = plan.id;
+  await emit(db, conversationId, { type: "plan", planId: plan.id, title: plan.title, content });
+  return "Saved.";
 }
 
 async function sees(db: Db, userId: string, target: Target) {
@@ -272,20 +369,83 @@ async function sees(db: Db, userId: string, target: Target) {
   return Boolean(credential) && (await visionOf(target, credential!)) === true;
 }
 
+/** Starts a helper's thread and returns at once. Its report reaches the orchestrator when it ends. */
 async function delegate(context: RunContext, input: unknown) {
+  const { db, projectId, conversationId, team, mode } = context;
   const slot = text(input, "agent") as SubagentSlot;
-  if (!SUBAGENTS[context.mode].includes(slot)) throw new Error(`No sub-agent "${slot}" in ${context.mode} mode`);
+  if (!subagents(mode).includes(slot)) throw new Error(`No sub-agent "${slot}" for /${mode}`);
   const task = text(input, "task");
-  await countSubagentCall(context.db, context.runId);
-  try {
-    const images = (input as { images?: unknown }).images === true ? context.images : undefined;
-    const content = images ? [{ type: "text" as const, text: task }, ...images.map(imageReference)] : task;
-    return capSummary(await runAgent(context, slot, [{ role: "user", content }]));
-  } catch (error) {
-    // Only this agent is unavailable; say so and let the orchestrator carry on.
-    if (error instanceof MissingKeyError) {
-      await emit(context.db, context.conversationId, { type: "notice", text: error.message });
+  const asked = input as { thread?: unknown; images?: unknown; steps?: unknown };
+  let earlier: typeof threads.$inferSelect | undefined;
+  if (typeof asked.thread === "string" && asked.thread) {
+    if (/^[0-9a-f-]{36}$/i.test(asked.thread)) {
+      [earlier] = await db.select().from(threads)
+        .where(and(eq(threads.id, asked.thread), eq(threads.conversationId, conversationId)));
     }
-    throw error;
+    if (!earlier || earlier.slot !== slot) throw new Error(`There is no ${slot} thread "${asked.thread}".`);
+    if (team.running.has(earlier.id)) throw new Error("That thread is still working. Wait for its report.");
   }
+  if (team.running.size >= MAX_THREADS) throw new Error("Two threads are already working. Wait for a report.");
+  await countSubagentCall(db, context.runId);
+  const { scrub } = await projectEnv(db, projectId);
+  const title = redact(scrub(earlier?.title ?? text(input, "title", task))).slice(0, 80);
+  const thread = earlier ?? (await db.insert(threads).values({ conversationId, slot, title }).returning())[0];
+  const images = asked.images === true ? context.images : undefined;
+  const content = images ? [{ type: "text" as const, text: task }, ...images.map(imageReference)] : task;
+  const kept = earlier && JSON.stringify(earlier.messages).length < MAX_THREAD_HISTORY
+    ? earlier.messages as ModelMessage[] : [];
+  const messages: ModelMessage[] = [...kept, { role: "user", content }];
+  const steps = Array.isArray(asked.steps) ? asked.steps.filter((n): n is number => Number.isInteger(n)) : [];
+  const copy = slot === "builder" && team.writer
+    ? await copyCheckout(context.sandbox, context.workspace, thread.id) : undefined;
+  if (slot === "builder" && !copy) team.writer = thread.id;
+  const live = openThread(thread.id, conversationId);
+  const child: RunContext = {
+    ...context,
+    sandbox: copy?.sandbox ?? context.sandbox,
+    signal: AbortSignal.any([context.signal, live.controller.signal]),
+    thread: {
+      id: thread.id, live,
+      save: (history) => db.update(threads).set({ messages: redactDeep(history) }).where(eq(threads.id, thread.id)),
+    },
+  };
+  const announce = (status: ThreadStatus) =>
+    emit(db, conversationId, { type: "thread", threadId: thread.id, title, slot, status });
+  await announce("working");
+
+  const work = async () => {
+    let status: ThreadStatus = "done";
+    let report: string;
+    try {
+      report = capSummary(await runAgent(child, slot, messages));
+      if (/^NEEDS YOU:/m.test(report)) status = "needs_you";
+    } catch (error) {
+      status = live.controller.signal.aborted ? "stopped" : "failed";
+      report = status === "stopped" ? "The user stopped this thread."
+        : error instanceof Error ? error.message : String(error);
+      // Stop, budgets and provider failures end the run.
+      const fatal = error instanceof Error && ["BudgetError", "ProviderError"].includes(error.name);
+      if (context.signal.aborted || (fatal && !live.controller.signal.aborted)) team.fatal ??= error;
+      // Only this agent is unavailable; say so and let the orchestrator carry on.
+      if (error instanceof MissingKeyError) await emit(db, conversationId, { type: "notice", text: error.message });
+    }
+    try {
+      if (copy) report += await copy.merge();
+    } catch (error) {
+      status = "failed";
+      report += `\nIts changes could not be brought back: ${(error as Error).message}`;
+    }
+    if (status === "done" && context.planId && steps.length) await tickSteps(db, projectId, context.planId, steps);
+    await announce(status);
+    team.reports.push(`[Report from thread ${thread.id}, ${slot} "${title}", ${status}]\n${redact(scrub(report))}`);
+  };
+  team.running.set(thread.id, work()
+    .catch((error: unknown) => void (team.fatal ??= error))
+    .finally(async () => {
+      await copy?.remove();
+      closeThread(thread.id);
+      if (team.writer === thread.id) team.writer = undefined;
+      team.running.delete(thread.id);
+    }));
+  return `Started thread ${thread.id} (${title}). Its report follows when it is done.`;
 }

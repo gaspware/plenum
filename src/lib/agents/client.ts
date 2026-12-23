@@ -1,4 +1,6 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
+import { createGoogle } from "@ai-sdk/google";
+import { createMistral } from "@ai-sdk/mistral";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
@@ -50,6 +52,8 @@ function languageModel({ provider, model }: Target, apiKey: string, endpoint?: s
   }
   if (provider === "anthropic") return createAnthropic({ apiKey })(model);
   if (provider === "openai") return createOpenAI({ apiKey })(model);
+  if (provider === "google") return createGoogle({ apiKey })(model);
+  if (provider === "mistral") return createMistral({ apiKey })(model);
   const baseURL = process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1";
   return createOpenAICompatible({ name: "openrouter", baseURL, apiKey, includeUsage: true })(model);
 }
@@ -83,10 +87,11 @@ function caching({ provider, model }: Target, cache?: boolean, instructions?: st
 }
 
 /** The agent's effort and speed, in each provider's own words. */
-function tuning({ provider, effort, fast }: Target): Record<string, string | { effort: string }> {
+function tuning({ provider, effort, fast }: Target): Record<string, string | { effort: string } | { thinkingLevel: string }> {
   if (provider === "anthropic") return { ...(effort && { effort }), ...(fast && { speed: "fast" }) };
   if (provider === "openai") return { ...(effort && { reasoningEffort: effort }), ...(fast && { serviceTier: "fast" }) };
   if (!effort || isLocalProvider(provider)) return {};
+  if (provider === "google") return { thinkingConfig: { thinkingLevel: effort } };
   return provider === "openrouter" ? { reasoning: { effort } } : { reasoningEffort: effort };
 }
 

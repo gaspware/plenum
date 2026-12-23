@@ -5,6 +5,7 @@ import { and, asc, eq, isNotNull } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import { conversations, projects, queuedMessages, runs, workspaces, type PendingPull } from "@/db/schema";
+import type { Mode } from "@/lib/commands";
 import { redact } from "@/lib/agents/redact";
 import { preparePull, type PullDeps } from "@/lib/issues/branch";
 import { saveImages, type Upload } from "@/lib/images";
@@ -33,7 +34,7 @@ export async function enqueue(
   deps: QueueDeps,
   projectId: string,
   input: {
-    conversationId?: string; message: string; mode: "plan" | "implement"; kind: "steer" | "next";
+    conversationId?: string; message: string; mode: Mode; kind: "steer" | "next";
     images: Upload[]; imageIds: string[];
   },
 ) {

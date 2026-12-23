@@ -2,6 +2,7 @@
 import type { Db } from "@/db";
 import { getCredential } from "@/lib/agents/keys";
 import { getAgentSlots } from "@/lib/agents/slots";
+import { isMode } from "@/lib/commands";
 import { visionOf } from "@/lib/agents/vision";
 import { parseUploads } from "@/lib/images";
 import { MAX_IMAGES } from "@/lib/images/shared";
@@ -19,7 +20,7 @@ export async function parseMessage(db: Db, projectId: string, userId: string, bo
   const message = written || (images.length ? "See the attached image." : "");
   if (!message || message.length > MAX_MESSAGE) return new Response("Invalid message", { status: 400 });
   const mode = body?.mode ?? "implement";
-  if (mode !== "plan" && mode !== "implement") return new Response("Invalid mode", { status: 400 });
+  if (!isMode(mode)) return new Response("Invalid mode", { status: 400 });
   const conversationId = typeof body?.conversationId === "string" ? body.conversationId : undefined;
   if (images.length + imageIds.length > 0) {
     const slots = await getAgentSlots(db, projectId, userId);
@@ -29,5 +30,5 @@ export async function parseMessage(db: Db, projectId: string, userId: string, bo
       return new Response(`${name} uses ${model}, which can’t see images.`, { status: 422 });
     }
   }
-  return { message, mode: mode as "plan" | "implement", conversationId, images, imageIds };
+  return { message, mode, conversationId, images, imageIds };
 }

@@ -17,7 +17,7 @@ type Props = {
 const label = (item: QueuedItem) => {
   if (item.held) return "Paused";
   if (item.kind === "steer") return "Next step";
-  return item.mode === "plan" ? "Then plan" : "After this run";
+  return item.mode === "implement" ? "After this run" : `Then /${item.mode}`;
 };
 
 export function Queue({ items, running, onSend, onEdit, onRemove }: Props) {

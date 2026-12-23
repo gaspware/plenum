@@ -22,12 +22,13 @@ import { MAX_IMAGES } from "@/lib/images/shared";
 import { findMentions, MAX_MENTIONS } from "@/lib/ui/file-mentions";
 import { projectEnv } from "@/lib/variables";
 import { recordAudit } from "@/lib/audit";
+import { closeBuild, updatePlan } from "@/lib/plans";
 import { createConversation, checkoutOf, planWorkspace, prepareCheckout, type CloneDeps } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
 import { sandboxConfig } from "@/sandbox/config";
 import { markBusy } from "@/sandbox/limit";
 
-import { runAgent, type RunContext } from "./agent";
+import { newTeam, runLead, type RunContext } from "./agent";
 import { closeCheckpoint, takeCheckpoint } from "./checkpoints";
 import { emit } from "./events";
 import { waitNotice } from "./waiting";
@@ -134,6 +135,8 @@ export async function startRun(
     /** For a new conversation; defaults to the start of the message. */
     title?: string;
     images?: Upload[];
+    /** The approved plan this run builds. */
+    planId?: string;
     /** Images from earlier in the conversation, to show again, as when a plan is approved. */
     imageIds?: string[];
     /** Caps this run alone, within the project's limits. */
@@ -161,7 +164,7 @@ export async function startRun(
     context = {
       db, sandbox, client, projectId, workspace, userId, mode, settings: project.instructions,
       runId: run.id, conversationId: conversation.id, signal: controller.signal, saves: { count: 0 },
-      steer: () => steer(context), steered: [], delivered: 0,
+      steer: () => steer(context), steered: [], delivered: 0, team: newTeam(), planId: input.planId,
       unattended: deps.unattended ?? deps.quiet,
     };
     const attached = [
@@ -196,7 +199,8 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     await prepareCheckout(db, await checkoutOf(db, project, workspace), cloneDeps);
     signal.throwIfAborted();
     await sandbox.ensure(workspace);
-    // Plan mode cannot change files.
+    if (context.planId) await updatePlan(db, projectId, context.planId, { status: "building", doneSteps: [] });
+    // Commands cannot change files.
     if (context.mode === "implement") {
       checkpoint = await takeCheckpoint(sandbox, workspace, runId).catch((error: Error) => {
         console.error("No checkpoint for this run:", error.message);
@@ -218,8 +222,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     context.repoMap = await loadRepoMap(context);
     context.notes = await notePrompt(db, projectId);
     context.mcp = await openMcp(db, projectId);
-    const answer = await runAgent(context, "orchestrator", await loadHistory(db, conversationId));
-    if (context.mode === "plan") await emit(db, conversationId, { type: "plan", content: redact((await projectEnv(db, projectId)).scrub(answer)) });
+    await runLead(context, await loadHistory(db, conversationId));
     signal.throwIfAborted();
     await after?.(signal);
   } catch (error) {
@@ -232,6 +235,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     }
   }
   await context.mcp?.close();
+  if (context.planId) await closeBuild(db, projectId, context.planId, status === "done");
   // Kept for the next run if this one ended before the orchestrator read them.
   const unread = context.steered.slice(context.delivered);
   if (unread.length) await appendHistory(db, conversationId, unread);
@@ -239,12 +243,12 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
   // A plan waits for approval, so nothing should run over it.
-  if (status !== "done" || context.mode === "plan") await holdQueued(db, projectId, workspace);
+  if (status !== "done" || context.team.savedPlan) await holdQueued(db, projectId, workspace);
   // The next message starts by itself; its end is the one worth an alert.
   else if (await hasWaiting(db, projectId, workspace)) return;
   // Whoever stopped a run already knows.
   if (quiet || status === "stopped") return;
-  const alert = status === "failed" ? "failed" : context.mode === "plan" ? "plan" : "finished";
+  const alert = status === "failed" ? "failed" : context.team.savedPlan ? "plan" : "finished";
   alertInBackground(db, { projectId, conversationId, alert });
 }
 
