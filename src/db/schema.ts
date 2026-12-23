@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { InstructionSettings } from "../lib/agents/instructions";
 import type { Mode } from "@/lib/commands";
@@ -39,6 +39,26 @@ export const githubTokens = pgTable("github_tokens", {
   refreshExpiresAt: timestamp({ withTimezone: true }).notNull(),
 });
 
+/**
+ * A GitLab or Gitea account a user connected. Sign-in stays with GitHub. Token columns are encrypted
+ * with APP_ENCRYPTION_KEY.
+ */
+export const forgeAccounts = pgTable(
+  "forge_accounts",
+  {
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    forge: text().notNull(),
+    externalId: bigint({ mode: "number" }).notNull(),
+    login: text().notNull(),
+    accessToken: text().notNull(),
+    refreshToken: text().notNull(),
+    accessExpiresAt: timestamp({ withTimezone: true }).notNull(),
+    refreshExpiresAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  // One Plenum user per account, so that a comment there is one person's.
+  (t) => [primaryKey({ columns: [t.userId, t.forge] }), unique().on(t.forge, t.externalId)],
+);
+
 /** GitHub users who are not on the allowlist, waiting for or given the owner's approval. */
 export const accessRequests = pgTable("access_requests", {
   githubId: bigint({ mode: "number" }).primaryKey(),
@@ -72,6 +92,8 @@ export const projects = pgTable("projects", {
   id: id(),
   userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
   repository: text().notNull(),
+  /** Where the repository lives: github, gitlab or gitea. */
+  forge: text().notNull().default("github"),
   baseBranch: text().notNull(),
   workingBranch: text().notNull(),
   /** The project's own branch, which issue mentions return to. Null in projects older than the column. */
