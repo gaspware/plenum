@@ -43,9 +43,9 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
   if (!project) notFound();
   const { saved: justSaved } = await searchParams;
   const slots = await getAgentSlots(db, project.id, user.id);
-  const available = Object.fromEntries(
-    (await discoverModels(db, user.id)).map((p) => [p.provider, p.result.ok ? p.result.models : []]),
-  );
+  const found = await discoverModels(db, user.id);
+  const available = Object.fromEntries(found.map((p) => [p.provider, p.result.ok ? p.result.models : []]));
+  const openrouter = found.find((p) => p.provider === "openrouter")?.result;
   const limits = await getLimits(db, project.id);
   const [run] = await db.select().from(runs).where(eq(runs.projectId, project.id))
     .orderBy(desc(runs.createdAt)).limit(1);
@@ -89,7 +89,11 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
           <fieldset key={slot.slot} className="grid gap-2 sm:grid-cols-3">
             <legend className="font-semibold capitalize">{slot.slot}</legend>
             <label>Name<input name={`${slot.slot}.name`} defaultValue={slot.name} required className={field} /></label>
-            <ModelPicker slot={slot.slot} provider={slot.provider} model={slot.model} available={available} />
+            <ModelPicker
+              slot={slot.slot} provider={slot.provider} model={slot.model} available={available}
+              effort={slot.effort} fast={slot.fast}
+              openrouterEfforts={openrouter?.ok ? openrouter.efforts : undefined}
+            />
           </fieldset>
         ))}
         <details className="rounded-lg border p-4">

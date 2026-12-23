@@ -4,7 +4,43 @@ export const PROVIDERS = ["anthropic", "openai", "openrouter", "openai-compatibl
 export type Provider = (typeof PROVIDERS)[number];
 export const SLOTS = ["orchestrator", "scout", "builder", "reviewer"] as const;
 export type Slot = (typeof SLOTS)[number];
-export type Target = { provider: Provider; model: string };
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+/** Without effort the model's own default applies. */
+export type Target = { provider: Provider; model: string; effort?: Effort | null; fast?: boolean };
+
+const BASIC: readonly Effort[] = ["low", "medium", "high"];
+const NO_XHIGH: readonly Effort[] = [...BASIC, "max"];
+
+/** Models with a fast tier. Each one costs `FAST_PRICE` times the list price. Checked 2026-12-23. */
+const FAST = new Set([
+  "anthropic/claude-fable-5-2", "anthropic/claude-opus-5-5",
+  "openai/gpt-6.2-astra", "openai/gpt-6.2-sol", "openai/gpt-6.1-sol", "openai/gpt-6-astra",
+]);
+const FAST_PRICE = 2;
+
+/**
+ * The settings a model accepts. OpenRouter says which efforts each of its models takes; `listed` is that answer.
+ * Checked against the providers' documentation 2026-12-23.
+ */
+export function modelOptions({ provider, model }: Target, listed?: readonly string[]) {
+  let efforts: readonly Effort[] = [];
+  if (provider === "anthropic") {
+    if (/^claude-opus-4-5/.test(model)) efforts = BASIC;
+    else if (/^claude-(opus|sonnet)-4-6/.test(model)) efforts = NO_XHIGH;
+    else if (/^claude-(opus-(4-[78]|5)|sonnet-5|haiku-5|fable|mythos-5)/.test(model)) efforts = EFFORTS;
+  } else if (provider === "openai") {
+    if (/^gpt-6/.test(model)) efforts = EFFORTS;
+    else if (/^(gpt-5|o\d)/.test(model)) efforts = BASIC;
+  } else if (provider === "openrouter") {
+    efforts = EFFORTS.filter((effort) => listed?.includes(effort));
+  } else if (provider === "openai-compatible") {
+    // The endpoint cannot be asked; this is the range the format defines everywhere.
+    efforts = BASIC;
+  }
+  return { efforts, fast: FAST.has(`${provider}/${model}`) };
+}
+
 
 export const isProvider = (value: string): value is Provider => (PROVIDERS as readonly string[]).includes(value);
 
@@ -41,9 +77,12 @@ export const DEFAULT_MODELS: Record<Provider, Record<Slot, string>> = {
 const PRICES: Record<string, [number, number, number]> = {
   "anthropic/claude-fable-5-2": [8, 40, 0.2],
   "anthropic/claude-opus-5-6": [4, 20, 0.2],
+  "anthropic/claude-opus-5-5": [4, 20, 0.2],
   "anthropic/claude-sonnet-5-6": [2, 10, 0.1],
   "anthropic/claude-haiku-5-5": [0.1, 0.5, 0.01],
   "openai/gpt-6.3-astra": [8, 40, 0.4],
+  "openai/gpt-6.2-astra": [8, 40, 0.4],
+  "openai/gpt-6-astra": [10, 50, 1],
   "openai/gpt-6.2-sol": [2, 10, 0.1],
   "openai/gpt-6.1-sol": [2, 10, 0.1],
   "openai/gpt-6.1-terra": [1, 5, 0.05],
@@ -56,7 +95,7 @@ const CACHE_WRITE = 1.25;
 export type CacheUse = { cacheReadTokens?: number; cacheWriteTokens?: number };
 
 export function estimateCost(
-  { provider, model }: Target, inputTokens: number, outputTokens: number,
+  { provider, model, fast }: Target, inputTokens: number, outputTokens: number,
   { cacheReadTokens = 0, cacheWriteTokens = 0 }: CacheUse = {},
 ) {
   let price = PRICES[`${provider}/${model}`];
@@ -66,5 +105,6 @@ export function estimateCost(
   const [input, output, cacheRead] = price;
   const uncached = inputTokens - cacheReadTokens - cacheWriteTokens;
   const inputCost = (uncached + cacheWriteTokens * CACHE_WRITE) * input + cacheReadTokens * cacheRead;
-  return (inputCost + outputTokens * output) / 1_000_000;
+  const tier = fast && FAST.has(`${provider}/${model}`) ? FAST_PRICE : 1;
+  return (tier * (inputCost + outputTokens * output)) / 1_000_000;
 }
