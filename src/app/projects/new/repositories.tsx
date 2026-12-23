@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import type { Repository } from "@/lib/github-app";
 
 /** Searchable repository list; the chosen repository opens into its branch form. */
-export function Repositories({ repositories }: { repositories: Repository[] }) {
+export function Repositories({ repositories, forge }: { repositories: Repository[]; forge: string }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<number | undefined>(
     repositories.length === 1 ? repositories[0].id : undefined,
@@ -18,7 +18,7 @@ export function Repositories({ repositories }: { repositories: Repository[] }) {
   if (repository) {
     return (
       <BranchForm
-        key={repository.id} repository={repository}
+        key={repository.id} repository={repository} forge={forge}
         onBack={repositories.length > 1 ? () => setSelected(undefined) : undefined}
       />
     );
@@ -36,7 +36,9 @@ export function Repositories({ repositories }: { repositories: Repository[] }) {
       ) : (
         <ul className="bg-card max-h-[60vh] divide-y overflow-y-auto rounded-lg border">
           {shown.map((r) => {
-            const [owner, name] = r.fullName.split("/");
+            // GitLab's groups nest, so the name is what follows the last slash.
+            const slash = r.fullName.lastIndexOf("/");
+            const [owner, name] = [r.fullName.slice(0, slash), r.fullName.slice(slash + 1)];
             return (
               <li key={r.id}>
                 <button
@@ -64,7 +66,9 @@ export function Repositories({ repositories }: { repositories: Repository[] }) {
   );
 }
 
-function BranchForm({ repository, onBack }: { repository: Repository; onBack?: () => void }) {
+function BranchForm(
+  { repository, forge, onBack }: { repository: Repository; forge: string; onBack?: () => void },
+) {
   const { id, fullName, defaultBranch } = repository;
   const [branches, setBranches] = useState<string[]>();
   const [failed, setFailed] = useState(false);
@@ -75,14 +79,14 @@ function BranchForm({ repository, onBack }: { repository: Repository; onBack?: (
 
   useEffect(() => {
     let current = true;
-    fetch(`/api/repositories/${id}/branches`)
+    fetch(`/api/repositories/${id}/branches?forge=${forge}`)
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error(response.statusText))))
       .then((data: { branches: string[] }) => current && setBranches(data.branches))
       .catch(() => current && setFailed(true));
     return () => {
       current = false;
     };
-  }, [id, attempt]);
+  }, [id, forge, attempt]);
 
   // Coming back with the browser restores the page as it was left.
   useEffect(() => {
@@ -104,6 +108,7 @@ function BranchForm({ repository, onBack }: { repository: Repository; onBack?: (
           )}
         </div>
         <input type="hidden" name="repositoryId" value={id} />
+        <input type="hidden" name="forge" value={forge} />
         {failed && (
           <p role="alert" className="text-destructive text-sm">
             Could not load the branches. You can still create a new branch from {defaultBranch}.{" "}

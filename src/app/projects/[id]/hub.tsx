@@ -9,6 +9,7 @@ import { overall, type Branch, type Check, type Comment, type Issue, type IssueS
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
 import { cn } from "@/lib/utils";
+import { useForgeName } from "./forge";
 
 import { MessageText } from "./message";
 
@@ -23,6 +24,7 @@ const day = (date: string) => new Date(date).toLocaleDateString();
 
 /** Loads a view of the repository, and posts changes to it. */
 function useHub({ projectId, scope }: Props) {
+  const forge = useForgeName();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const url = `/api/projects/${projectId}/hub`;
@@ -30,9 +32,9 @@ function useHub({ projectId, scope }: Props) {
   const get = useCallback(async <T,>(query: Record<string, string>): Promise<T | null> => {
     const response = await fetch(scoped(`${url}?${new URLSearchParams(query)}`, scope)).catch(() => null);
     if (response?.ok) return response.json();
-    setNotice(await problem(response, "Could not load this from GitHub"));
+    setNotice(await problem(response, `Could not load this from ${forge}`));
     return null;
-  }, [url, scope]);
+  }, [url, scope, forge]);
 
   const post = async <T = object,>(payload: object): Promise<T | null> => {
     setBusy(true);
@@ -67,21 +69,22 @@ function useLoaded<T>(get: HubHandle["get"], query: Record<string, string>) {
   return [data, useCallback(() => setVersion((v) => v + 1), [])] as const;
 }
 
-async function startTask({ projectId, scope }: Props, number: number) {
+async function startTask({ projectId, scope }: Props, number: number, pull = false) {
   const response = await fetch(scoped(`/api/projects/${projectId}/github`, scope), {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "start", number }),
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "start", number, pull }),
   }).catch(() => null);
   if (!response?.ok) return window.alert(await problem(response, "Could not start the task"));
   window.dispatchEvent(new CustomEvent(OPEN_CONVERSATION, { detail: await response.json() }));
 }
 
 function Back({ onBack, url, children }: { onBack: () => void; url: string; children?: ReactNode }) {
+  const forge = useForgeName();
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="ghost" size="sm" onClick={onBack}>← Back</Button>
       <span className="grow" />
       {children}
-      <Button asChild variant="link" size="sm"><a href={url} target="_blank" rel="noreferrer">On GitHub</a></Button>
+      <Button asChild variant="link" size="sm"><a href={url} target="_blank" rel="noreferrer">On {forge}</a></Button>
     </div>
   );
 }
@@ -110,13 +113,13 @@ function Toggle({ options, value, onChange }: { options: string[]; value: string
   );
 }
 
-function CommentForm({ hub, number, onDone, children }: {
-  hub: HubHandle; number: number; onDone: () => void; children?: (text: string, clear: () => void) => ReactNode;
+function CommentForm({ hub, number, pull, onDone, children }: {
+  hub: HubHandle; number: number; pull?: boolean; onDone: () => void; children?: (text: string, clear: () => void) => ReactNode;
 }) {
   const [text, setText] = useState("");
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!(await hub.post({ action: "comment", number, body: text }))) return;
+    if (!(await hub.post({ action: "comment", number, pull, body: text }))) return;
     setText("");
     onDone();
   };
@@ -132,8 +135,8 @@ function CommentForm({ hub, number, onDone, children }: {
 }
 
 /** The title and text, with an editor behind a button. */
-function Body({ hub, number, title, body, onDone }: {
-  hub: HubHandle; number: number; title: string; body: string; onDone: () => void;
+function Body({ hub, number, pull, title, body, onDone }: {
+  hub: HubHandle; number: number; pull?: boolean; title: string; body: string; onDone: () => void;
 }) {
   const [draft, setDraft] = useState<{ title: string; body: string }>();
   if (!draft) {
@@ -149,7 +152,7 @@ function Body({ hub, number, title, body, onDone }: {
   }
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (!(await hub.post({ action: "edit", number, ...draft }))) return;
+    if (!(await hub.post({ action: "edit", number, pull, ...draft }))) return;
     setDraft(undefined);
     onDone();
   };
@@ -168,6 +171,7 @@ function Body({ hub, number, title, body, onDone }: {
 export function CheckList({ checks, hub, canRerun = false, onRerun }: {
   checks: Check[]; hub: HubHandle; canRerun?: boolean; onRerun?: () => void;
 }) {
+  const forge = useForgeName();
   const [log, setLog] = useState<{ name: string; text: string }>();
   const fix = async (check: Check) => {
     const found = check.job ? await hub.get<{ log: string }>({ view: "log", job: String(check.job) }) : null;
@@ -179,7 +183,7 @@ export function CheckList({ checks, hub, canRerun = false, onRerun }: {
   const show = async (check: Check) => {
     if (log?.name === check.name) return setLog(undefined);
     const found = await hub.get<{ log: string }>({ view: "log", job: String(check.job) });
-    if (found) setLog({ name: check.name, text: found.log || "GitHub no longer has this log." });
+    if (found) setLog({ name: check.name, text: found.log || `${forge} no longer has this log.` });
   };
   const rerun = async (run: number) => {
     if (await hub.post({ action: "rerun", run })) onRerun?.();
@@ -206,13 +210,14 @@ export function CheckList({ checks, hub, canRerun = false, onRerun }: {
 }
 
 function PullView({ hub, number, onBack, ...props }: Props & { hub: HubHandle; number: number; onBack: () => void }) {
+  const forge = useForgeName();
   const [pull, reload] = useLoaded<Pull>(hub.get, { view: "pull", number: String(number) });
   const [method, setMethod] = useState<string>();
   if (!pull) return <p className={muted}>Loading…</p>;
   const open = pull.state === "open";
   const chosen = method ?? pull.methods[0];
   const change = async (payload: object) => {
-    if (await hub.post({ number, ...payload })) reload();
+    if (await hub.post({ number, pull: true, ...payload })) reload();
   };
   const merge = () => {
     const checks = overall(pull.checks);
@@ -230,15 +235,15 @@ function PullView({ hub, number, onBack, ...props }: Props & { hub: HubHandle; n
     <div className="space-y-3">
       <Back onBack={onBack} url={pull.url}>
         <Button type="button" variant="ghost" size="sm" onClick={reload}>Refresh</Button>
-        {open && <Button type="button" variant="outline" size="sm" onClick={() => void startTask(props, number)}>Work on it</Button>}
+        {open && <Button type="button" variant="outline" size="sm" onClick={() => void startTask(props, number, true)}>Work on it</Button>}
       </Back>
       <p className={muted}>{pull.draft ? "draft" : pull.state} · {pull.author} · {pull.branch} → {pull.base}</p>
-      <Body hub={hub} number={number} title={pull.title} body={pull.body} onDone={reload} />
+      <Body hub={hub} number={number} pull title={pull.title} body={pull.body} onDone={reload} />
       {open && (
         <div className={cn(card, "flex flex-wrap items-center gap-2 p-3 text-sm")}>
           <span className="grow">
             {pull.draft ? "This is a draft." : pull.mergeable === false ? `Conflicts with ${pull.base}. Update the branch and resolve them.`
-              : pull.blocked ? "Branch protection blocks the merge." : pull.mergeable === null ? "GitHub is checking. Refresh in a moment."
+              : pull.blocked ? "Branch protection blocks the merge." : pull.mergeable === null ? `${forge} is checking. Refresh in a moment.`
                 : "Ready to merge."}
           </span>
           {pull.draft ? (
@@ -275,7 +280,7 @@ function PullView({ hub, number, onBack, ...props }: Props & { hub: HubHandle; n
         ))}
       </section>
       <Thread comments={pull.comments} />
-      <CommentForm hub={hub} number={number} onDone={reload}>
+      <CommentForm hub={hub} number={number} pull onDone={reload}>
         {(text, clear) => open && !pull.mine && (["APPROVE", "REQUEST_CHANGES"] as const).map((event) => (
           <Button
             key={event} type="button" variant="outline" disabled={hub.busy || (event !== "APPROVE" && !text.trim())}
@@ -424,11 +429,12 @@ export function Issues(props: Props) {
 }
 
 export function ChecksAndBranches(props: Props) {
+  const forge = useForgeName();
   const hub = useHub(props);
   const [found, reload] = useLoaded<{ branch: string; checks: Check[]; canRerun: boolean }>(hub.get, { view: "checks" });
   const [branches, reloadBranches] = useLoaded<Branch[]>(hub.get, { view: "branches" });
   const remove = async (branch: string) => {
-    if (!window.confirm(`Delete the merged branch ${branch} on GitHub?`)) return;
+    if (!window.confirm(`Delete the merged branch ${branch} on ${forge}?`)) return;
     if (await hub.post({ action: "delete-branch", branch, confirmed: true })) reloadBranches();
   };
   return (

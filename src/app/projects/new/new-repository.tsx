@@ -7,7 +7,7 @@ import { Card, field } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import type { Owner } from "@/lib/github-app";
 
-export function NewRepository({ owners }: { owners: Owner[] }) {
+export function NewRepository({ owners, forge }: { owners: Owner[]; forge: string }) {
   // Starts on an account that works, when there is one.
   const [login, setLogin] = useState((owners.find((o) => o.canCreate) ?? owners[0]).login);
   const [creating, setCreating] = useState(false);
@@ -25,6 +25,7 @@ export function NewRepository({ owners }: { owners: Owner[] }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          forge,
           owner: login,
           name: form.get("name"),
           description: form.get("description"),

@@ -8,6 +8,8 @@ import { conversations, projects, workspaces } from "@/db/schema";
 import { getUserToken } from "@/lib/auth/tokens";
 import { ownBranch } from "@/lib/changes";
 import { github, type GitHubClient } from "@/lib/github";
+import { withForge } from "@/lib/forges";
+import { cloneUrl } from "@/lib/forges/config";
 import { githubApp, type GitHubAppClient } from "@/lib/github-app";
 import { cloneRepository } from "@/sandbox/clone";
 import { markBusy } from "@/sandbox/limit";
@@ -72,17 +74,20 @@ export function prepareCheckout(db: Db, checkout: Checkout, deps: CloneDeps = {}
 async function clone(db: Db, checkout: Checkout, deps: CloneDeps) {
   const [row] = await db.select().from(workspaces).where(eq(workspaces.id, checkout.workspace));
   if (!row || row.ready) return;
-  const { github: client = github, app = githubApp, clone: run = cloneRepository } = deps;
+  const { github: client, app } = withForge(
+    { db, github: deps.github ?? github, app: deps.app ?? githubApp }, checkout.forge, checkout.userId,
+  );
+  const run = deps.clone ?? cloneRepository;
   const userToken = await getUserToken(db, checkout.userId, client);
   const repository = (await app.listRepositories(userToken)).find((r) => r.fullName === checkout.repository);
-  if (!repository) throw new Error(`You or the GitHub App no longer have access to ${checkout.repository}.`);
+  if (!repository) throw new Error(`You or Plenum no longer have access to ${checkout.repository}.`);
   const token = await app.createCloneToken(repository.installationId, repository.id);
   const done = markBusy(row.id);
   try {
     // A project made from an existing branch builds on it; one with a branch of Plenum's starts from the base.
     const home = checkout.homeBranch && checkout.homeBranch !== ownBranch(checkout.id) ? checkout.homeBranch : null;
     const from = row.startFrom ?? home ?? checkout.baseBranch;
-    const request = { projectId: row.id, url: `https://github.com/${checkout.repository}.git`, workingBranch: row.branch, token };
+    const request = { projectId: row.id, url: cloneUrl(checkout.forge, checkout.repository), workingBranch: row.branch, token };
     await run({ ...request, baseBranch: from }).catch((error: Error) => {
       // The branch the project started on may have been merged and deleted since.
       // A scheduled run's own branch counts as deletable too, once its pull request is merged.

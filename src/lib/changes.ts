@@ -1,6 +1,7 @@
 /** The uncommitted changes in a project's workspace: show, discard, commit. No token is involved. */
 import type { Db } from "@/db";
 import { deleteUserTokens, getUserToken, ReauthRequiredError } from "@/lib/auth/tokens";
+import { requireForge, type OtherForge } from "@/lib/forges/config";
 import { GitHubAuthError, type GitHubClient } from "@/lib/github";
 import type { Sandboxes } from "@/sandbox";
 import { withWriteLock } from "@/sandbox/lock";
@@ -118,11 +119,15 @@ export async function commitAuthor(db: Db, userId: string, client: GitHubClient)
   const token = await getUserToken(db, userId, client);
   try {
     const { id, login, name, email } = await client.getUser(token);
-    return { name: name || login, email: email || `${id}+${login}@users.noreply.github.com` };
+    const { forge } = client as { forge?: OtherForge };
+    const noReply = forge ? `${login}@users.noreply.${new URL(requireForge(forge).url).hostname}`
+      : `${id}+${login}@users.noreply.github.com`;
+    return { name: name || login, email: email || noReply };
   } catch (error) {
     if (!(error instanceof GitHubAuthError)) throw error;
-    await deleteUserTokens(db, userId);
-    throw new ReauthRequiredError();
+    const { forge } = client as { forge?: OtherForge };
+    await deleteUserTokens(db, userId, forge);
+    throw new ReauthRequiredError(forge);
   }
 }
 

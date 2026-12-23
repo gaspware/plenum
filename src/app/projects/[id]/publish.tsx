@@ -8,6 +8,8 @@ import { problem } from "@/lib/ui/problem";
 import { overall, type Pull } from "@/lib/ui/hub";
 import { nextStep, STEPS, type Status } from "@/lib/ui/publish";
 import { scoped } from "@/lib/ui/scope";
+
+import { useForgeName } from "./forge";
 import { cn } from "@/lib/utils";
 
 type OpenIssue = { number: number; title: string; isPull: boolean };
@@ -19,6 +21,7 @@ const field = "bg-background w-full rounded-md border p-2 text-sm";
 
 /** Without a checkout (`ready` false), only starting from an issue is offered. */
 export function Publish({ projectId, scope, active, ready, vibe }: Props) {
+  const forge = useForgeName();
   const [status, setStatus] = useState<Status>();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -130,7 +133,7 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
   async function ship(action: "ship" | "push" | "open") {
     const steps = [
       action === "ship" && `commit ${picked.length} ${picked.length === 1 ? "file" : "files"}`,
-      action !== "open" && "push to GitHub",
+      action !== "open" && `push to ${forge}`,
       opensPullRequest && "open a pull request",
     ].filter(Boolean).join(", ");
     if (!window.confirm(`Plenum will ${steps}. Continue?`)) return;
@@ -170,7 +173,7 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
 
   const fresh = async () => {
     const base = status!.baseBranch;
-    if (!window.confirm(`Move this task's branch to the latest ${base} and delete the merged branch on GitHub?`)) return;
+    if (!window.confirm(`Move this task's branch to the latest ${base} and delete the merged branch on ${forge}?`)) return;
     await act("Starting fresh…", async () => {
       if (!(await github({ action: "fresh", confirmed: true }))) return;
       window.dispatchEvent(new Event(FILES_CHANGED));

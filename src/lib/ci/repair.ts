@@ -11,6 +11,7 @@ import { headTail } from "@/lib/agents/truncate";
 import { recordAudit } from "@/lib/audit";
 import { commitAuthor, commitChanges, GIT, onWorkingBranch, run } from "@/lib/changes";
 import { allowedLogins } from "@/lib/config";
+import { withForge } from "@/lib/forges";
 import { github, type GitHubClient } from "@/lib/github";
 import { githubApp, type CiClient, type FailedCheck, type PublishClient } from "@/lib/github-app";
 import { listRepositories } from "@/lib/projects/create";
@@ -128,10 +129,11 @@ function workspaceState({ sandbox }: RepairDeps, project: Project) {
 /** Logs are a help, not a requirement: without them the agents still get the check's name. */
 async function failedChecks(deps: RepairDeps, project: Project, failure: Failure): Promise<FailedCheck[]> {
   try {
-    const repository = (await listRepositories(deps, project.userId))
+    const { github, app } = withForge(deps, project.forge, project.userId);
+    const repository = (await listRepositories({ db: deps.db, github, app }, project.userId))
       .find((r) => r.fullName === project.repository);
     if (!repository) return [];
-    return await deps.app.failedChecks(repository.installationId, repository.id, project.repository, failure.sha);
+    return await app.failedChecks(repository.installationId, repository.id, project.repository, failure.sha);
   } catch (error) {
     console.error("Could not read the CI log:", error instanceof Error ? error.message : error);
     return [];
@@ -159,7 +161,7 @@ async function publish(
   const state = await workspaceState(deps, project);
   let { head } = state;
   if (state.dirty) {
-    const author = await commitAuthor(db, project.userId, deps.github);
+    const author = await commitAuthor(db, project.userId, withForge(deps, project.forge, project.userId).github);
     const commit = await commitChanges(sandbox, project, author, `Fix failing CI check: ${failure.check}`);
     await recordAudit(db, project, "commit", commit);
     ({ head } = await workspaceState(deps, project));

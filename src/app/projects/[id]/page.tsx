@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { getDb } from "@/db";
 import { countModels, discoverModels } from "@/lib/agents/discovery";
+import { FORGE_NAMES, type ForgeId } from "@/lib/forges/config";
 import { findOwnProject } from "@/lib/agents/project";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { listTasks } from "@/lib/tasks";
@@ -31,7 +32,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const vibe = (await cookies()).get(VIBE_COOKIE)?.value === "1";
   return (
     <Workspace
-      key={project.id} projectId={project.id} repository={project.repository} branch={project.workingBranch}
+      key={project.id} projectId={project.id} forge={FORGE_NAMES[project.forge as ForgeId]} repository={project.repository} branch={project.workingBranch}
       initialTasks={tasks} hasModels={hasModels} initialVibe={vibe} claudeEnabled={claudeConfig().enabled} claudeChat={claudeConfig().chat} linked={typeof conversation === "string" ? conversation : undefined}
     />
   );

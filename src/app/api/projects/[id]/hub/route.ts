@@ -1,9 +1,13 @@
 /** Pull requests, issues, checks and branches. No checkout is involved, and agents have no way in. */
 import { recordAudit } from "@/lib/audit";
 import { deleteUserTokens, getUserToken, ReauthRequiredError } from "@/lib/auth/tokens";
+import { findForgeAccount } from "@/lib/forges/accounts";
 import { github, GitHubAuthError } from "@/lib/github";
 import { GitHubRequestError } from "@/lib/github-app";
-import * as hubs from "@/lib/github-hub";
+import { hubFor, withForge } from "@/lib/forges";
+import { FORGE_NAMES, isOtherForge } from "@/lib/forges/config";
+import type { HubApi } from "@/lib/forges/types";
+import type * as github_ from "@/lib/github-hub";
 import { findConversation } from "@/lib/runs/engine";
 import { ownProject } from "@/lib/runs/own-project";
 import { overall } from "@/lib/ui/hub";
@@ -14,36 +18,47 @@ type Own = NonNullable<Awaited<ReturnType<typeof ownProject>>>;
 
 const MAX_TEXT = 60_000;
 
-async function handle({ params }: Context, action: (own: Own, hub: hubs.Hub) => Promise<Response>) {
+/** The name the user goes by on the project's forge. */
+async function viewer({ db, user, project }: Own) {
+  if (!isOtherForge(project.forge)) return user.login;
+  return (await findForgeAccount(db, user.id, project.forge))?.login ?? user.login;
+}
+
+async function handle(
+  { params }: Context, action: (own: Own, hub: github_.Hub, hubs: HubApi) => Promise<Response>,
+) {
   const own = await ownProject((await params).id);
   if (!own) return new Response("Not found", { status: 404 });
+  const { forge } = own.project;
+  const other = isOtherForge(forge) ? forge : undefined;
   try {
-    const token = await getUserToken(own.db, own.user.id, github);
-    return await action(own, { token, repository: own.project.repository });
+    const client = withForge({ db: own.db, github }, forge, own.user.id).github;
+    const token = await getUserToken(own.db, own.user.id, client);
+    return await action(own, { token, repository: own.project.repository }, hubFor(forge));
   } catch (error) {
     if (error instanceof GitHubAuthError) {
-      await deleteUserTokens(own.db, own.user.id);
-      return new Response(new ReauthRequiredError().message, { status: 401 });
+      await deleteUserTokens(own.db, own.user.id, other);
+      return new Response(new ReauthRequiredError(other).message, { status: 401 });
     }
     if (error instanceof ReauthRequiredError) return new Response(error.message, { status: 401 });
-    if (error instanceof GitHubRequestError) return new Response(plain(error.message), { status: 409 });
+    if (error instanceof GitHubRequestError) return new Response(plain(error.message, FORGE_NAMES[other ?? "github"]), { status: 409 });
     throw error;
   }
 }
 
-/** GitHub's refusal without the status code, with what to do where that is known. */
-function plain(message: string) {
-  const reason = message.replace(/^GitHub request failed: \d+ /, "");
+/** The forge's refusal without the status code, with what to do where that is known. */
+function plain(message: string, forge: string) {
+  const reason = message.replace(/^\w+ request failed: \d+ /, "");
   if (/own pull request/i.test(reason)) return "GitHub does not let you review your own pull request.";
   if (/not accessible by integration/i.test(reason)) {
     return "The Plenum GitHub App does not have permission for this. Check its permissions on GitHub.";
   }
   if (/head branch was modified/i.test(reason)) return "New commits arrived. Refresh, look at them, then merge.";
-  return `GitHub refused: ${reason}`;
+  return `${forge} refused: ${reason}`;
 }
 
 export function GET(request: Request, context: Context) {
-  return handle(context, async (own, hub) => {
+  return handle(context, async (own, hub, hubs) => {
     const query = new URL(request.url).searchParams;
     const number = Number(query.get("number"));
     const state = query.get("state") === "closed" ? "closed" : "open";
@@ -52,7 +67,7 @@ export function GET(request: Request, context: Context) {
       return new Response("Invalid number", { status: 400 });
     }
     if (view === "pulls") return Response.json(await hubs.listPulls(hub, state));
-    if (view === "pull") return Response.json(await hubs.getPull(hub, number, own.user.login));
+    if (view === "pull") return Response.json(await hubs.getPull(hub, number, await viewer(own)));
     if (view === "issues") {
       return Response.json(await hubs.listIssues(hub, state, (query.get("q") ?? "").slice(0, 200)));
     }
@@ -85,7 +100,7 @@ export function GET(request: Request, context: Context) {
 }
 
 export function POST(request: Request, context: Context) {
-  return handle(context, async (own, hub) => {
+  return handle(context, async (own, hub, hubs) => {
     const body = await request.json().catch(() => null);
     const action = body?.action;
     const number = body?.number;
@@ -115,22 +130,23 @@ export function POST(request: Request, context: Context) {
     }
 
     if (!(Number.isSafeInteger(number) && number > 0)) return invalid();
+    const isPull = body.pull === true;
     if (action === "comment") {
       if (!text.trim()) return invalid();
-      await hubs.addComment(hub, number, text);
+      await hubs.addComment(hub, number, text, isPull);
     } else if (action === "edit") {
       if (!title) return invalid();
-      await hubs.editItem(hub, number, { title, body: text });
+      await hubs.editItem(hub, number, { title, body: text }, isPull);
     } else if (action === "state") {
       if (body.confirmed !== true || (body.state !== "open" && body.state !== "closed")) return invalid();
-      await hubs.editItem(hub, number, { state: body.state });
+      await hubs.editItem(hub, number, { state: body.state }, isPull);
       await audit(`${body.state === "closed" ? "Closed" : "Reopened"} #${number}`);
     } else if (action === "labels") {
       if (!names(body.labels)) return invalid();
-      await hubs.editItem(hub, number, { labels: body.labels });
+      await hubs.editItem(hub, number, { labels: body.labels }, isPull);
     } else if (action === "assignees") {
       if (!names(body.assignees)) return invalid();
-      await hubs.editItem(hub, number, { assignees: body.assignees });
+      await hubs.editItem(hub, number, { assignees: body.assignees }, isPull);
     } else if (action === "review") {
       if (!["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(body.event)) return invalid();
       if (body.event !== "APPROVE" && !text.trim()) return new Response("Write what you think first.", { status: 400 });

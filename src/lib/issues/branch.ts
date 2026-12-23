@@ -5,6 +5,8 @@ import type { Db } from "@/db";
 import { workspaces, type PendingPull } from "@/db/schema";
 import { GIT, run } from "@/lib/changes";
 import { appUrl } from "@/lib/config";
+import { withForge } from "@/lib/forges";
+import { cloneUrl } from "@/lib/forges/config";
 import { githubApp, type IssueClient } from "@/lib/github-app";
 import { emit } from "@/lib/runs/events";
 import { checkoutOf, prepareCheckout, type Checkout, type CloneDeps, type Project } from "@/lib/workspaces";
@@ -19,7 +21,8 @@ class Declined extends Error {}
 
 /** Clones a new checkout, or brings an existing one up to date with the pull request's branch. */
 async function checkOut(deps: PullDeps, project: Checkout, pull: PendingPull, fresh: boolean) {
-  const { db, sandbox = new Sandboxes(), app = githubApp, git = runGit } = deps;
+  const { db, sandbox = new Sandboxes(), git = runGit } = deps;
+  const { app } = withForge({ db, app: deps.app ?? githubApp }, project.forge, project.userId);
   // Also clones again a checkout whose sandbox was removed.
   await prepareCheckout(db, project, deps.cloneDeps);
   if (fresh) return;
@@ -37,7 +40,7 @@ async function checkOut(deps: PullDeps, project: Checkout, pull: PendingPull, fr
     const token = await app.createCloneToken(pull.installationId, pull.repositoryId);
     let commit: string;
     try {
-      const url = `https://github.com/${project.repository}.git`;
+      const url = cloneUrl(project.forge, project.repository);
       const args = [url, await output("rev-parse", "HEAD"), branch];
       const result = await git({ projectId: id, script: FETCH_SCRIPT, args, token });
       if (result.exitCode !== 0) throw new Error(result.stderr.toString().trim() || "Git failed");
@@ -63,7 +66,7 @@ async function checkOut(deps: PullDeps, project: Checkout, pull: PendingPull, fr
   });
 }
 
-/** False when the run must not start; a GitHub comment and the conversation then say why. */
+/** False when the run must not start; a comment there and the conversation then say why. */
 export async function preparePull(
   deps: PullDeps, project: Project, conversationId: string, pull: PendingPull, workspaceId: string | null,
 ) {
@@ -82,12 +85,14 @@ export async function preparePull(
       type: "notice",
       text: `Not started: ${error instanceof Declined ? reason : `${reason}\n${detail}`}`,
     });
-    const app = deps.app ?? githubApp;
+    const { app } = withForge({ db: deps.db, app: deps.app ?? githubApp }, project.forge, project.userId);
     try {
       const token = await app.createIssueToken(pull.installationId, pull.repositoryId);
       try {
         const link = appUrl(`/projects/${project.id}?conversation=${conversationId}`).href;
-        await app.createComment(token, project.repository, pull.number, `I did not start: ${reason}\n${link}`, pull.replyTo);
+        await app.createComment(
+          token, project.repository, pull.number, `I did not start: ${reason}\n${link}`, pull.replyTo, Boolean(pull.branch),
+        );
       } finally {
         await app.revokeToken(token);
       }

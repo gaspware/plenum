@@ -6,6 +6,7 @@ import { scoped } from "@/lib/ui/scope";
 import { cn } from "@/lib/utils";
 
 import { ChecksAndBranches, Issues, Pulls } from "./hub";
+import { useForgeName } from "./forge";
 import { Publish } from "./publish";
 
 const SECTIONS = ["This task", "Pull requests", "Issues", "Checks & branches"] as const;
@@ -38,12 +39,13 @@ export function useGitHubAlert(projectId: string, scope: string) {
 
 /** Vibe mode shows only publishing. */
 export function GitHubTab(props: ComponentProps<typeof Publish>) {
+  const forge = useForgeName();
   const [section, setSection] = useState<(typeof SECTIONS)[number]>("This task");
   const { projectId, scope, active, vibe } = props;
   if (vibe) return <Publish {...props} />;
   return (
     <div className="space-y-3">
-      <nav aria-label="GitHub sections" className="flex gap-1 overflow-x-auto">
+      <nav aria-label={`${forge} sections`} className="flex gap-1 overflow-x-auto">
         {SECTIONS.map((name) => (
           <button
             key={name} type="button" aria-current={section === name || undefined} onClick={() => setSection(name)}

@@ -1,4 +1,6 @@
 /** Git commands that need a token run here, never in the sandbox. */
+import { readFile } from "node:fs/promises";
+
 import { sandboxConfig } from "./config";
 import { Docker } from "./docker";
 import { sandboxNames } from "./index";
@@ -13,10 +15,21 @@ const TIMEOUT_SECONDS = 590;
 const AUTH = `
 set -eu
 IFS= read -r token
+IFS= read -r ca || ca=""
 export HOME=/tmp GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+# A forge with its own certificate authority: the system's certificates, then that one.
+if [ -n "$ca" ]; then
+  bundle=$(mktemp)
+  cat /etc/ssl/certs/ca-certificates.crt > "$bundle" 2>/dev/null || true
+  printf '%s' "$ca" | base64 -d >> "$bundle"
+  export GIT_SSL_CAINFO="$bundle"
+fi
 if [ -n "$token" ]; then
-  basic=$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\\n')
-  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+  # The header goes to the server of the URL ($1) and nowhere else.
+  server=$(printf '%s' "$1" | sed -E 's#^([a-z]+://[^/]*).*#\\1#')
+  case "$server" in https://github.com) user=x-access-token ;; *) user=oauth2 ;; esac
+  basic=$(printf '%s:%s' "$user" "$token" | base64 | tr -d '\\n')
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$server/.extraheader"
   export GIT_CONFIG_VALUE_0="Authorization: Basic $basic"
 fi
 `;
@@ -53,6 +66,12 @@ git fetch --quiet --no-tags -- "$1" "refs/heads/$3"
 git rev-parse FETCH_HEAD
 `;
 
+/** The certificate authority Node was given, for git to trust as well. One base64 line, or empty. */
+async function extraCa() {
+  const file = process.env.NODE_EXTRA_CA_CERTS;
+  return file ? (await readFile(file)).toString("base64") : "";
+}
+
 export type GitCommand = { projectId: string; script: string; args: string[]; token: string };
 
 /** Runs one script in a short-lived git container that mounts the project volume. */
@@ -85,7 +104,7 @@ export async function runGit({ projectId, script, args, token }: GitCommand, con
       container,
       { Cmd: ["timeout", "--signal=KILL", `${TIMEOUT_SECONDS}s`, "sh", "-c", script, "git", ...args], WorkingDir: WORKSPACE },
       {
-        stdin: Buffer.from(`${token}\n`),
+        stdin: Buffer.from(`${token}\n${await extraCa()}\n`),
         maxOutputBytes: 8192,
         signal: AbortSignal.timeout((TIMEOUT_SECONDS + 15) * 1000),
       },

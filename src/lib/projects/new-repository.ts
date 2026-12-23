@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 
 import { users } from "@/db/schema";
 import { deleteUserTokens, getUserToken } from "@/lib/auth/tokens";
+import { findForgeAccount } from "@/lib/forges/accounts";
+import { FORGE_NAMES, type ForgeId, type OtherForge } from "@/lib/forges/config";
 import { GitHubAuthError } from "@/lib/github";
 import { GitHubRequestError, type NewRepository, type Owner, type RepositoryCreator } from "@/lib/github-app";
 
@@ -17,26 +19,29 @@ export class NewRepositoryError extends Error {}
 
 /** The accounts with the app installed where this user could create a repository. */
 export async function listOwners({ db, github, app }: NewRepositoryDeps, userId: string): Promise<Owner[]> {
-  const [user] = await db.select({ login: users.login }).from(users).where(eq(users.id, userId));
+  const { forge } = github as { forge?: OtherForge };
+  const [user] = forge
+    ? [await findForgeAccount(db, userId, forge)]
+    : await db.select({ login: users.login }).from(users).where(eq(users.id, userId));
   const token = await getUserToken(db, userId, github);
   try {
     // Another person's account can be visible as a collaborator, but nothing can be created there.
     return (await app.listOwners(token))
-      .filter((owner) => owner.organization || owner.login.toLowerCase() === user.login.toLowerCase())
+      .filter((owner) => owner.organization || owner.login.toLowerCase() === user?.login.toLowerCase())
       .sort((a, b) => Number(a.organization) - Number(b.organization) || a.login.localeCompare(b.login));
   } catch (error) {
-    if (error instanceof GitHubAuthError) await deleteUserTokens(db, userId);
+    if (error instanceof GitHubAuthError) await deleteUserTokens(db, userId, forge);
     throw error;
   }
 }
 
-/** Creates the repository on GitHub, then a project on a new branch of it. */
+/** Creates the repository on the forge, then a project on a new branch of it. */
 export async function createRepositoryProject(
   deps: NewRepositoryDeps,
   userId: string,
-  input: NewRepository & { owner: string },
+  input: NewRepository & { owner: string; forge?: ForgeId },
 ) {
-  const { owner: login, ...repository } = input;
+  const { owner: login, forge = "github", ...repository } = input;
   if (!NAME.test(repository.name)) {
     throw new NewRepositoryError("Use letters, numbers, dots, dashes and underscores in the name, at most 100.");
   }
@@ -52,12 +57,12 @@ export async function createRepositoryProject(
     throw new NewRepositoryError(error.message);
   }
   try {
-    return await createProject(deps, userId, { repositoryId: created.id });
+    return await createProject(deps, userId, { forge, repositoryId: created.id });
   } catch (error) {
     console.error("Project for a new repository failed:", error instanceof Error ? error.message : error);
     throw new NewRepositoryError(
-      `${created.fullName} was created on GitHub, but the project could not be set up. Do not create it again: ` +
-        "reload this page and pick it under Existing repository. If it is not listed, add it to the GitHub App installation.",
+      `${created.fullName} was created on ${FORGE_NAMES[forge]}, but the project could not be set up. Do not create it again: ` +
+        "reload this page and pick it under Existing repository. If it is not listed, check that Plenum can access it.",
     );
   }
 }

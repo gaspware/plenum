@@ -15,6 +15,7 @@ import type { ModelClient } from "@/lib/agents/client";
 import { recordAudit } from "@/lib/audit";
 import { commitAuthor, commitChanges, GIT, onWorkingBranch, ownBranch, run } from "@/lib/changes";
 import { allowedLogins } from "@/lib/config";
+import { withForge } from "@/lib/forges";
 import { github, type GitHubClient } from "@/lib/github";
 import { githubApp, type PublishClient } from "@/lib/github-app";
 import { openPullRequest, pushBranch } from "@/lib/publish";
@@ -114,8 +115,9 @@ async function openEarlier(deps: ScheduleDeps, { scheduleId, projectId }: Schedu
     .orderBy(desc(scheduleRuns.createdAt)).limit(1);
   if (!last?.branch) return null;
   const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
-  const token = await getUserToken(db, project.userId, deps.github);
-  const pull = await deps.app.findPullRequest(token, project.repository, last.branch);
+  const { github, app } = withForge(deps, project.forge, project.userId);
+  const token = await getUserToken(db, project.userId, github);
+  const pull = await app.findPullRequest(token, project.repository, last.branch);
   return pull?.state === "open" ? pull.url : null;
 }
 
@@ -176,7 +178,7 @@ async function publish(deps: ScheduleDeps, entry: ScheduleRun, checkout: Checkou
   const label = `schedule “${schedule.name}”`;
   const dirty = (await run(sandbox, checkout.workspace, [...GIT, "status", "--porcelain"])).stdout.toString().trim();
   if (dirty) {
-    const author = await commitAuthor(db, checkout.userId, deps.github);
+    const author = await commitAuthor(db, checkout.userId, withForge(deps, checkout.forge, checkout.userId).github);
     const commit = await commitChanges(sandbox, checkout, author, schedule.name);
     await recordAudit(db, checkout, "commit", `${commit} by ${label}`);
   }

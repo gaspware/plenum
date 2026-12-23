@@ -8,6 +8,8 @@ import { asAuthor, changedFiles, ChangesError, DIFF_SCRIPT, GIT, isMerging, onWo
 import { GitHubAuthError, type GitHubClient } from "@/lib/github";
 import { GitHubRequestError, type PublishClient, type Repository } from "@/lib/github-app";
 import { listRepositories } from "@/lib/projects/create";
+import { cloneUrl, isOtherForge } from "@/lib/forges/config";
+import { withForge } from "@/lib/forges";
 import { FETCH_SCRIPT, PUSH_SCRIPT, runGit } from "@/sandbox/clone";
 
 export type PublishDeps = {
@@ -19,9 +21,10 @@ export type PublishDeps = {
 };
 type Project = {
   id: string; workspace?: string; userId: string; repository: string; baseBranch: string; workingBranch: string;
+  forge?: string;
 };
 
-const url = (project: Project) => `https://github.com/${project.repository}.git`;
+const url = (project: Project) => cloneUrl(project.forge, project.repository);
 
 /** Runs a task against the project's repository, after checking the user can still access it. */
 async function onGitHub<T>(
@@ -29,23 +32,24 @@ async function onGitHub<T>(
   project: Project,
   task: (repository: Repository, userToken: string) => Promise<T>,
 ) {
-  const { db, github, app } = deps;
+  const { db, github, app } = withForge(deps, project.forge, project.userId);
+  const forge = isOtherForge(project.forge) ? project.forge : undefined;
   try {
     const repository = (await listRepositories({ db, github, app }, project.userId))
       .find((r) => r.fullName === project.repository);
-    if (!repository) throw new ChangesError(`You or the GitHub App no longer have access to ${project.repository}.`);
+    if (!repository) throw new ChangesError(`You or Plenum no longer have access to ${project.repository}.`);
     return await task(repository, await getUserToken(db, project.userId, github));
   } catch (error) {
     if (error instanceof GitHubRequestError) throw new ChangesError(error.message);
     if (!(error instanceof GitHubAuthError)) throw error;
-    await deleteUserTokens(db, project.userId);
-    throw new ReauthRequiredError();
+    await deleteUserTokens(db, project.userId, forge);
+    throw new ReauthRequiredError(forge);
   }
 }
 
 /** One git container run with its own installation token, revoked afterwards. */
 async function withToken(
-  { app, git = runGit }: PublishDeps,
+  { app, git = runGit }: Pick<PublishDeps, "app" | "git">,
   createToken: Promise<string>,
   command: { projectId: string; script: string; args: string[] },
 ) {
@@ -65,7 +69,8 @@ const output = async (deps: PublishDeps, project: Project, ...args: string[]) =>
 const baseRef = (project: Project) => `refs/remotes/origin/${project.baseBranch}`;
 
 /** Fetches the base branch. Call while holding the working branch. */
-async function fetchBase(deps: PublishDeps, project: Project, repository: Repository) {
+async function fetchBase(base: PublishDeps, project: Project, repository: Repository) {
+  const deps = withForge(base, project.forge, project.userId);
   const head = await output(deps, project, "rev-parse", "HEAD");
   const commit = await withToken(
     deps,
@@ -84,10 +89,11 @@ const succeeds = async (deps: PublishDeps, project: Project, ...args: string[]) 
 
 /** Where the work is: in files, in commits, on GitHub. `fetch` false skips asking for a newer base branch. */
 export function branchStatus(deps: PublishDeps, project: Project, fetch = true) {
+  const { app } = withForge(deps, project.forge, project.userId);
   return onGitHub(deps, project, async (repository, userToken) => {
     const [pullRequest, remote] = await Promise.all([
-      deps.app.findPullRequest(userToken, project.repository, project.workingBranch),
-      deps.app.branchHead(userToken, project.repository, project.workingBranch),
+      app.findPullRequest(userToken, project.repository, project.workingBranch),
+      app.branchHead(userToken, project.repository, project.workingBranch),
     ]);
     const local = await onWorkingBranch(deps.sandbox, project, async () => {
       const id = project.workspace ?? project.id;
@@ -156,13 +162,14 @@ export function describeWork(deps: PublishDeps, project: Project) {
  * GitHub so that the next push is not refused. Nothing that is not merged is lost.
  */
 export function startFresh(deps: PublishDeps, project: Project) {
+  const { app } = withForge(deps, project.forge, project.userId);
   return onGitHub(deps, project, async (repository, userToken) => {
     if (project.workingBranch === repository.defaultBranch || project.workingBranch === project.baseBranch) {
       throw new ChangesError(`Plenum does not reset ${project.workingBranch}.`);
     }
     const [pullRequest, remote] = await Promise.all([
-      deps.app.findPullRequest(userToken, project.repository, project.workingBranch),
-      deps.app.branchHead(userToken, project.repository, project.workingBranch),
+      app.findPullRequest(userToken, project.repository, project.workingBranch),
+      app.branchHead(userToken, project.repository, project.workingBranch),
     ]);
     if (pullRequest?.state !== "merged") throw new ChangesError("The pull request is not merged.");
     await onWorkingBranch(deps.sandbox, project, async () => {
@@ -176,7 +183,7 @@ export function startFresh(deps: PublishDeps, project: Project) {
       await output(deps, project, "reset", "--quiet", "--hard", baseRef(project));
     });
     // Left alone when someone added to it after the merge.
-    if (remote === pullRequest.sha) await deps.app.deleteBranch(userToken, project.repository, project.workingBranch);
+    if (remote === pullRequest.sha) await app.deleteBranch(userToken, project.repository, project.workingBranch);
     await deps.db.update(agentCommits).set({ pullRequest: null })
       .where(and(eq(agentCommits.projectId, project.id), eq(agentCommits.branch, project.workingBranch)));
   });
@@ -215,6 +222,7 @@ export function updateBranch(
 
 /** `attempt` counts the automatic repairs that led to this commit. */
 export function pushBranch(deps: PublishDeps, project: Project, attempt = 0) {
+  const { app } = withForge(deps, project.forge, project.userId);
   return onGitHub(deps, project, (repository) => {
     if (project.workingBranch === repository.defaultBranch) {
       throw new ChangesError(`Plenum does not push to ${repository.defaultBranch}, the default branch.`);
@@ -230,8 +238,8 @@ export function pushBranch(deps: PublishDeps, project: Project, attempt = 0) {
       // Recorded first: CI can report before the push returns.
       await recordCommit(deps.db, project, head, attempt);
       await withToken(
-        deps,
-        deps.app.createPushToken(repository.installationId, repository.id),
+        { ...deps, app },
+        app.createPushToken(repository.installationId, repository.id),
         { projectId: project.workspace ?? project.id, script: PUSH_SCRIPT, args: [url(project), head, project.workingBranch] },
       ).catch((error) => {
         throw error instanceof ChangesError ? new ChangesError(pushProblem(error.message)) : error;
@@ -248,7 +256,7 @@ function pushProblem(message: string) {
       "Plenum has no permission for that, on purpose. Change workflow files on GitHub, or discard that part.";
   }
   if (/non-fast-forward|fetch first|\[rejected\]/i.test(message)) {
-    return "GitHub has commits on this branch that this task does not have, so nothing was pushed.";
+    return "The remote has commits on this branch that this task does not have, so nothing was pushed.";
   }
   return message;
 }
@@ -267,8 +275,9 @@ async function recordCommit(db: Db, project: Project, sha: string, attempt: numb
 }
 
 export function openPullRequest(deps: PublishDeps, project: Project, title: string, body: string) {
+  const { app } = withForge(deps, project.forge, project.userId);
   return onGitHub(deps, project, async (_, userToken) => {
-    const pullRequest = await deps.app.createPullRequest(userToken, project.repository, {
+    const pullRequest = await app.createPullRequest(userToken, project.repository, {
       head: project.workingBranch,
       base: project.baseBranch,
       title,
