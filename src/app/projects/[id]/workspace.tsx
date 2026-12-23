@@ -28,7 +28,7 @@ import { useFiles } from "./files";
 import type { Place } from "./search";
 import { Sidebar } from "./sidebar";
 import { Preview } from "./preview";
-import { Publish } from "./publish";
+import { GitHubTab, useGitHubAlert } from "./github-tab";
 import { QuickOpen } from "./quick-open";
 import { ResizeHandle } from "./resize-handle";
 import { ShortcutsHelp } from "./shortcuts-help";
@@ -87,6 +87,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
   useEffect(() => linkWindows(projectId, scope), [projectId, scope]);
   const fileActions = useFileActions({ projectId, scope, tabs, onOpen: (next) => open(next) });
   const ci = useCi(projectId);
+  const githubAlert = useGitHubAlert(projectId, scope);
 
   const recentKey = `plenum:recent:${projectId}`;
   const recent = useStored<string[]>(recentKey, []);
@@ -307,7 +308,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
                     name === "preview" && "max-lg:hidden",
                   )}
                 >
-                  {name === "github" ? (vibe ? "Publish" : "GitHub") : name === "ci" ? "CI" : name}{name === "plan" && hasPlan && " •"}
+                  {name === "github" ? (vibe ? "Publish" : "GitHub") : name === "ci" ? "CI" : name}{name === "plan" && hasPlan && " •"}{name === "github" && githubAlert && <span className="text-destructive" title={githubAlert}> •</span>}
                 </button>
               ))}
             </div>
@@ -350,7 +351,7 @@ export function Workspace({ projectId, repository, branch, initialTasks, linked,
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "github" && "hidden")}>
               {/* Also without a checkout: tasks start from issues here. */}
-              <Publish key={scope} projectId={projectId} scope={scope} active={shown === "github"} ready={ready} vibe={vibe} />
+              <GitHubTab key={scope} projectId={projectId} scope={scope} active={shown === "github"} ready={ready} vibe={vibe} />
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "ci" && "hidden")}>
               <CiPanel projectId={projectId} failures={ci.failures} />

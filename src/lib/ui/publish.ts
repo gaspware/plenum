@@ -1,3 +1,5 @@
+import type { CheckState } from "./hub";
+
 /** Where a task's work is, and the one thing to do next. */
 export type Status = {
   head: string;
@@ -21,13 +23,16 @@ export type NextStep = {
   step: number;
   headline: string;
   detail: string;
-  action: "ship" | "push" | "open" | "view" | "fresh" | "finish" | null;
+  action: "ship" | "push" | "open" | "view" | "merge" | "fresh" | "finish" | null;
   label: string;
 };
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-export function nextStep(status: Status): NextStep {
+/** What GitHub says about the open pull request, once it has been asked. */
+export type OpenPull = { checks: CheckState | null; mergeable: boolean | null; blocked: boolean };
+
+export function nextStep(status: Status, pull?: OpenPull): NextStep {
   const { files, merging, diverged, unpushed, ahead, pushed, pullRequest, head, baseBranch } = status;
   const open = pullRequest?.state === "open";
   const merged = pullRequest?.state === "merged" && pullRequest.sha === head;
@@ -55,6 +60,14 @@ export function nextStep(status: Status): NextStep {
     return open
       ? next(1, `${commits} to push`, `They are added to pull request #${pullRequest.number}.`, "push", "Push")
       : next(1, `${commits} to push`, "Push them and open a pull request.", "push", "Push and open pull request");
+  }
+  if (open && pull && !pullRequest.draft) {
+    const name = `Pull request #${pullRequest.number}`;
+    if (pull.checks === "failed") return next(3, "Checks failed", `${name}. Fix them before merging.`, null);
+    if (pull.checks === "running") return next(3, "Waiting for checks", `${name} is open.`, "view", "View pull request");
+    if (pull.mergeable && !pull.blocked) {
+      return next(3, pull.checks ? "All checks passed" : "Ready to merge", `${name} can be merged.`, "merge", `Merge into ${baseBranch}`);
+    }
   }
   if (open) {
     return next(3, `Pull request #${pullRequest.number} is ${pullRequest.draft ? "a draft" : "open"}`,

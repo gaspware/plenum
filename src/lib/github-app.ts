@@ -124,7 +124,7 @@ export function appJwt(appId: string, privateKey: string, now = Date.now()) {
   }
 }
 
-async function api(path: string, token: string, init: { method?: string; body?: object } = {}) {
+export async function api(path: string, token: string, init: { method?: string; body?: object } = {}) {
   const response = await fetch(`https://api.github.com${path}`, {
     method: init.method,
     body: init.body && JSON.stringify(init.body),
@@ -185,13 +185,13 @@ type ApiComment = { user: { login: string } | null; body: string | null; created
 
 let slug: string | undefined;
 
-const encodeRef = (branch: string) => branch.split("/").map(encodeURIComponent).join("/");
+export const encodeRef = (branch: string) => branch.split("/").map(encodeURIComponent).join("/");
 
 const MAX_CHECKS = 3;
 export const FAILED_CONCLUSIONS = ["failure", "timed_out", "startup_failure"];
 
 /** The end of an Actions job log, where the error usually is. Empty when GitHub no longer has it. */
-async function jobLog(repository: string, jobId: number, token: string) {
+export async function jobLog(repository: string, jobId: number, token: string) {
   // The redirect to the log's storage drops the Authorization header.
   const response = await fetch(`https://api.github.com/repos/${repository}/actions/jobs/${jobId}/logs`, {
     signal: AbortSignal.timeout(30_000),

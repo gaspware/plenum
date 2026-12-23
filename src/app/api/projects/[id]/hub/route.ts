@@ -1,0 +1,152 @@
+/** Pull requests, issues, checks and branches. No checkout is involved, and agents have no way in. */
+import { recordAudit } from "@/lib/audit";
+import { deleteUserTokens, getUserToken, ReauthRequiredError } from "@/lib/auth/tokens";
+import { github, GitHubAuthError } from "@/lib/github";
+import { GitHubRequestError } from "@/lib/github-app";
+import * as hubs from "@/lib/github-hub";
+import { findConversation } from "@/lib/runs/engine";
+import { ownProject } from "@/lib/runs/own-project";
+import { overall } from "@/lib/ui/hub";
+import { checkoutOf } from "@/lib/workspaces";
+
+type Context = RouteContext<"/api/projects/[id]/hub">;
+type Own = NonNullable<Awaited<ReturnType<typeof ownProject>>>;
+
+const MAX_TEXT = 60_000;
+
+async function handle({ params }: Context, action: (own: Own, hub: hubs.Hub) => Promise<Response>) {
+  const own = await ownProject((await params).id);
+  if (!own) return new Response("Not found", { status: 404 });
+  try {
+    const token = await getUserToken(own.db, own.user.id, github);
+    return await action(own, { token, repository: own.project.repository });
+  } catch (error) {
+    if (error instanceof GitHubAuthError) {
+      await deleteUserTokens(own.db, own.user.id);
+      return new Response(new ReauthRequiredError().message, { status: 401 });
+    }
+    if (error instanceof ReauthRequiredError) return new Response(error.message, { status: 401 });
+    if (error instanceof GitHubRequestError) return new Response(plain(error.message), { status: 409 });
+    throw error;
+  }
+}
+
+/** GitHub's refusal without the status code, with what to do where that is known. */
+function plain(message: string) {
+  const reason = message.replace(/^GitHub request failed: \d+ /, "");
+  if (/own pull request/i.test(reason)) return "GitHub does not let you review your own pull request.";
+  if (/not accessible by integration/i.test(reason)) {
+    return "The Plenum GitHub App does not have permission for this. Check its permissions on GitHub.";
+  }
+  if (/head branch was modified/i.test(reason)) return "New commits arrived. Refresh, look at them, then merge.";
+  return `GitHub refused: ${reason}`;
+}
+
+export function GET(request: Request, context: Context) {
+  return handle(context, async (own, hub) => {
+    const query = new URL(request.url).searchParams;
+    const number = Number(query.get("number"));
+    const state = query.get("state") === "closed" ? "closed" : "open";
+    const view = query.get("view");
+    if ((view === "pull" || view === "issue") && !(Number.isSafeInteger(number) && number > 0)) {
+      return new Response("Invalid number", { status: 400 });
+    }
+    if (view === "pulls") return Response.json(await hubs.listPulls(hub, state));
+    if (view === "pull") return Response.json(await hubs.getPull(hub, number, own.user.login));
+    if (view === "issues") {
+      return Response.json(await hubs.listIssues(hub, state, (query.get("q") ?? "").slice(0, 200)));
+    }
+    if (view === "issue") return Response.json(await hubs.getIssue(hub, number));
+    if (view === "branches") return Response.json(await hubs.listBranches(hub));
+    if (view === "log") {
+      const job = Number(query.get("job"));
+      if (!(Number.isSafeInteger(job) && job > 0)) return new Response("Invalid job", { status: 400 });
+      return Response.json({ log: await hubs.checkLog(hub, job) });
+    }
+    if (view !== "checks" && view !== "badge") return new Response("Invalid view", { status: 400 });
+
+    // The branch of the task being looked at.
+    const id = query.get("conversation");
+    const conversation = id ? await findConversation(own.db, own.project.id, id) : null;
+    if (id && !conversation) return new Response("Not found", { status: 404 });
+    const { workingBranch } = await checkoutOf(own.db, own.project, conversation?.workspaceId);
+    // A branch that was never pushed has nothing to report.
+    const checks = await hubs.listChecks(hub, workingBranch).catch((error) => {
+      if (error instanceof GitHubRequestError && /: (404|422) /.test(error.message)) return [];
+      throw error;
+    });
+    if (view === "badge") {
+      const alert = overall(checks) === "failed" ? "Checks failed"
+        : (await hubs.changesRequested(hub, workingBranch)) ? "Changes requested" : "";
+      return Response.json({ alert });
+    }
+    return Response.json({ branch: workingBranch, checks, canRerun: await hubs.canRerun(hub) });
+  });
+}
+
+export function POST(request: Request, context: Context) {
+  return handle(context, async (own, hub) => {
+    const body = await request.json().catch(() => null);
+    const action = body?.action;
+    const number = body?.number;
+    const title = typeof body?.title === "string" ? body.title.trim() : "";
+    const text = typeof body?.body === "string" ? body.body : "";
+    const invalid = () => new Response("Invalid request", { status: 400 });
+    const audit = (detail: string) => recordAudit(own.db, own.project, "pull_request", detail);
+    const names = (list: unknown): list is string[] => Array.isArray(list) && list.every((n) => typeof n === "string");
+    if (title.length > 256 || text.length > MAX_TEXT) return invalid();
+
+    if (action === "create-issue") {
+      if (!title) return invalid();
+      const created = await hubs.createIssue(hub, title, text);
+      await audit(`Opened issue #${created}`);
+      return Response.json({ number: created });
+    }
+    if (action === "delete-branch") {
+      if (body.confirmed !== true || typeof body.branch !== "string") return invalid();
+      await hubs.deleteMergedBranch(hub, body.branch);
+      await audit(`Deleted branch ${body.branch}`);
+      return Response.json({});
+    }
+    if (action === "rerun") {
+      if (!(Number.isSafeInteger(body.run) && body.run > 0)) return invalid();
+      await hubs.rerunFailed(hub, body.run);
+      return Response.json({});
+    }
+
+    if (!(Number.isSafeInteger(number) && number > 0)) return invalid();
+    if (action === "comment") {
+      if (!text.trim()) return invalid();
+      await hubs.addComment(hub, number, text);
+    } else if (action === "edit") {
+      if (!title) return invalid();
+      await hubs.editItem(hub, number, { title, body: text });
+    } else if (action === "state") {
+      if (body.confirmed !== true || (body.state !== "open" && body.state !== "closed")) return invalid();
+      await hubs.editItem(hub, number, { state: body.state });
+      await audit(`${body.state === "closed" ? "Closed" : "Reopened"} #${number}`);
+    } else if (action === "labels") {
+      if (!names(body.labels)) return invalid();
+      await hubs.editItem(hub, number, { labels: body.labels });
+    } else if (action === "assignees") {
+      if (!names(body.assignees)) return invalid();
+      await hubs.editItem(hub, number, { assignees: body.assignees });
+    } else if (action === "review") {
+      if (!["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(body.event)) return invalid();
+      if (body.event !== "APPROVE" && !text.trim()) return new Response("Write what you think first.", { status: 400 });
+      await hubs.reviewPull(hub, number, body.event, text);
+      await audit(`Reviewed #${number}: ${body.event.toLowerCase().replace("_", " ")}`);
+    } else if (action === "draft") {
+      await hubs.setDraft(hub, number, body.draft === true);
+    } else if (action === "merge") {
+      if (body.confirmed !== true || typeof body.sha !== "string" || !["merge", "squash", "rebase"].includes(body.method)) {
+        return invalid();
+      }
+      await hubs.mergePull(hub, number, body.sha, body.method);
+      await audit(`Merged #${number}`);
+    } else {
+      return invalid();
+    }
+    return Response.json({});
+  });
+}
