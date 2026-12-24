@@ -44,7 +44,7 @@ export function TerminalPanel(
           key={String(kind)} type="button" size="sm" variant={claude === kind ? "secondary" : "ghost"}
           aria-pressed={claude === kind} onClick={() => setClaude(kind)}
         >
-          {kind ? "Claude Code" : "Terminal"}
+          {kind ? "Run Claude Code" : "Terminal"}
         </Button>
       ))}
     </div>

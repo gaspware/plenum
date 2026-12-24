@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Db } from "@/db";
 import * as schema from "@/db/schema";
-import { ClaudeProjectError, startRun } from "@/lib/runs/engine";
+import { TerminalProjectError, startRun } from "@/lib/runs/engine";
 
 import { newProjectKind, setProjectKind } from "./kind";
 
@@ -29,17 +29,17 @@ const kind = async () => (await db.select().from(schema.projects).where(eq(schem
 
 describe("project kinds", () => {
   it("only offers Claude Code where the server has it", async () => {
-    expect(newProjectKind("claude")).toBe("plenum");
-    await expect(setProjectKind(db, projectId, "claude")).rejects.toThrow("not turned on");
+    expect(newProjectKind("terminal")).toBe("plenum");
+    await expect(setProjectKind(db, projectId, "terminal")).rejects.toThrow("not turned on");
     vi.stubEnv("CLAUDE_CODE", "1");
-    expect(newProjectKind("claude")).toBe("claude");
+    expect(newProjectKind("terminal")).toBe("terminal");
   });
 
-  it("switches both ways, and agents do not run in a Claude Code project", async () => {
+  it("switches both ways, and agents do not run in a terminal project", async () => {
     vi.stubEnv("CLAUDE_CODE", "1");
-    await setProjectKind(db, projectId, "claude");
-    expect(await kind()).toBe("claude");
-    await expect(startRun({ db }, { projectId, userId, message: "hi" })).rejects.toThrow(ClaudeProjectError);
+    await setProjectKind(db, projectId, "terminal");
+    expect(await kind()).toBe("terminal");
+    await expect(startRun({ db }, { projectId, userId, message: "hi" })).rejects.toThrow(TerminalProjectError);
     await setProjectKind(db, projectId, "plenum");
     expect(await kind()).toBe("plenum");
   });

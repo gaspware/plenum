@@ -78,7 +78,7 @@ async function start(deps: RepairDeps, failure: Failure) {
   const project = await checkoutOf(db, row, failure.workspaceId);
   const [commit] = await db.select().from(agentCommits)
     .where(and(eq(agentCommits.projectId, project.id), eq(agentCommits.sha, failure.sha), eq(agentCommits.branch, project.workingBranch)));
-  if (!project.autoRepair || project.kind === "claude" || !(await mayRunFor(db, project.userId, allowedLogins()))) return void (await settle(db, failure.id, "off"));
+  if (!project.autoRepair || project.kind === "terminal" || !(await mayRunFor(db, project.userId, allowedLogins()))) return void (await settle(db, failure.id, "off"));
   const { ciRepairAttempts } = await getLimits(db, project.id);
   if (commit.attempt >= ciRepairAttempts) {
     alertInBackground(db, { projectId: project.id, alert: "repair_limit" });

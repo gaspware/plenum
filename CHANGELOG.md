@@ -22,7 +22,7 @@
 - Branch a conversation from any message, and keep the original.
 - A refreshed interface: new colours and controls, a bottom tab bar on phones, project cards, folded model providers and a cleaner workspace and chat.
 - Compare two models on one task and keep the better result.
-- With `CLAUDE_CODE=1`, a Claude Code project type: its terminal beside the files and editor, without Plenum's agents or a model key. Switchable in project settings.
+- With `CLAUDE_CODE=1`, a terminal project type (runs Claude Code): the terminal beside the files and editor, without Plenum's agents or a model key. Switchable in project settings.
 
 ## 1.0.0 (2026-12-23)
 
