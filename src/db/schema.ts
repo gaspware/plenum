@@ -3,6 +3,7 @@ import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgE
 
 import type { InstructionSettings } from "../lib/agents/instructions";
 import type { Mode } from "@/lib/commands";
+import type { DevSetup } from "../lib/devcontainer/rules";
 import type { Kind } from "@/lib/memory/rules";
 import type { PlanStatus } from "@/lib/plans/rules";
 import type { RunStatus as ScheduleStatus } from "../lib/schedules/rules";
@@ -88,6 +89,29 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
   createdAt: createdAt(),
 });
 
+/** A user's Coolify instance, for one-click deploys. The token is encrypted with APP_ENCRYPTION_KEY. */
+export const coolifyConnections = pgTable("coolify_connections", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  url: text().notNull(),
+  token: text().notNull(),
+});
+
+/** Where a user's alerts also go: Slack, Discord or Telegram. See lib/chat. */
+export const chatChannels = pgTable(
+  "chat_channels",
+  {
+    /** Part of the address the service calls back. */
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: text().notNull(),
+    /** JSON with the service's credentials, encrypted with APP_ENCRYPTION_KEY. */
+    config: text().notNull(),
+    /** Whether messages carry the agent's last words, so that they can be answered. */
+    includeMessage: boolean().notNull().default(true),
+  },
+  (t) => [unique().on(t.userId, t.kind)],
+);
+
 export const projects = pgTable("projects", {
   id: id(),
   userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -105,6 +129,10 @@ export const projects = pgTable("projects", {
   previewPort: integer(),
   instructions: jsonb().$type<InstructionSettings>().notNull().default({}),
   autoRepair: boolean().notNull().default(true),
+  /** The Coolify application the Deploy button deploys. */
+  coolifyApp: text(),
+  /** The last run of the devcontainer.json setup commands. */
+  devSetup: jsonb().$type<DevSetup>(),
   /** Pinned projects are listed first. */
   pinned: boolean().notNull().default(false),
   createdAt: createdAt(),
@@ -412,7 +440,7 @@ export const accountLimits = pgTable("account_limits", {
   monthlyTokens: bigint({ mode: "number" }),
 });
 
-export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule"]);
+export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply"]);
 
 /** Kept after its project is deleted, so the project is not a foreign key. */
 export const auditEvents = pgTable(
@@ -472,6 +500,18 @@ export const ciFailures = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.projectId, t.sha)],
+);
+
+/** Which conversation a sent chat message was about, so a reply to it finds its way back. */
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    channelId: uuid().notNull().references(() => chatChannels.id, { onDelete: "cascade" }),
+    messageId: text().notNull(),
+    conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.channelId, t.messageId] })],
 );
 
 export const webhookDeliveries = pgTable("webhook_deliveries", {

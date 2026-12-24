@@ -11,11 +11,14 @@ import { BUILT_INS, MAX_CUSTOM_CHARS, SCOPES } from "@/lib/agents/instructions";
 import { findOwnProject } from "@/lib/agents/project";
 import { getAgentSlots } from "@/lib/agents/slots";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { getConnection } from "@/lib/deploy/coolify";
 import { listServers } from "@/lib/mcp";
 import { listNotes } from "@/lib/memory";
 import { listVariables } from "@/lib/variables";
 
 import { DeleteProject } from "./delete";
+import { Deploy } from "./deploy";
+import { DevEnvironment } from "./dev-setup";
 import { McpServers } from "./mcp";
 import { Memory } from "./memory";
 import { ModelPicker } from "./model-picker";
@@ -60,7 +63,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <Tabs
         label="Project settings sections"
         links={[
-          ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
+          ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"], ["#environment", "Environment"], ["#deploy", "Deploy"],
           [`/projects/${project.id}/schedules`, "Schedules →"],
         ]}
       />
@@ -151,6 +154,8 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <Memory projectId={project.id} initial={await listNotes(db, project.id)} />
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       <McpServers projectId={project.id} initial={await listServers(db, project.id)} />
+      <DevEnvironment projectId={project.id} initial={project.devSetup} />
+      <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />
       <DeleteProject projectId={project.id} repository={project.repository} />
     </Page>
     </>

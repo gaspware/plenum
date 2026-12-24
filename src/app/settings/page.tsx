@@ -13,6 +13,8 @@ import { isLocalProvider } from "@/lib/local/shared";
 import { claudeConfig } from "@/sandbox/config";
 
 import { Alerts } from "./alerts";
+import { Chat } from "./chat";
+import { Coolify } from "./coolify";
 import { Forges } from "./forges";
 import { LocalModels } from "./local-models";
 import { Prompts } from "./prompts";
@@ -25,7 +27,7 @@ const SOURCES = { yours: "Your key", instance: "Server key" };
 export default async function AccountSettings({ searchParams }: PageProps<"/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const { check, saved, removed, error, alerts, claude, prompt, connected, failed } = await searchParams;
+  const { check, saved, removed, error, alerts, claude, prompt, connected, failed, chat, coolify } = await searchParams;
   const providers = await discoverModels(getDb(), user.id, { refresh: check !== undefined });
   const total = countModels(providers);
   const endpoint = await getCredential(getDb(), user.id, "openai-compatible");
@@ -123,8 +125,10 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
           </Card>
         )}
         <Forges userId={user.id} connected={connected} failed={failed} />
+        <Coolify userId={user.id} result={typeof coolify === "string" ? coolify : undefined} />
         <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />
         <Alerts userId={user.id} result={typeof alerts === "string" ? alerts : undefined} />
+        <Chat userId={user.id} result={typeof chat === "string" ? chat : undefined} />
       </Page>
     </>
   );
