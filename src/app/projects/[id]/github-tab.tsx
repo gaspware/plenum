@@ -5,11 +5,11 @@ import { useEffect, useState, type ComponentProps } from "react";
 import { scoped } from "@/lib/ui/scope";
 import { cn } from "@/lib/utils";
 
-import { ChecksAndBranches, Issues, Pulls } from "./hub";
+import { Alerts, ChecksAndBranches, Issues, Pulls } from "./hub";
 import { useForgeName } from "./forge";
 import { Publish } from "./publish";
 
-const SECTIONS = ["This task", "Pull requests", "Issues", "Checks & branches"] as const;
+const SECTIONS = ["This task", "Pull requests", "Issues", "Checks & branches", "Security"] as const;
 
 const POLL_MS = 60_000;
 
@@ -46,7 +46,7 @@ export function GitHubTab(props: ComponentProps<typeof Publish>) {
   return (
     <div className="space-y-3">
       <nav aria-label={`${forge} sections`} className="flex gap-1 overflow-x-auto">
-        {SECTIONS.map((name) => (
+        {SECTIONS.filter((name) => name !== "Security" || forge === "GitHub").map((name) => (
           <button
             key={name} type="button" aria-current={section === name || undefined} onClick={() => setSection(name)}
             className={cn("aria-current:bg-secondary min-h-9 shrink-0 rounded-full border px-3 text-sm aria-current:font-medium")}
@@ -61,6 +61,7 @@ export function GitHubTab(props: ComponentProps<typeof Publish>) {
       {active && section !== "This task" && (
         <div className="mx-auto w-full max-w-3xl">
           {section === "Pull requests" && <Pulls projectId={projectId} scope={scope} />}
+          {section === "Security" && <Alerts projectId={projectId} scope={scope} />}
           {section === "Issues" && <Issues projectId={projectId} scope={scope} />}
           {section === "Checks & branches" && <ChecksAndBranches projectId={projectId} scope={scope} />}
         </div>

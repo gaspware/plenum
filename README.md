@@ -45,6 +45,7 @@ For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm tes
 | `OPENROUTER_BASE_URL` | Optional, for another OpenRouter-compatible endpoint |
 | `MODEL_ALLOWED_HOSTS` | Optional. Private `host:port` pairs that OpenAI-compatible APIs and MCP servers set in Settings may use. Public addresses always work |
 | `SMTP_URL`, `SMTP_FROM` | Optional, for email alerts, such as `smtps://user:password@smtp.example.com:465` and `plenum@example.com`. Browser alerts need no setup |
+| `UPDATE_CHECK` | Optional. `off` stops the owner's check for new releases on GitHub |
 | `PREVIEW_URL` | Optional. Turns on the [live app preview](#live-app-preview) |
 
 Coolify generates the rest and shows them under **Environment Variables**:
@@ -87,6 +88,7 @@ Create a GitHub App (Settings → Developer settings → GitHub Apps) named Plen
 - Webhook URL: `APP_URL` + `/api/github/webhook`, with a secret
 - Keep "Expire user authorization tokens" enabled
 - Repository permissions: Contents, Pull requests and Issues (read and write); Metadata, Checks, Commit statuses and Actions (read). No Workflows access.
+- Optional: Dependabot alerts (read), to list dependency alerts and fix them from the repository tab.
 - Optional: Repository creation (read and write), to create repositories from the New project page. Each existing installation has to accept it.
 - Events: check suite, check run, workflow run, status, issue comment, pull request review comment
 - Generate a private key, and install the app on the repositories Plenum should work on

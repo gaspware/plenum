@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ASK_AI, OPEN_CONVERSATION } from "@/lib/files/signals";
 import { overall, type Branch, type Check, type Comment, type Issue, type IssueSummary, type Pull, type PullSummary } from "@/lib/ui/hub";
 import { problem } from "@/lib/ui/problem";
+import type { DependencyAlert } from "@/lib/security/alerts";
 import { scoped } from "@/lib/ui/scope";
 import { cn } from "@/lib/utils";
 import { useForgeName } from "./forge";
@@ -424,6 +425,51 @@ export function Issues(props: Props) {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+export function Alerts(props: Props) {
+  const hub = useHub(props);
+  const [alerts] = useLoaded<DependencyAlert[]>(hub.get, { view: "alerts" });
+  const [busy, setBusy] = useState("");
+  const [notice, setNotice] = useState("");
+  const fix = async ({ id, name }: DependencyAlert) => {
+    if (!window.confirm(`Fix ${name} in a new task? Plenum will push its branch and open a pull request.`)) return;
+    setBusy(id);
+    setNotice("");
+    const response = await fetch(scoped(`/api/projects/${props.projectId}/github`, props.scope), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "fix-alert", alert: id, confirmed: true }),
+    }).catch(() => null);
+    if (response?.ok) window.dispatchEvent(new CustomEvent(OPEN_CONVERSATION, { detail: await response.json() }));
+    else setNotice(await problem(response, "Could not start the fix"));
+    setBusy("");
+  };
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-semibold">Dependency alerts</h3>
+      {hub.status}
+      {notice && <p role="status" className="text-destructive text-sm">{notice}</p>}
+      {!alerts ? <p className={muted}>{hub.status ? "Needs the Dependabot alerts (read) permission on the GitHub App." : "Loading…"}</p>
+        : !alerts.length ? <p className={muted}>No open alerts.</p> : (
+          <ul className={card}>
+            {alerts.map((alert) => (
+              <li key={alert.id} className="flex items-start gap-2 border-b px-3 py-2 text-sm last:border-b-0">
+                <div className="min-w-0 grow">
+                  <p className="font-medium break-words">{alert.name} <span className={muted}>{alert.severity}</span></p>
+                  <p className={cn(muted, "break-words")}>{alert.manifest}{alert.fixedIn && ` · fixed in ${alert.fixedIn}`}</p>
+                  {alert.advisories.map((a) => (
+                    <a key={a.number} href={a.url} target="_blank" rel="noreferrer" className="block text-xs break-words underline">{a.summary}</a>
+                  ))}
+                </div>
+                <Button type="button" size="sm" disabled={busy !== ""} onClick={() => fix(alert)}>
+                  {busy === alert.id ? "Starting…" : "Fix"}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
     </div>
   );
 }

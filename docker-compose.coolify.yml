@@ -38,6 +38,7 @@ services:
       MODEL_ALLOWED_HOSTS: ${MODEL_ALLOWED_HOSTS:-}
       # Live app preview: a second domain of this service, on port 3001.
       PREVIEW_URL: ${PREVIEW_URL:-}
+      UPDATE_CHECK: ${UPDATE_CHECK:-}
       SMTP_URL: ${SMTP_URL:-}
       SMTP_FROM: ${SMTP_FROM:-}
       DOCKER_HOST: tcp://socket-proxy:2375
