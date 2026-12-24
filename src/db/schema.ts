@@ -17,9 +17,56 @@ export const agentSlot = pgEnum("agent_slot", ["orchestrator", "scout", "builder
 
 export const users = pgTable("users", {
   id: id(),
-  githubId: bigint({ mode: "number" }).notNull().unique(),
+  /** Null for someone who has not connected GitHub. */
+  githubId: bigint({ mode: "number" }).unique(),
+  /** The GitHub username once connected, otherwise a display name. */
   login: text().notNull(),
   role: userRole().notNull().default("member"),
+  /** Lowercase. Used to sign in with a password. */
+  email: text().unique(),
+  passwordHash: text(),
+  /** Encrypted. Asked for at sign-in once `totpEnabledAt` is set. */
+  totpSecret: text(),
+  totpEnabledAt: timestamp({ withTimezone: true }),
+  /** The last accepted time step, so a code works once. */
+  totpLastStep: integer(),
+  /** Hashes of the unused two-factor recovery codes. */
+  recoveryCodes: jsonb().$type<string[]>(),
+  /** The owner invited this person by email, which lets them in whatever the allowlists say. */
+  invited: boolean().notNull().default(false),
+  createdAt: createdAt(),
+});
+
+/** GitLab and Gitea accounts that sign in as a user. They outlive the tokens in `forgeAccounts`. */
+export const identities = pgTable(
+  "identities",
+  {
+    provider: text().notNull(),
+    externalId: bigint({ mode: "number" }).notNull(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    login: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.externalId] }), unique().on(t.userId, t.provider)],
+);
+
+export const passkeys = pgTable("passkeys", {
+  /** The credential id, base64url. */
+  id: text().primaryKey(),
+  userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+  publicKey: text().notNull(),
+  counter: bigint({ mode: "number" }).notNull().default(0),
+  transports: jsonb().$type<string[]>(),
+  name: text().notNull(),
+  lastUsedAt: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** One-time links the owner makes: a new email account, or a new password for `userId`. */
+export const invites = pgTable("invites", {
+  tokenHash: text().primaryKey(),
+  email: text().notNull(),
+  userId: uuid().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
   createdAt: createdAt(),
 });
 
@@ -40,8 +87,7 @@ export const githubTokens = pgTable("github_tokens", {
 });
 
 /**
- * A GitLab or Gitea account a user connected. Sign-in stays with GitHub. Token columns are encrypted
- * with APP_ENCRYPTION_KEY.
+ * A GitLab or Gitea account a user connected. Token columns are encrypted with APP_ENCRYPTION_KEY.
  */
 export const forgeAccounts = pgTable(
   "forge_accounts",
@@ -59,13 +105,19 @@ export const forgeAccounts = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.forge] }), unique().on(t.forge, t.externalId)],
 );
 
-/** GitHub users who are not on the allowlist, waiting for or given the owner's approval. */
-export const accessRequests = pgTable("access_requests", {
-  githubId: bigint({ mode: "number" }).primaryKey(),
-  login: text().notNull(),
-  approvedAt: timestamp({ withTimezone: true }),
-  createdAt: createdAt(),
-});
+/** People who are not on an allowlist, waiting for or given the owner's approval. */
+export const accessRequests = pgTable(
+  "access_requests",
+  {
+    provider: text().notNull().default("github"),
+    /** The person's id at the provider; the column predates the other providers. */
+    externalId: bigint("github_id", { mode: "number" }).notNull(),
+    login: text().notNull(),
+    approvedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.externalId] })],
+);
 
 /** No row means every kind of alert is on, by push only. See lib/alerts. */
 export const alertSettings = pgTable("alert_settings", {

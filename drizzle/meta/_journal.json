@@ -204,6 +204,13 @@
       "when": 1798021734005,
       "tag": "0028_narrow_norman_osborn",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798106306642,
+      "tag": "0029_sign_in",
+      "breakpoints": true
     }
   ]
 }

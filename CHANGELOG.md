@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Sign in with GitHub, GitLab, Gitea or email, and with passkeys. Two-factor codes with recovery codes. The owner invites people by email.
+- A setup guide for the owner: account, model key, code host and server checks.
+- The GitHub App is now optional, and GitHub accounts and access carry over.
+
 ## 1.0.0 (2026-12-23)
 
 First release for others to install, under the AGPL-3.0 license.

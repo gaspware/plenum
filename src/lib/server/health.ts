@@ -43,7 +43,9 @@ export async function runChecks(
       const detail = `${(free / GB).toFixed(1)} GB free of ${(total / GB).toFixed(0)} GB.`;
       return free < 5 * GB ? warning(detail) : ok(detail);
     }),
-    check("GitHub App", async () => env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY
+    check("GitHub App", async () => !env.GITHUB_APP_ID && !env.GITHUB_APP_CLIENT_ID
+      ? warning("GitHub is not set up.")
+      : env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY
       ? ok("App ID and private key are set.")
       : failed("Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY.")),
     check("GitHub webhooks", async () => {

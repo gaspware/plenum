@@ -50,7 +50,7 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
   const { error } = query;
   const connected = (await listForgeAccounts(getDb(), user.id)).map((a) => a.forge).filter(isOtherForge)
     .filter((forge) => forgeConfig(forge));
-  const forge: ForgeId = connected.find((id) => id === query.forge) ?? "github";
+  const forge: ForgeId = connected.find((id) => id === query.forge) ?? (user.githubId === null ? connected[0] : undefined) ?? "github";
   const other = isOtherForge(forge);
   const texts = other ? forgeErrors(FORGE_NAMES[forge]) : errors;
   let message = typeof error === "string" ? texts[error] : undefined;
