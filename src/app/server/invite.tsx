@@ -16,7 +16,7 @@ export function Invite() {
   return (
     <Card className="space-y-3 text-sm">
       <h2 className="text-base font-semibold">Invite by email</h2>
-      <p className="text-muted-foreground">Makes a link that works once, for 7 days. Send it to the person yourself.</p>
+      <p className="text-muted-foreground">Makes a link that works once, for 7 days. Send it to the person yourself. For someone who has an account, it resets their password.</p>
       <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
         <label className="min-w-48 grow">Email<input type="email" name="email" required className={field} /></label>
         <Button type="submit">Make link</Button>

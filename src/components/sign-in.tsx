@@ -57,6 +57,7 @@ export function SignIn({ error }: { error?: string }) {
           Password<input type="password" name="password" required autoComplete="current-password" className={field} />
         </label>
         <Button type="submit" className="w-full">Sign in with email</Button>
+        <a href="/forgot" className="text-muted-foreground block text-center text-sm underline">Forgot password?</a>
       </form>
       </Card>
     </Centered>
