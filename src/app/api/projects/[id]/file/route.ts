@@ -10,7 +10,7 @@ const failed = (error: unknown) =>
   });
 
 export async function GET(request: Request, { params }: Context) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const path = new URL(request.url).searchParams.get("path");
   if (!path) return new Response("Missing path", { status: 400 });
@@ -25,7 +25,7 @@ export async function GET(request: Request, { params }: Context) {
 
 /** Without `version`, overwrites whatever is there. */
 export async function PUT(request: Request, { params }: Context) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   const { path, content, version } = body ?? {};

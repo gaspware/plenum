@@ -5,7 +5,7 @@ import { ownProject } from "@/lib/runs/own-project";
 /** Edits a plan, or approves, drops or closes it. `building` is set only by the run that builds it. */
 export async function PATCH(request: Request, { params }: RouteContext<"/api/projects/[id]/plans/[planId]">) {
   const { id, planId } = await params;
-  const own = await ownProject(id);
+  const own = await ownProject(id, "editor");
   const plan = own && await findPlan(own.db, own.project.id, planId);
   if (!own || !plan) return new Response("Not found", { status: 404 });
   if (plan.status === "building") return new Response("The plan is being built.", { status: 409 });

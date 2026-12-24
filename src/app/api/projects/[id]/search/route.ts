@@ -10,7 +10,7 @@ const isTarget = (value: unknown): value is ReplaceTarget => {
 
 /** A search; with `replacement` and `files`, a replace in those files. */
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/search">) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   const options = searchOptions(body);

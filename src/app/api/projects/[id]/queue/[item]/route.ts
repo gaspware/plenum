@@ -9,14 +9,14 @@ const gone = () => new Response("That message was already sent or removed.", { s
 /** Sends a waiting message as soon as possible. */
 export async function POST(_request: Request, { params }: Context) {
   const { id, item } = await params;
-  const own = await ownProject(id);
+  const own = await ownProject(id, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   return (await sendQueued({ db: own.db }, own.project.id, item)) ? new Response(null, { status: 204 }) : gone();
 }
 
 export async function DELETE(_request: Request, { params }: Context) {
   const { id, item } = await params;
-  const own = await ownProject(id);
+  const own = await ownProject(id, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   return (await takeQueued(own.db, own.project.id, item)) ? new Response(null, { status: 204 }) : gone();
 }

@@ -7,7 +7,7 @@ const MAX_TEXT = 2 * 1024 * 1024;
 
 /** Returns the given text of a file, formatted. */
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/format">) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const { path, content } = (await request.json().catch(() => null)) ?? {};
   if (typeof path !== "string" || !path || typeof content !== "string" || content.length > MAX_TEXT) {

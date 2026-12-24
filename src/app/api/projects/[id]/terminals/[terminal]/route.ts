@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE } from "@/lib/auth/session";
 import { grantedProject } from "@/lib/preview/ticket";
 import { ownProject } from "@/lib/runs/own-project";
-import { clampSize, closeTerminal, resizeTerminal, terminalProject, watchTerminal, writeTerminal } from "@/lib/terminal/sessions";
+import { clampSize, closeTerminal, resizeTerminal, isClaudeTerminal, terminalProject, watchTerminal, writeTerminal } from "@/lib/terminal/sessions";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +19,11 @@ const gone = () => new Response("This terminal has ended.", { status: 404 });
 /** The signed-in user's terminal in their own project, or null. */
 async function ownTerminal({ params }: Context) {
   const { id, terminal } = await params;
-  const own = await ownProject(id);
-  return own && terminalProject(terminal) === own.project.id ? { ...own, terminal } : null;
+  const own = await ownProject(id, "editor");
+  if (!own || terminalProject(terminal) !== own.project.id) return null;
+  // Claude Code's terminals are the owner's alone.
+  if (own.project.role !== "owner" && isClaudeTerminal(terminal)) return null;
+  return { ...own, terminal };
 }
 
 /** Server-sent events: base64 terminal output, first what there is as `replay`. `exit` says the shell is over. */

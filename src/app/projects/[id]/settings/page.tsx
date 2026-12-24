@@ -23,6 +23,7 @@ import { McpServers } from "./mcp";
 import { Memory } from "./memory";
 import { ModelPicker } from "./model-picker";
 import { SettingsForm } from "./settings-form";
+import { Sharing } from "./sharing";
 import { Variables } from "./variables";
 
 export const dynamic = "force-dynamic";
@@ -63,7 +64,8 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <Tabs
         label="Project settings sections"
         links={[
-          ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"], ["#environment", "Environment"], ["#deploy", "Deploy"],
+          ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
+          ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sharing", "Sharing"],
           [`/projects/${project.id}/schedules`, "Schedules →"],
         ]}
       />
@@ -164,6 +166,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <McpServers projectId={project.id} initial={await listServers(db, project.id)} />
       <DevEnvironment projectId={project.id} initial={project.devSetup} />
       <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />
+      <Sharing projectId={project.id} ownerId={user.id} />
       <DeleteProject projectId={project.id} repository={project.repository} />
     </Page>
     </>
