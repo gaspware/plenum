@@ -49,7 +49,7 @@ export function Sidebar({ projectId, scope, tabs, files, actions, onOpen, onReve
           <button
             key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)}
             title={name === "search" ? SHORTCUTS.search.label : undefined}
-            className="aria-pressed:border-foreground text-muted-foreground aria-pressed:text-foreground grow border-b-2 border-transparent text-sm capitalize"
+            className="aria-pressed:border-primary font-medium text-muted-foreground aria-pressed:text-foreground grow border-b-2 border-transparent text-sm capitalize"
           >
             {name}
           </button>

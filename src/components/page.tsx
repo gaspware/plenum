@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
-export const field = "mt-1 block w-full rounded-md border bg-background px-3 py-2 text-sm";
+export const field = "mt-1.5 block w-full rounded-md border px-3 py-2 text-sm";
 
 type PageProps = {
   title: string; intro?: string; children: ReactNode;
@@ -19,7 +19,7 @@ export function Page({ title, intro, back, action, children }: PageProps) {
       <div className="space-y-1">
         {back && <Link className="text-muted-foreground hover:text-foreground block w-fit text-sm" href={back.href}>← {back.label}</Link>}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="min-w-0 text-2xl font-semibold break-words">{title}</h1>
+          <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words sm:text-3xl">{title}</h1>
           {action}
         </div>
         {intro && <p className="text-muted-foreground text-sm">{intro}</p>}
@@ -32,11 +32,11 @@ export function Page({ title, intro, back, action, children }: PageProps) {
 /** A row of links between related pages, or to the sections of one. */
 export function Tabs({ label, current, links }: { label: string; current?: string; links: readonly (readonly [string, string])[] }) {
   return (
-    <nav aria-label={label} className="flex gap-1 overflow-x-auto border-b pb-2 text-sm whitespace-nowrap">
+    <nav aria-label={label} className="bg-muted flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg p-1 text-sm whitespace-nowrap">
       {links.map(([href, name]) => (
         <a
           key={href} href={href} aria-current={current === href ? "page" : undefined}
-          className="text-muted-foreground hover:text-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground rounded-md px-2 py-1"
+          className="text-muted-foreground hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground rounded-md px-3 py-1 font-medium aria-[current=page]:shadow-sm"
         >
           {name}
         </a>
@@ -49,7 +49,7 @@ export function Tabs({ label, current, links }: { label: string; current?: strin
 export const OWNER_PAGES = [["/settings", "General"], ["/backups", "Backups"], ["/server", "Server"]] as const;
 
 export function Card({ className, ...props }: ComponentProps<"section">) {
-  return <section className={cn("bg-card rounded-lg border p-4 sm:p-5", className)} {...props} />;
+  return <section className={cn("bg-card rounded-xl border p-4 shadow-xs sm:p-5", className)} {...props} />;
 }
 
 export function Alert({ children }: { children: ReactNode }) {

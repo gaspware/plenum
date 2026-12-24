@@ -41,8 +41,8 @@ export function ResizeHandle({ label, axis, direction, size, min, max, onResize 
       role="separator" tabIndex={0} aria-label={label} aria-valuenow={size} aria-valuemin={min} aria-valuemax={max}
       aria-orientation={axis === "x" ? "vertical" : "horizontal"} onPointerDown={drag} onKeyDown={key}
       className={cn(
-        "bg-border hover:bg-ring focus-visible:bg-ring hidden shrink-0 touch-none lg:block",
-        axis === "x" ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize",
+        "bg-border hover:bg-ring focus-visible:bg-ring relative z-10 hidden shrink-0 touch-none transition-colors after:absolute lg:block",
+        axis === "x" ? "w-px cursor-col-resize after:inset-y-0 after:-inset-x-1" : "h-px cursor-row-resize after:inset-x-0 after:-inset-y-1",
       )}
     />
   );

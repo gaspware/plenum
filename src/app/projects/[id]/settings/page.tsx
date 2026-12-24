@@ -91,8 +91,8 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
           Repair failing CI automatically (commits and pushes to the failing branch)
         </label>
         {slots.map((slot) => (
-          <fieldset key={slot.slot} className="grid gap-2 sm:grid-cols-3">
-            <legend className="font-semibold capitalize">{slot.slot}</legend>
+          <fieldset key={slot.slot} className="bg-card grid gap-3 rounded-xl border p-4 text-sm shadow-xs sm:grid-cols-3">
+            <legend className="float-left font-semibold capitalize sm:col-span-3">{slot.slot}</legend>
             <label>Name<input name={`${slot.slot}.name`} defaultValue={slot.name} required className={field} /></label>
             <ModelPicker
               slot={slot.slot} provider={slot.provider} model={slot.model} available={available}
@@ -109,7 +109,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
             placeholder="openrouter/meta-llama/llama-3.3-70b-instruct:free"
           />
         </label>
-        <details className="rounded-lg border p-4">
+        <details className="bg-card rounded-xl border p-4 shadow-xs">
           <summary className="cursor-pointer font-semibold">Budgets and limits</summary>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
           {LIMITS.map(([name, label]) => (
@@ -123,7 +123,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
           ))}
           </div>
         </details>
-        <details className="rounded-lg border p-4">
+        <details className="bg-card rounded-xl border p-4 shadow-xs">
           <summary className="cursor-pointer font-semibold">Instructions</summary>
           <div className="mt-3 space-y-4">
           <dl className="text-sm">

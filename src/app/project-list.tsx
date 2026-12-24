@@ -34,47 +34,55 @@ export function ProjectList({ projects }: { projects: ListedProject[] }) {
         />
       )}
       {!shown.length && <p role="status" className="text-muted-foreground text-sm">No projects match.</p>}
-      <ul className="space-y-3">
+      <ul className="grid gap-3 sm:grid-cols-2">
         {shown.map((project) => (
           <li key={project.id}>
-            <Card className="flex items-center gap-1 sm:gap-2">
-              <div className="min-w-0 grow">
-                <a className="font-semibold wrap-anywhere hover:underline" href={`/projects/${project.id}`}>
-                  {project.repository}
-                </a>
-                <p className="text-muted-foreground font-mono text-xs break-all">
-                  {project.workingBranch} from {project.baseBranch}
-                </p>
-                {(project.running || project.needs) && (
-                  <p className="mt-1 flex flex-wrap gap-x-3 text-xs">
-                    {project.running && (
-                      <span className="flex items-center gap-1.5">
-                        <span aria-hidden className="size-2 animate-pulse rounded-full bg-green-500" />Running
-                      </span>
-                    )}
-                    {project.needs && (
-                      <span className="flex items-center gap-1.5">
-                        <span aria-hidden className="size-2 rounded-full bg-amber-500" />Needs you: {project.needs}
-                      </span>
-                    )}
+            {/* The name's link covers the whole card; the buttons sit above it. */}
+            <Card className="hover:border-primary/50 relative flex h-full flex-col gap-3 transition-all hover:shadow-md">
+              <div className="flex items-start gap-3">
+                <span aria-hidden className="bg-primary/10 text-primary grid size-10 shrink-0 place-items-center rounded-lg text-sm font-semibold uppercase">
+                  {project.repository.split("/").at(-1)!.slice(0, 2)}
+                </span>
+                <div className="min-w-0 grow">
+                  <a className="font-semibold wrap-anywhere after:absolute after:inset-0 after:rounded-xl" href={`/projects/${project.id}`}>
+                    {project.repository}
+                  </a>
+                  <p className="text-muted-foreground font-mono text-xs break-all">
+                    {project.workingBranch} from {project.baseBranch}
                   </p>
-                )}
-              </div>
-              <form method="post" action={`/api/projects/${project.id}/pin`}>
-                <input type="hidden" name="pinned" value={project.pinned ? "0" : "1"} />
-                <Button
-                  type="submit" size="sm" variant="ghost" title={project.pinned ? "Unpin" : "Pin to the top"}
-                  aria-label={`${project.pinned ? "Unpin" : "Pin"} ${project.repository}`}
-                >
-                  {project.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+                </div>
+                <div className="-mt-1 -mr-2 flex shrink-0">
+                <form method="post" action={`/api/projects/${project.id}/pin`} className="relative">
+                  <input type="hidden" name="pinned" value={project.pinned ? "0" : "1"} />
+                  <Button
+                    type="submit" size="sm" variant="ghost" title={project.pinned ? "Unpin" : "Pin to the top"}
+                    aria-label={`${project.pinned ? "Unpin" : "Pin"} ${project.repository}`}
+                    className={project.pinned ? "text-primary" : "text-muted-foreground"}
+                  >
+                    {project.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+                  </Button>
+                </form>
+                <Button asChild size="sm" variant="ghost" className="text-muted-foreground relative">
+                  <a href={`/projects/${project.id}/settings`} title="Settings" aria-label={`Settings for ${project.repository}`}>
+                    <Settings aria-hidden />
+                  </a>
                 </Button>
-              </form>
-              <Button asChild size="sm" variant="ghost">
-                <a href={`/projects/${project.id}/settings`} title="Settings" aria-label={`Settings for ${project.repository}`}>
-                  <Settings aria-hidden />
-                </a>
-              </Button>
-              <Button asChild size="sm"><a href={`/projects/${project.id}`}>Open</a></Button>
+                </div>
+              </div>
+              {(project.running || project.needs) && (
+                <p className="mt-auto flex flex-wrap gap-2 text-xs">
+                  {project.running && (
+                    <span className="bg-muted flex items-center gap-1.5 rounded-full px-2 py-0.5">
+                      <span aria-hidden className="size-2 animate-pulse rounded-full bg-green-500" />Running
+                    </span>
+                  )}
+                  {project.needs && (
+                    <span className="flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2 py-0.5">
+                      <span aria-hidden className="size-2 rounded-full bg-amber-500" />Needs you: {project.needs}
+                    </span>
+                  )}
+                </p>
+              )}
             </Card>
           </li>
         ))}
