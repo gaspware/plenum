@@ -99,6 +99,14 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
             />
           </fieldset>
         ))}
+        <label className="block text-sm">
+          Backup models, tried in order when a model is down or rate-limited (one provider/model per line)
+          <textarea
+            name="backupModels" rows={2} className={field}
+            defaultValue={project.backupModels.map((m) => `${m.provider}/${m.model}`).join("\n")}
+            placeholder="openrouter/meta-llama/llama-3.3-70b-instruct:free"
+          />
+        </label>
         <details className="rounded-lg border p-4">
           <summary className="cursor-pointer font-semibold">Budgets and limits</summary>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">

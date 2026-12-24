@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { InstructionSettings } from "../lib/agents/instructions";
+import type { Provider } from "../lib/agents/models";
 import type { Mode } from "@/lib/commands";
 import type { DevSetup } from "../lib/devcontainer/rules";
 import type { Kind } from "@/lib/memory/rules";
@@ -128,6 +129,8 @@ export const projects = pgTable("projects", {
   previewCommand: text(),
   previewPort: integer(),
   instructions: jsonb().$type<InstructionSettings>().notNull().default({}),
+  /** Tried in this order when an agent's model fails. */
+  backupModels: jsonb().$type<{ provider: Provider; model: string }[]>().notNull().default([]),
   autoRepair: boolean().notNull().default(true),
   /** The Coolify application the Deploy button deploys. */
   coolifyApp: text(),
@@ -573,6 +576,20 @@ export const savedPrompts = pgTable(
     userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
     name: text().notNull(),
     text: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.userId, t.name)],
+);
+
+/** The user's own skills, each a SKILL.md. A repository's skills stay in the repository. */
+export const skills = pgTable(
+  "skills",
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    description: text().notNull(),
+    body: text().notNull(),
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.userId, t.name)],

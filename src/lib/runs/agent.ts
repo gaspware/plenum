@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { projects, threads } from "@/db/schema";
 import { countSubagentCall } from "@/lib/agents/budget";
-import { COMMANDS } from "@/lib/commands";
+import { COMMANDS, type CommandSpec } from "@/lib/commands";
 import { callAgent, MissingKeyError } from "@/lib/agents/call";
 import { getCredential } from "@/lib/agents/keys";
 import type { ModelClient } from "@/lib/agents/client";
@@ -16,12 +16,15 @@ import { redact, redactDeep } from "@/lib/agents/redact";
 import { imageReference, saveImages, type Attachment } from "@/lib/images";
 import { projectEnv } from "@/lib/variables";
 import { getAgentSlots } from "@/lib/agents/slots";
+import { stillShown, trimResults, UNCHANGED } from "@/lib/agents/trim";
 import { capSummary, headTail } from "@/lib/agents/truncate";
 import { visionOf } from "@/lib/agents/vision";
 import { browse, type Screenshot } from "@/lib/browser";
 import type { McpRun } from "@/lib/mcp";
 import { REMEMBER, remember } from "@/lib/memory";
 import { createPlan, tickSteps, updatePlan } from "@/lib/plans";
+import { readSkill, skillList, SKILL_TOOL } from "@/lib/skills";
+import type { Skill } from "@/lib/skills/rules";
 import { CODE_LEFT_OUT, planProblem, planSteps, withoutCode } from "@/lib/plans/rules";
 
 import { emit, setPartial, type Speaker, type ThreadStatus } from "./events";
@@ -50,6 +53,8 @@ export type RunContext = {
   notes?: string;
   /** The files as the run started. */
   repoMap?: string;
+  /** The skills there were when the run started. */
+  skills?: Skill[];
   saves: { count: number };
   /** Attached to the message that started this run. */
   images?: Attachment[];
@@ -122,7 +127,8 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
   const { db, projectId, userId, runId, conversationId, signal, mode } = context;
   const root = slot === "orchestrator";
   const role = mode === "implement" ? INSTRUCTIONS[slot]
-    : root ? COMMANDS[mode].role : READ_ONLY_ROLES[slot] ?? INSTRUCTIONS[slot];
+    : root ? COMMANDS[mode].role
+    : (COMMANDS[mode] as CommandSpec).helperRoles?.[slot as "scout" | "reviewer"] ?? READ_ONLY_ROLES[slot] ?? INSTRUCTIONS[slot];
   let instructions = assembleInstructions(role, slot, context.settings, context.repoFile, context.notes);
   // The reviewer starts from the diff.
   if (context.repoMap && slot !== "reviewer") instructions += `\n\n${mapInstructions(context.repoMap)}`;
@@ -130,9 +136,15 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
   // Scout only reads, and what it reads is the least trusted. Plan mode changes nothing.
   const memory: ToolSet = mode === "implement" && slot !== "scout" ? { remember: REMEMBER } : {};
   // Images can arrive mid-run, which changes what delegate accepts.
+  const skills = context.skills ?? [];
+  // The orchestrator only names them in its tasks; the helpers load them.
+  const loader: ToolSet = !root && skills.length ? { skill: SKILL_TOOL } : {};
+  if (skills.length) instructions += `\n\n${skillList(skills, root)}`;
   const toolsNow = () => ({
-    ...toolSet(slot, mode, Boolean(context.images), Boolean(context.planId)), ...memory, ...external,
+    ...toolSet(slot, mode, Boolean(context.images), Boolean(context.planId)), ...memory, ...loader, ...external,
   });
+  /** Which call returned each read, to answer a repeat with a note instead of the same text. */
+  const reads = new Map<string, string>();
   let tools = toolsNow();
   // It only delegates, so it needs to know what its sub-agents can reach. Names are enough for that.
   const reachable = slot === "orchestrator" ? context.mcp?.names(mode) : undefined;
@@ -200,7 +212,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
       response = await callAgent(db, {
         projectId, userId, runId, slot,
         instructions,
-        messages,
+        messages: trimResults(messages),
         tools,
         // Every step resends the ones before it.
         cache: true,
@@ -272,7 +284,8 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
               output = `${result.summary}\nThe screenshot follows.`;
             } else output = `${result.summary}\nThe user sees the screenshot. You cannot, so here is the page as text:\n${result.view}`;
           }
-        } else if (external[toolName]) output = await context.mcp!.call(toolName, input, mode, signal);
+        } else if (toolName === "skill" && tools.skill) output = readSkill(skills, text(input, "name"));
+        else if (external[toolName]) output = await context.mcp!.call(toolName, input, mode, signal);
         else if (tools[toolName]) {
           output = await runTool(context.sandbox, context.workspace, toolName, input, signal, secrets);
         } else throw new Error(`You do not have the tool "${toolName}"`);
@@ -285,6 +298,12 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         output = error instanceof Error ? error.message : String(error);
       }
       output = redact(secrets.scrub(output));
+      if (ok && toolName === "read") {
+        const key = JSON.stringify(input);
+        const earlier = reads.get(key);
+        if (earlier && stillShown(trimResults(messages), earlier, output)) output = UNCHANGED;
+        else reads.set(key, toolCallId);
+      }
       await emit(db, conversationId, { type: "tool_result", ...speaker, ok, output: headTail(output, 2_000) });
       if (captured) {
         const { imageId, path, screen, width, height } = captured;
