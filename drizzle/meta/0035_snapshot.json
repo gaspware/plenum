@@ -1,5 +1,5 @@
 {
-  "id": "20ac4d20-7d3c-4ede-a27c-e68388dbcd81",
+  "id": "08fb5eb6-3ebf-4aa7-aa7c-623132db9bd3",
   "prevId": "66868951-97ac-4638-b8c6-4fd6d78207be",
   "version": "7",
   "dialect": "postgresql",
@@ -2343,6 +2343,13 @@
           "notNull": true,
           "default": true
         },
+        "autopilot": {
+          "name": "autopilot",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "coolify_app": {
           "name": "coolify_app",
           "type": "text",
@@ -2792,51 +2799,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.run_scores": {
-      "name": "run_scores",
-      "schema": "",
-      "columns": {
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "run_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "changed": {
-          "name": "changed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dropped": {
-          "name": "dropped",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "won": {
-          "name": "won",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

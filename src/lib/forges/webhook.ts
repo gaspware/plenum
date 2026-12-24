@@ -46,6 +46,8 @@ export function parseGitLab(payload: any): { ci?: CiResult; mention?: Mention } 
       forge: "gitlab", repository, repositoryId: payload.project.id, installationId: 0, number, isPull,
       body: attributes.note ?? "", author: { id: payload.user.id, login: payload.user.username },
       path: attributes.position?.new_path, line: attributes.position?.new_line,
+      // A note on the diff.
+      review: isPull && Boolean(attributes.position),
     },
   };
 }
@@ -53,7 +55,17 @@ export function parseGitLab(payload: any): { ci?: CiResult; mention?: Mention } 
 export function parseGitea(event: string, payload: any): { ci?: CiResult; mention?: Mention } {
   const ci = parseCiEvent(event, payload);
   if (ci) return { ci: { ...ci, forge: "gitea" } };
-  const { action, repository, issue, comment, is_pull } = payload;
+  const { action, repository, issue, comment, is_pull, review, sender, pull_request } = payload;
+  // A review's inline comments are not in the payload, only its own text.
+  if (action === "reviewed" && review?.type === "pull_request_review_rejected" && review.content && repository && sender) {
+    return {
+      mention: {
+        forge: "gitea", repository: repository.full_name, repositoryId: repository.id, installationId: 0,
+        number: pull_request.number, isPull: true, body: review.content,
+        author: { id: sender.id, login: sender.login }, review: true,
+      },
+    };
+  }
   const number = issue?.number ?? payload.pull_request?.number;
   if (event !== "issue_comment" || action !== "created" || !repository || !number || !comment?.user) return {};
   return {

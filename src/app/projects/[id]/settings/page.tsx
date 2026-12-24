@@ -94,6 +94,10 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
             <input type="checkbox" name="autoRepair" defaultChecked={project.autoRepair} />
             Repair failing CI automatically (commits and pushes to the failing branch)
           </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="autopilot" defaultChecked={project.autopilot} />
+            Pull request autopilot: also fix review comments on Plenum&apos;s pull requests and push (never merges)
+          </label>
           {slots.map((slot) => (
             <fieldset key={slot.slot} className="bg-card grid gap-3 rounded-xl border p-4 text-sm shadow-xs sm:grid-cols-3">
               <legend className="float-left font-semibold capitalize sm:col-span-3">{slot.slot}</legend>

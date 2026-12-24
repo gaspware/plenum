@@ -188,6 +188,8 @@ export const projects = pgTable("projects", {
   /** Tried in this order when an agent's model fails. */
   backupModels: jsonb().$type<{ provider: Provider; model: string }[]>().notNull().default([]),
   autoRepair: boolean().notNull().default(true),
+  /** Review comments on Plenum's pull requests start runs that commit and push. */
+  autopilot: boolean().notNull().default(false),
   /** The Coolify application the Deploy button deploys. */
   coolifyApp: text(),
   /** The last run of the devcontainer.json setup commands. */
@@ -227,6 +229,8 @@ export const instructionSets = pgTable("instruction_sets", {
  */
 export type PendingPull = {
   installationId: number; repositoryId: number; number: number; branch?: string; replyTo?: number;
+  /** Set when the run pushes by itself; `human` when a mention asked for it, which restarts the round count. */
+  autopilot?: { human: boolean };
 };
 
 /**

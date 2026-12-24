@@ -23,6 +23,7 @@ import { MemoryCard, useNotes } from "./memory-card";
 import { MentionButton, useMentions, type ProjectFiles } from "./mentions";
 import { MessageText, type FileLinks } from "./message";
 import { Plans } from "./plans";
+import { ProofCard } from "./proof-card";
 import { Queue } from "./queue";
 import { useSavedPrompts } from "./saved-prompts";
 import { VoiceButton } from "./voice";
@@ -445,6 +446,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
               </li>
             );
           }
+          if (e.type === "proof") return <ProofCard key={e.id} projectId={projectId} event={e} />;
           if (e.type === "memory") return <MemoryCard key={e.id} projectId={projectId} event={e} {...memory} />;
           if (e.type === "user" && e.images) {
             return (
@@ -698,6 +700,7 @@ function Entry({ event, files }: { event: StoredEvent; files?: FileLinks }) {
     case "changes":
     case "memory":
     case "screenshot":
+    case "proof":
     // Tool calls are Steps. PlanApproval offers the plan, which is already listed as an answer.
     case "tool":
     case "plan":

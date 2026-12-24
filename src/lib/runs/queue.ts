@@ -8,6 +8,7 @@ import { conversations, projects, queuedMessages, runs, workspaces, type Pending
 import type { Mode } from "@/lib/commands";
 import { redact } from "@/lib/agents/redact";
 import { preparePull, type PullDeps } from "@/lib/issues/branch";
+import { pushAfter, type AutopilotDeps } from "@/lib/issues/autopilot";
 import { saveImages, type Upload } from "@/lib/images";
 import { addWorkspace, createConversation, type Project } from "@/lib/workspaces";
 import { projectEnv } from "@/lib/variables";
@@ -107,7 +108,7 @@ export async function queueRun(
   return conversation.id;
 }
 
-export type QueueDeps = RunDeps & Partial<Pick<PullDeps, "app" | "git">>;
+export type QueueDeps = RunDeps & Partial<Pick<PullDeps, "app" | "git">> & { publish?: AutopilotDeps };
 
 /** Starts the oldest waiting message whose checkout is free, unless every sandbox is busy. */
 export async function startNext(
@@ -151,8 +152,11 @@ export async function startNext(
       }
       if (!ready) return startNext(projectId, deps);
     }
+    const after = pendingPull?.autopilot
+      ? pushAfter(deps.db, project as Project, workspaceId, pendingPull, deps.publish)
+      : undefined;
     return await startRun(
-      { ...deps, unattended: true },
+      { ...deps, unattended: true, after },
       { projectId, userId: project.userId, conversationId: next.id, message: pendingMessage! },
     );
   } catch (error) {

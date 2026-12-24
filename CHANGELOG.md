@@ -4,6 +4,7 @@
 
 - A model scorecard on **Usage** shows which models' changes you keep, and what each kept change cost.
 - **Replay** steps through what the agents did in a task, and can restart from any step with the files as they were.
+- Reset a forgotten password: by email when SMTP is set, or with `node reset-password.mjs` on the server.
 - Deploy a project to Coolify from its settings, with status, deployment logs and the app log.
 - Alerts can also go to Telegram, Slack or Discord, and replying there sends your answer to the agent (`approve` builds a waiting plan).
 - The setup commands and environment in `devcontainer.json` run in each new checkout.
@@ -25,6 +26,9 @@
 - A refreshed interface: new colours and controls, a bottom tab bar on phones, project cards, folded model providers and a cleaner workspace and chat.
 - Compare two models on one task and keep the better result.
 - With `CLAUDE_CODE=1`, a terminal project type (runs Claude Code): the terminal beside the files and editor, without Plenum's agents or a model key. Switchable in project settings.
+- Click to change: pick an element in the live preview and say what to change.
+- Proof of work: after a run changes files, the project's test command runs and the chat shows the result, screenshots and cost. Pull requests get a summary.
+- Voice input also in the Claude Code chat and the click-to-change box.
 
 ## 1.0.0 (2026-12-23)
 
