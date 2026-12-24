@@ -19,6 +19,7 @@ import { Alerts } from "./alerts";
 import { Forges } from "./forges";
 import { LocalModels } from "./local-models";
 import { Prompts } from "./prompts";
+import { Skills } from "./skills";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
@@ -28,7 +29,7 @@ const SOURCES = { yours: "Your key", instance: "Server key" };
 export default async function AccountSettings({ searchParams }: PageProps<"/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const { check, saved, removed, error, alerts, claude, prompt, connected, failed } = await searchParams;
+  const { check, saved, removed, error, alerts, claude, prompt, skill, connected, failed } = await searchParams;
   const providers = await discoverModels(getDb(), user.id, { refresh: check !== undefined });
   const total = countModels(providers);
   const endpoint = await getCredential(getDb(), user.id, "openai-compatible");
@@ -132,6 +133,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
         <ApiTokens initial={await listApiTokens(getDb(), user.id)} origin={appUrl("").toString().replace(/\/$/, "")} />
         <Forges userId={user.id} connected={connected} failed={failed} />
         <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />
+        <Skills userId={user.id} result={typeof skill === "string" ? skill : undefined} />
         <Alerts userId={user.id} result={typeof alerts === "string" ? alerts : undefined} />
       </Page>
     </>

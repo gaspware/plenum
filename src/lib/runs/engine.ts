@@ -13,12 +13,14 @@ import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { repoMap } from "@/lib/agents/repo-map";
 import { redact } from "@/lib/agents/redact";
+import { COMMANDS, type CommandSpec } from "@/lib/commands";
 import { listFiles } from "@/lib/files";
 import { LocalUnavailableError } from "@/lib/local/relay";
 import { openMcp } from "@/lib/mcp";
 import { notePrompt } from "@/lib/memory";
 import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
 import { MAX_IMAGES } from "@/lib/images/shared";
+import { loadSkills } from "@/lib/skills";
 import { findMentions, MAX_MENTIONS } from "@/lib/ui/file-mentions";
 import { projectEnv } from "@/lib/variables";
 import { recordAudit } from "@/lib/audit";
@@ -200,8 +202,8 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     signal.throwIfAborted();
     await sandbox.ensure(workspace);
     if (context.planId) await updatePlan(db, projectId, context.planId, { status: "building", doneSteps: [] });
-    // Commands cannot change files.
-    if (context.mode === "implement") {
+    // Most commands cannot change files; one with a shell could.
+    if (context.mode === "implement" || (COMMANDS[context.mode] as CommandSpec).runs) {
       checkpoint = await takeCheckpoint(sandbox, workspace, runId).catch((error: Error) => {
         console.error("No checkpoint for this run:", error.message);
         return undefined;
@@ -221,6 +223,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     context.repoFile = await loadRepoFile(sandbox, workspace);
     context.repoMap = await loadRepoMap(context);
     context.notes = await notePrompt(db, projectId);
+    context.skills = await loadSkills(db, sandbox, workspace, userId);
     context.mcp = await openMcp(db, projectId);
     await runLead(context, await loadHistory(db, conversationId));
     signal.throwIfAborted();

@@ -1,6 +1,8 @@
 import { APICallError, RetryError, type ModelMessage } from "ai";
+import { eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
+import { projects } from "@/db/schema";
 import type { Attachment } from "@/lib/images";
 import { imageTokens } from "@/lib/images/shared";
 import { projectEnv } from "@/lib/variables";
@@ -105,7 +107,7 @@ function showImages(messages: ModelMessage[], images: Attachment[]) {
   return { messages: shown, tokens };
 }
 
-/** The only way to reach a model: redacts, enforces budgets, records usage, retries once. */
+/** The only way to reach a model: redacts, enforces budgets, records usage, falls back when a model fails. */
 export async function callAgent(db: Db, call: AgentCall, client: ModelClient = callProvider) {
   const { projectId, userId, runId, slot, onRetry, onWait, images = [], ...rest } = call;
   const { scrub } = await projectEnv(db, projectId);
@@ -187,18 +189,45 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
   const credential = await getCredential(db, userId, primary.provider);
   if (!credential) throw new MissingKeyError(agent.name, primary.provider);
 
+  let failed: ProviderError;
   try {
     return await reach(primary, credential);
   } catch (error) {
     if (!(error instanceof ProviderError)) throw error;
-    for (const { provider, model, effort, fast } of slots) {
-      if (provider === primary.provider && model === primary.model) continue;
-      if (isLocalProvider(provider) && !hasLocalModel(userId, provider, model)) continue;
-      const other = await getCredential(db, userId, provider);
-      if (!other) continue;
-      onRetry?.(error, { provider, model });
-      return await reach({ provider, model, effort, fast }, other);
-    }
-    throw error;
+    failed = error;
   }
+
+  const [project] = await db.select({ backups: projects.backupModels }).from(projects).where(eq(projects.id, projectId));
+  const tried = new Set([`${primary.provider}/${primary.model}`]);
+  /** A target that can be called now and has not been, with its key. */
+  async function usable({ provider, model }: Target) {
+    if (tried.has(`${provider}/${model}`)) return null;
+    if (isLocalProvider(provider) && !hasLocalModel(userId, provider, model)) return null;
+    return getCredential(db, userId, provider);
+  }
+  async function retry(target: Target, credential: Credential) {
+    tried.add(`${target.provider}/${target.model}`);
+    onRetry?.(failed, target);
+    try {
+      return await reach(target, credential);
+    } catch (error) {
+      if (!(error instanceof ProviderError)) throw error;
+      failed = error;
+    }
+  }
+
+  // The project's backup models in order, then one of the other agents' models.
+  for (const backup of project?.backups ?? []) {
+    const other = await usable(backup);
+    const response = other && (await retry(backup, other));
+    if (response) return response;
+  }
+  for (const { provider, model, effort, fast } of slots) {
+    const other = await usable({ provider, model });
+    if (!other) continue;
+    const response = await retry({ provider, model, effort, fast }, other);
+    if (response) return response;
+    break;
+  }
+  throw failed;
 }

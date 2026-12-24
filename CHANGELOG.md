@@ -5,6 +5,10 @@
 - Sign in with GitHub, GitLab, Gitea or email, and with passkeys. Two-factor codes with recovery codes. The owner invites people by email.
 - A setup guide for the owner: account, model key, code host and server checks.
 - The GitHub App is now optional, and GitHub accounts and access carry over.
+- `/debug` reproduces a bug and proposes a fix as a plan; `/suggest` proposes improvements.
+- Skills: `SKILL.md` files from the repository (`.claude/skills`, `.agents/skills`) or your account settings, loaded only when an agent needs one.
+- Backup models per project for when a model is down or rate-limited.
+- Lower token use: old tool results are trimmed and unchanged files are not sent twice.
 - Share a project with others on the server as viewers or editors.
 - API tokens, and an API to start, follow and stop tasks from scripts.
 - Share a conversation with a read-only link you can revoke.
