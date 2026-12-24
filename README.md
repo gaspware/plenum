@@ -185,6 +185,12 @@ docker start <web-container>
 
 Everyone signs in again afterwards. In Coolify, keep **Delete unused volumes** off.
 
+## How Plenum is built
+
+Plenum is an AI coding tool, and it's built with AI coding tools. Most of the code was written with Claude, with help from Cursor and local models, and most commits are made through Claude. Gaspware decides what gets built, tests it and is responsible for every release.
+
+Changes go through pull requests, and automated tests are run before a release. Found something wrong? Please [open an issue](https://github.com/gaspware/plenum/issues), or [report security problems privately](https://github.com/gaspware/plenum/security/advisories/new).
+
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE). If you offer a changed Plenum to others over a network, you must offer them its source.
