@@ -5,6 +5,9 @@
 - Sign in with GitHub, GitLab, Gitea or email, and with passkeys. Two-factor codes with recovery codes. The owner invites people by email.
 - A setup guide for the owner: account, model key, code host and server checks.
 - The GitHub App is now optional, and GitHub accounts and access carry over.
+- The owner is told when a newer release is published, with its notes and a backup button. `UPDATE_CHECK=off` turns the check off.
+- A new repository can start from a template: static site, React, Next.js, Express or FastAPI.
+- GitHub projects list Dependabot alerts under **Security**, and can fix one in a task that opens a pull request. Needs the Dependabot alerts (read) permission on the GitHub App.
 - `/debug` reproduces a bug and proposes a fix as a plan; `/suggest` proposes improvements.
 - Skills: `SKILL.md` files from the repository (`.claude/skills`, `.agents/skills`) or your account settings, loaded only when an agent needs one.
 - Backup models per project for when a model is down or rate-limited.
