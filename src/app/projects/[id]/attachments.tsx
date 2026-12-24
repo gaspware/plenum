@@ -32,7 +32,7 @@ async function prepare(file: File): Promise<Attachment> {
         url = canvas.toDataURL("image/jpeg", 0.85);
       }
       const data = url.slice(url.indexOf(",") + 1);
-      if (data.length <= MAX_BASE64) return { key: crypto.randomUUID(), name: file.name || "image", url, data, ...size };
+      if (data.length <= MAX_BASE64) return { key: Math.random().toString(36).slice(2), name: file.name || "image", url, data, ...size };
     }
   } finally {
     bitmap.close();

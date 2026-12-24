@@ -29,6 +29,12 @@
 - Click to change: pick an element in the live preview and say what to change.
 - Proof of work: after a run changes files, the project's test command runs and the chat shows the result, screenshots and cost. Pull requests get a summary.
 - Voice input also in the Claude Code chat and the click-to-change box.
+- Pull request autopilot: review comments on Plenum's pull requests are fixed and pushed. Off by default per project.
+- More terminal agents with `TERMINAL_AGENTS`: Codex, Mistral Vibe, OpenCode and GitHub Copilot CLI.
+- **Ask before new websites**, per project: the sandbox reaches only what you allow.
+- Fixed: the workspace failed to open over plain http on any address but `localhost`.
+
+Upgrading from 1.0.0: back up first and deploy with the new compose file. To use **Ask before new websites**, copy the new `sandbox/firewall.sh` to the host and run it again.
 
 ## 1.0.0 (2026-12-23)
 

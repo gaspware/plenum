@@ -14,7 +14,7 @@ import { hasAccess, mayRunFor } from "@/lib/auth/access";
 import { allowedLogins, appUrl } from "@/lib/config";
 import { withForge } from "@/lib/forges";
 import { isOtherForge, type ForgeId } from "@/lib/forges/config";
-import { githubApp, type IssueClient } from "@/lib/github-app";
+import { githubApp, type Issue, type IssueClient } from "@/lib/github-app";
 import { queueRun, startNext, type QueueDeps } from "@/lib/runs/queue";
 
 import { issueContext, issueTitle } from "./context";
@@ -130,6 +130,14 @@ function autopilotProjects(db: Db, { repository, forge }: Mention) {
     .orderBy(desc(projects.createdAt));
 }
 
+async function fromWriters(app: IssueClient, token: string, repository: string, comments: Issue["comments"]) {
+  const names = [...new Set(comments.map((c) => c.author))];
+  // An author who cannot be looked up, such as a deleted account, counts as one without access.
+  const writes = await Promise.all(names.map((name) => app.canWrite(token, repository, name).catch(() => false)));
+  const writers = new Set(names.filter((_, i) => writes[i]));
+  return comments.filter((c) => writers.has(c.author));
+}
+
 /** One at a time, so that the comments of one review end up in one run. */
 const queues = new Map<string, Promise<unknown>>();
 function inTurn<T>(key: string, task: () => Promise<T>): Promise<T> {
@@ -204,6 +212,8 @@ export async function answerMention(mention: Mention, deps: MentionDeps = { db: 
         if (added.length) return { conversationId: waiting.id, added: true };
       }
       const context = await app.getIssue(token, repository, number, isPull);
+      // A run that pushes on its own reads only the comments of people who could push.
+      if (autopilot) context.comments = await fromWriters(app, token, repository, context.comments);
       const ask = autopilot
         ? "Do what the comments above ask, as far as it is a change to this pull request. " +
           "Do not commit or push; Plenum does that when you finish."
