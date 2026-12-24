@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import type { Owner } from "@/lib/github-app";
 import { TEMPLATES } from "@/lib/projects/templates";
 
-export function NewRepository({ owners, forge }: { owners: Owner[]; forge: string }) {
+import { KindPicker } from "./kind-picker";
+
+export function NewRepository({ owners, forge, claude }: { owners: Owner[]; forge: string; claude: boolean }) {
   // Starts on an account that works, when there is one.
   const [login, setLogin] = useState((owners.find((o) => o.canCreate) ?? owners[0]).login);
   const [creating, setCreating] = useState(false);
@@ -32,6 +34,7 @@ export function NewRepository({ owners, forge }: { owners: Owner[]; forge: strin
           description: form.get("description"),
           private: form.has("private"),
           template: form.get("template"),
+          kind: form.get("kind"),
         }),
       });
       const data: { projectId?: string; error?: string } = await response.json();
@@ -80,6 +83,7 @@ export function NewRepository({ owners, forge }: { owners: Owner[]; forge: strin
               <input type="checkbox" name="private" defaultChecked className="size-4" />
               Private
             </label>
+            {claude && <KindPicker />}
             <p className="text-muted-foreground text-sm">Starts with a README. Plenum works on a new branch; template files are added there, uncommitted, for you to review and publish.</p>
             {error && <p role="alert" className="text-destructive text-sm break-words">{error}</p>}
             <Button type="submit" disabled={creating}>{creating ? "Creating…" : "Create repository and project"}</Button>

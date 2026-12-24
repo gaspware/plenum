@@ -17,6 +17,7 @@ import { githubApp, GitHubConfigError, type Owner, type Repository } from "@/lib
 import { listRepositories } from "@/lib/projects/create";
 
 import { listOwners } from "@/lib/projects/new-repository";
+import { claudeConfig } from "@/sandbox/config";
 
 import { NewRepository } from "./new-repository";
 import { Repositories } from "./repositories";
@@ -74,10 +75,11 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
   // An email account with no code host yet: say what to do, not which GitHub variables are missing.
   const noHost = forge === "github" && user.githubId === null;
   if (noHost) message = undefined;
+  const claude = claudeConfig().enabled;
   const noModels = countModels(await discoverModels(getDb(), user.id)) === 0;
   const existing = (
     <>
-      {repositories.length > 0 && <Repositories key={forge} repositories={repositories} forge={forge} />}
+      {repositories.length > 0 && <Repositories key={forge} repositories={repositories} forge={forge} claude={claude} />}
       {!message && repositories.length === 0 && other && (
         <Card className="text-sm">No repository on {FORGE_NAMES[forge]} that you can push to.</Card>
       )}
@@ -148,7 +150,7 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
           />
         )}
         {owners.length > 0
-          ? <Source key={forge} existing={existing} create={<NewRepository owners={owners} forge={forge} />} />
+          ? <Source key={forge} existing={existing} create={<NewRepository owners={owners} forge={forge} claude={claude} />} />
           : existing}
       </Page>
     </>

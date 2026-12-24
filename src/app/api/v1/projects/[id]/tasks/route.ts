@@ -1,6 +1,6 @@
 import { apiProject } from "@/lib/api-v1";
 import { listConversations } from "@/lib/runs/conversations";
-import { RunActiveError, startRun } from "@/lib/runs/engine";
+import { ClaudeProjectError, RunActiveError, startRun } from "@/lib/runs/engine";
 import { parseMessage } from "@/lib/runs/request";
 
 type Context = RouteContext<"/api/v1/projects/[id]/tasks">;
@@ -28,7 +28,7 @@ export async function POST(request: Request, { params }: Context) {
     const run = await startRun({ db }, { projectId: project.id, userId: project.userId, ...input });
     return Response.json({ conversationId: run.conversationId }, { status: 202 });
   } catch (error) {
-    if (error instanceof RunActiveError) return new Response(error.message, { status: 409 });
+    if (error instanceof RunActiveError || error instanceof ClaudeProjectError) return new Response(error.message, { status: 409 });
     throw error;
   }
 }

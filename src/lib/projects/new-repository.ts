@@ -8,6 +8,7 @@ import { GitHubAuthError } from "@/lib/github";
 import { GitHubRequestError, type NewRepository, type Owner, type RepositoryCreator } from "@/lib/github-app";
 import { Sandboxes } from "@/sandbox";
 
+import type { ProjectKind } from "@/db/schema";
 import { createProject, type ProjectDeps } from "./create";
 import { TEMPLATES } from "./templates";
 
@@ -44,9 +45,9 @@ export async function listOwners({ db, github, app }: NewRepositoryDeps, userId:
 export async function createRepositoryProject(
   deps: NewRepositoryDeps,
   userId: string,
-  input: NewRepository & { owner: string; forge?: ForgeId; template?: string },
+  input: NewRepository & { owner: string; forge?: ForgeId; template?: string; kind?: ProjectKind },
 ) {
-  const { owner: login, forge = "github", template, ...repository } = input;
+  const { owner: login, forge = "github", template, kind, ...repository } = input;
   const files = template ? TEMPLATES[template]?.files : {};
   if (!files) throw new NewRepositoryError("That template does not exist.");
   if (!NAME.test(repository.name)) {
@@ -65,7 +66,7 @@ export async function createRepositoryProject(
   }
   let project;
   try {
-    project = await createProject(deps, userId, { forge, repositoryId: created.id });
+    project = await createProject(deps, userId, { forge, repositoryId: created.id, kind });
   } catch (error) {
     console.error("Project for a new repository failed:", error instanceof Error ? error.message : error);
     throw new NewRepositoryError(

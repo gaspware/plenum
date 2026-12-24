@@ -36,7 +36,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   return (
     <Workspace
       key={project.id} owner={project.role === "owner"} projectId={project.id} forge={FORGE_NAMES[project.forge as ForgeId]} repository={project.repository} branch={project.workingBranch}
-      initialTasks={tasks} hasModels={hasModels} models={models} initialVibe={vibe} claudeEnabled={project.role === "owner" && claudeConfig().enabled} claudeChat={project.role === "owner" && claudeConfig().chat} linked={typeof conversation === "string" ? conversation : undefined}
+      initialTasks={tasks} hasModels={hasModels} models={models} initialVibe={vibe && project.kind !== "claude"} claudeProject={project.kind === "claude"} claudeEnabled={project.role === "owner" && claudeConfig().enabled} claudeChat={project.role === "owner" && claudeConfig().chat} linked={typeof conversation === "string" ? conversation : undefined}
     />
   );
 }
