@@ -17,7 +17,7 @@ import { githubApp, GitHubConfigError, type Owner, type Repository } from "@/lib
 import { listRepositories } from "@/lib/projects/create";
 
 import { listOwners } from "@/lib/projects/new-repository";
-import { claudeConfig } from "@/sandbox/config";
+import { enabledAgents } from "@/sandbox/config";
 
 import { NewRepository } from "./new-repository";
 import { Repositories } from "./repositories";
@@ -75,7 +75,7 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
   // An email account with no code host yet: say what to do, not which GitHub variables are missing.
   const noHost = forge === "github" && user.githubId === null;
   if (noHost) message = undefined;
-  const claude = claudeConfig().enabled;
+  const claude = enabledAgents().length > 0;
   const noModels = countModels(await discoverModels(getDb(), user.id)) === 0;
   const existing = (
     <>

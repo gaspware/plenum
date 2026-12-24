@@ -194,10 +194,25 @@ export const projects = pgTable("projects", {
   coolifyApp: text(),
   /** The last run of the devcontainer.json setup commands. */
   devSetup: jsonb().$type<DevSetup>(),
+  /** Containers have no direct internet, and a new website waits for the owner's approval. */
+  networkAsk: boolean().notNull().default(false),
   /** Pinned projects are listed first. */
   pinned: boolean().notNull().default(false),
   createdAt: createdAt(),
 });
+
+/** Websites a project that asks first has tried to contact, and the answer. */
+export const networkHosts = pgTable(
+  "network_hosts",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    host: text().notNull(),
+    status: text().$type<"pending" | "allowed" | "denied">().notNull().default("pending"),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.projectId, t.host)],
+);
 
 export const agentSettings = pgTable(
   "agent_settings",

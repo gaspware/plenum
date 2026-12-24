@@ -14,8 +14,8 @@ export function ProjectType({ projectId, kind }: { projectId: string; kind: Proj
 
   async function change() {
     const question = terminal
-      ? "Switch to a Plenum project? Agents need a model key. Claude Code's conversations do not carry over."
-      : "Switch to a terminal project? It runs Claude Code. Chats and agent settings are hidden until you switch back. Schedules are turned off.";
+      ? "Switch to a Plenum project? Agents need a model key. The terminal agent's conversations do not carry over."
+      : "Switch to a terminal project? It runs a terminal agent. Chats and agent settings are hidden until you switch back. Schedules are turned off.";
     if (!window.confirm(question)) return;
     setBusy(true);
     setError("");
@@ -32,7 +32,7 @@ export function ProjectType({ projectId, kind }: { projectId: string; kind: Proj
   return (
     <Card id="type" className="scroll-mt-4 space-y-3 text-sm">
       <h2 className="text-base font-semibold">Project type</h2>
-      <p>This is a {terminal ? "terminal" : "Plenum"} project{terminal && " (runs Claude Code)"}. The repository, files and branches are the same in both.</p>
+      <p>This is a {terminal ? "terminal" : "Plenum"} project{terminal && " (runs a terminal agent)"}. The repository, files and branches are the same in both.</p>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <Button type="button" variant="outline" disabled={busy} onClick={() => void change()}>
         Switch to {terminal ? "Plenum" : "terminal project"}

@@ -9,7 +9,7 @@ export function KindPicker() {
       </label>
       <label className="flex items-start gap-2">
         <input type="radio" name="kind" value="terminal" className="mt-0.5 size-4" />
-        <span>Terminal project <span className="text-muted-foreground">· runs Claude Code with your own Claude login, beside the files and editor</span></span>
+        <span>Terminal project <span className="text-muted-foreground">· runs a terminal agent such as Claude Code or Codex with your own login, beside the files and editor</span></span>
       </label>
     </fieldset>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { AGENTS, type AgentId } from "@/lib/terminal/agents";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -24,38 +25,39 @@ type Props = {
   projectId: string;
   scope: string;
   inputRef: RefObject<TerminalHandle | null>;
-  /** Shows the Claude Code container's terminals instead of the sandbox's. */
-  claude?: boolean;
+  /** Shows this agent's terminals instead of the sandbox's. */
+  agent?: AgentId | null;
   /** Replaces the heading. */
   heading?: ReactNode;
 };
 
 type List = { terminals: { id: string }[]; running: boolean };
 
-/** The terminal panel, with a switch to Claude Code where the server has it. */
+/** The terminal panel, with a switch to each terminal agent the server offers. */
 export function TerminalPanel(
-  { claudeEnabled, claudeFirst = false, ...props }: Omit<Props, "claude" | "heading"> & { claudeEnabled: boolean; claudeFirst?: boolean },
+  { agents, agentFirst = false, ...props }: Omit<Props, "agent" | "heading"> & { agents: AgentId[]; agentFirst?: boolean },
 ) {
-  const [claude, setClaude] = useState(claudeFirst && claudeEnabled);
-  const heading = claudeEnabled && (
-    <div className="flex shrink-0 gap-1" role="group" aria-label="Terminal kind">
-      {(claudeFirst ? [true, false] : [false, true]).map((kind) => (
+  const [agent, setAgent] = useState<AgentId | null>(agentFirst ? agents[0] ?? null : null);
+  const kinds = agentFirst ? [...agents, null] : [null, ...agents];
+  const heading = agents.length > 0 && (
+    <div className="flex shrink-0 flex-wrap gap-1" role="group" aria-label="Terminal kind">
+      {kinds.map((kind) => (
         <Button
-          key={String(kind)} type="button" size="sm" variant={claude === kind ? "secondary" : "ghost"}
-          aria-pressed={claude === kind} onClick={() => setClaude(kind)}
+          key={kind ?? "shell"} type="button" size="sm" variant={agent === kind ? "secondary" : "ghost"}
+          aria-pressed={agent === kind} onClick={() => setAgent(kind)}
         >
-          {kind ? "Run Claude Code" : "Terminal"}
+          {kind ? `Run ${AGENTS[kind].name}` : "Terminal"}
         </Button>
       ))}
     </div>
   );
   // A new key: each kind has its own sessions.
-  return <Terminal key={String(claude)} {...props} claude={claude} heading={heading || undefined} />;
+  return <Terminal key={agent ?? "shell"} {...props} agent={agent} heading={heading || undefined} />;
 }
 
-export function Terminal({ projectId, scope, inputRef, claude, heading }: Props) {
+export function Terminal({ projectId, scope, inputRef, agent, heading }: Props) {
   const base = `/api/projects/${projectId}/terminals`;
-  const listUrl = scoped(claude ? `${base}?claude=1` : base, scope);
+  const listUrl = scoped(agent ? `${base}?agent=${agent}` : base, scope);
   const section = useRef<HTMLElement>(null);
   const screen = useRef<ScreenHandle>(null);
   const wantFocus = useRef(false);
@@ -115,7 +117,7 @@ export function Terminal({ projectId, scope, inputRef, claude, heading }: Props)
       void (async () => {
         const [found, info] = await Promise.all([
           list(),
-          claude ? null : fetch(scoped(`/api/projects/${projectId}/terminal`, scope)).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          agent ? null : fetch(scoped(`/api/projects/${projectId}/terminal`, scope)).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         ]);
         setTestCommand(info?.testCommand ?? null);
         setVariables(info?.variables ?? null);
@@ -130,7 +132,7 @@ export function Terminal({ projectId, scope, inputRef, claude, heading }: Props)
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [projectId, scope, claude, list, open]);
+  }, [projectId, scope, agent, list, open]);
 
   // Runs start and end with file changes, so this follows them without polling.
   useEffect(() => {
@@ -208,7 +210,7 @@ export function Terminal({ projectId, scope, inputRef, claude, heading }: Props)
             {variables ? `${variables} variable${variables === 1 ? "" : "s"}` : "Add variables"}
           </a>
         )}
-        {!claude && <Button
+        {!agent && <Button
           type="button" variant="outline" disabled={!testCommand || !active}
           title={testCommand ?? "Set a test command in Settings"}
           onClick={() => {
@@ -226,7 +228,7 @@ export function Terminal({ projectId, scope, inputRef, claude, heading }: Props)
       {message && <p role="alert" className="text-sm">{message}</p>}
       {active ? (
         <TerminalScreen
-          key={`${active}:${attempt}`} url={`${base}/${active}`} handleRef={screen} watch={claude} onEnd={() => void ended(active)}
+          key={`${active}:${attempt}`} url={`${base}/${active}`} handleRef={screen} watch={Boolean(agent)} onEnd={() => void ended(active)}
         />
       ) : (
         <div className="text-muted-foreground flex flex-1 items-center justify-center rounded-md border text-sm">

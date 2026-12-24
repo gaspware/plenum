@@ -14,7 +14,8 @@ import { listApiTokens } from "@/lib/api-tokens";
 import { appUrl } from "@/lib/config";
 
 import { cn } from "@/lib/utils";
-import { claudeConfig } from "@/sandbox/config";
+import { AGENTS } from "@/lib/terminal/agents";
+import { enabledAgents } from "@/sandbox/config";
 
 import { ApiTokens } from "./api-tokens";
 import { Alerts } from "./alerts";
@@ -132,18 +133,23 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
         </div>
         {/* Plain links, so the providers are asked again. */}
         {total === 0 && <Button asChild variant="outline" size="sm"><a href="/settings?check">Check again</a></Button>}
-        {claudeConfig().enabled && (
+        {enabledAgents().length > 0 && (
           <Card className="space-y-3">
-            <h2 className="font-semibold">Claude Code</h2>
+            <h2 className="font-semibold">Terminal agents</h2>
             {claude === "signed-out" && <p role="status" className="text-sm">The saved login was deleted.</p>}
             {claude === "failed" && <p role="alert" className="text-destructive text-sm">Could not delete the login. Try again.</p>}
             <p className="text-muted-foreground text-sm">
-              You sign in inside a task, under Claude Code next to the terminal. The login stays on this server until you delete it
-              here, which also closes your running Claude Code sessions.
+              You sign in inside a task, next to the terminal. Each login stays on this server until you delete it here, which
+              also closes that agent&apos;s running sessions.
             </p>
-            <form method="post" action="/api/settings/claude">
-              <Button type="submit" variant="outline">Sign out of Claude Code</Button>
-            </form>
+            <div className="flex flex-wrap gap-2">
+              {enabledAgents().map((agent) => (
+                <form key={agent} method="post" action="/api/settings/claude">
+                  <input type="hidden" name="agent" value={agent} />
+                  <Button type="submit" variant="outline">Sign out of {AGENTS[agent].name}</Button>
+                </form>
+              ))}
+            </div>
           </Card>
         )}
         <div id="account" className="scroll-mt-20 space-y-6">
