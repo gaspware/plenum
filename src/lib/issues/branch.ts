@@ -56,6 +56,10 @@ async function checkOut(deps: PullDeps, project: Checkout, pull: PendingPull, fr
       try {
         // Keeps local commits that are not pushed yet.
         await output("merge", "--quiet", "--ff-only", commit);
+        // Autopilot pushes, so it must not take the user's own commits along.
+        if (pull.autopilot && (await output("rev-parse", "HEAD")) !== commit) {
+          throw new Declined("the Plenum workspace has commits that are not pushed. Push them, then mention me again.");
+        }
       } catch (error) {
         if (previous) await output("switch", "--quiet", previous);
         throw error;

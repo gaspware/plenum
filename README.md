@@ -90,7 +90,7 @@ Create a GitHub App (Settings → Developer settings → GitHub Apps) named Plen
 - Repository permissions: Contents, Pull requests and Issues (read and write); Metadata, Checks, Commit statuses and Actions (read). No Workflows access.
 - Optional: Dependabot alerts (read), to list dependency alerts and fix them from the repository tab.
 - Optional: Repository creation (read and write), to create repositories from the New project page. Each existing installation has to accept it.
-- Events: check suite, check run, workflow run, status, issue comment, pull request review comment
+- Events: check suite, check run, workflow run, status, issue comment, pull request review, pull request review comment
 - Generate a private key, and install the app on the repositories Plenum should work on
 
 People sign in with GitHub, GitLab, Gitea, an email password or a passkey, with optional two-factor codes. The first account becomes the owner: an allowlisted provider sign-in, or an email account made at `/setup` with the code from the server log. The owner can invite people by email, approve other accounts, and remove them again under **Settings > Server**.
@@ -99,6 +99,7 @@ People sign in with GitHub, GitLab, Gitea, an email password or a passkey, with 
 
 - **CI repair:** a failed check, workflow run or status on a commit that Plenum's agent pushed starts a repair run, up to the project's attempt limit. Failures on other commits start nothing. It needs the Checks, Commit statuses and Actions read permissions.
 - **Mentions:** `@<app-slug>` in an issue, pull request or review comment starts a run only if the author can sign in to Plenum and has write access to the repository. Mentions in quotes and code are ignored. On a pull request, the run works on its branch, which becomes the project's working branch; pull requests from forks and uncommitted changes are declined. A mention on an issue switches back to the project's own branch.
+- **Autopilot** (project setting, off by default): review comments and change requests on pull requests Plenum pushed start a run that commits and pushes, and failing checks are repaired. No mention is needed, but the reviewer needs write access; bots are ignored. It shares the CI repair attempt limit and never merges. On Gitea only the review's own text arrives, not its inline comments. A Gitea webhook added earlier needs the pull request review event.
 
 ## Claude Code
 

@@ -19,7 +19,7 @@ export function parseBackups(value: string): Target[] | null {
 /** The project settings form, validated. Null if anything is out of range. */
 export function parseSettings(
   form: FormData,
-): { slots: AgentSlot[]; limits: Limits; testCommand: string | null; instructions: InstructionSettings; autoRepair: boolean;
+): { slots: AgentSlot[]; limits: Limits; testCommand: string | null; instructions: InstructionSettings; autoRepair: boolean; autopilot: boolean;
     backupModels: Target[] } | null {
   let valid = true;
   const text = (name: string) => {
@@ -65,7 +65,9 @@ export function parseSettings(
   const instructions = parseInstructions(form);
   const backupModels = parseBackups(String(form.get("backupModels") ?? ""));
   valid &&= backupModels !== null;
-  const autoRepair = form.get("autoRepair") === "on";
+  const autopilot = form.get("autopilot") === "on";
+  // Autopilot covers failing checks too.
+  const autoRepair = autopilot || form.get("autoRepair") === "on";
   return valid && instructions && backupModels
-    ? { slots, limits, testCommand, instructions, autoRepair, backupModels } : null;
+    ? { slots, limits, testCommand, instructions, autoRepair, autopilot, backupModels } : null;
 }
