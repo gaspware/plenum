@@ -61,6 +61,10 @@ export type AgentCall = Omit<ModelRequest, "maxOutputTokens"> & {
   userId: string;
   runId: string;
   slot: Slot;
+  /** Used instead of the slot's own model. */
+  target?: Target;
+  /** No other model may answer for `target`, as when two models are compared. */
+  pinned?: boolean;
   /** This run's images, put where the messages refer to them if the model can see. */
   images?: Attachment[];
   /** The first model failed and `to` is being tried. Text already streamed should be discarded. */
@@ -109,7 +113,7 @@ function showImages(messages: ModelMessage[], images: Attachment[]) {
 
 /** The only way to reach a model: redacts, enforces budgets, records usage, falls back when a model fails. */
 export async function callAgent(db: Db, call: AgentCall, client: ModelClient = callProvider) {
-  const { projectId, userId, runId, slot, onRetry, onWait, images = [], ...rest } = call;
+  const { projectId, userId, runId, slot, target: chosen, pinned, onRetry, onWait, images = [], ...rest } = call;
   const { scrub } = await projectEnv(db, projectId);
   const request: ModelRequest = {
     ...rest,
@@ -185,7 +189,7 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
   const slots = await getAgentSlots(db, projectId, userId);
   const agent = slots.find((s) => s.slot === slot)!;
   const { provider, model, effort, fast } = agent;
-  const primary: Target = { provider, model, effort, fast };
+  const primary: Target = chosen ?? { provider, model, effort, fast };
   const credential = await getCredential(db, userId, primary.provider);
   if (!credential) throw new MissingKeyError(agent.name, primary.provider);
 
@@ -196,6 +200,7 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
     if (!(error instanceof ProviderError)) throw error;
     failed = error;
   }
+  if (pinned) throw failed;
 
   const [project] = await db.select({ backups: projects.backupModels }).from(projects).where(eq(projects.id, projectId));
   const tried = new Set([`${primary.provider}/${primary.model}`]);

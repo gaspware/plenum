@@ -28,13 +28,15 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   if (!project) notFound();
   if (project.role === "viewer") redirect(`/projects/${project.id}/view`);
   const tasks = await listTasks(db, project);
-  const hasModels = countModels(await discoverModels(db, project.userId)) > 0;
+  const found = await discoverModels(db, project.userId);
+  const hasModels = countModels(found) > 0;
+  const models = found.flatMap((p) => (p.result.ok ? p.result.models.map((model) => `${p.provider}/${model}`) : []));
   const { conversation } = await searchParams;
   const vibe = (await cookies()).get(VIBE_COOKIE)?.value === "1";
   return (
     <Workspace
       key={project.id} owner={project.role === "owner"} projectId={project.id} forge={FORGE_NAMES[project.forge as ForgeId]} repository={project.repository} branch={project.workingBranch}
-      initialTasks={tasks} hasModels={hasModels} initialVibe={vibe} claudeEnabled={project.role === "owner" && claudeConfig().enabled} claudeChat={project.role === "owner" && claudeConfig().chat} linked={typeof conversation === "string" ? conversation : undefined}
+      initialTasks={tasks} hasModels={hasModels} models={models} initialVibe={vibe} claudeEnabled={project.role === "owner" && claudeConfig().enabled} claudeChat={project.role === "owner" && claudeConfig().chat} linked={typeof conversation === "string" ? conversation : undefined}
     />
   );
 }

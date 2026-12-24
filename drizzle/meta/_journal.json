@@ -232,6 +232,13 @@
       "when": 1798108617868,
       "tag": "0032_neat_tyger_tiger",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798108862938,
+      "tag": "0033_dashing_lionheart",
+      "breakpoints": true
     }
   ]
 }

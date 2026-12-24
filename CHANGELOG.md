@@ -18,6 +18,9 @@
 - Share a project with others on the server as viewers or editors.
 - API tokens, and an API to start, follow and stop tasks from scripts.
 - Share a conversation with a read-only link you can revoke.
+- Custom agents: your own helpers, each with instructions, a model and tools.
+- Branch a conversation from any message, and keep the original.
+- Compare two models on one task and keep the better result.
 
 ## 1.0.0 (2026-12-23)
 

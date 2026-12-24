@@ -12,6 +12,7 @@ import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { repoMap } from "@/lib/agents/repo-map";
+import { listCustomAgents } from "@/lib/custom-agents";
 import { redact } from "@/lib/agents/redact";
 import { COMMANDS, type CommandSpec } from "@/lib/commands";
 import { listFiles } from "@/lib/files";
@@ -167,7 +168,7 @@ export async function startRun(
       db, sandbox, client, projectId, workspace, userId, mode, settings: project.instructions,
       runId: run.id, conversationId: conversation.id, signal: controller.signal, saves: { count: 0 },
       steer: () => steer(context), steered: [], delivered: 0, team: newTeam(), planId: input.planId,
-      unattended: deps.unattended ?? deps.quiet,
+      unattended: deps.unattended ?? deps.quiet, model: conversation.model ?? undefined,
     };
     const attached = [
       ...(await findImages(db, conversation.id, input.imageIds ?? [])),
@@ -211,7 +212,9 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
       // Stored now, so that a run cut off by a restart can still be undone.
       if (checkpoint) await db.update(runs).set({ checkpoint }).where(eq(runs.id, runId));
     }
-    const summarizer = { projectId, userId, runId, slot: "orchestrator" as const, abortSignal: signal, onWait: waitNotice(context) };
+    const summarizer = { projectId, userId, runId, slot: "orchestrator" as const, abortSignal: signal, onWait: waitNotice(context),
+      target: context.model, pinned: Boolean(context.model),
+    };
     if (await compactHistory(db, conversationId, summarizer, context.client)) {
       await emit(db, conversationId, { type: "notice", text: "Older messages were summarized to save tokens." });
     }
@@ -224,6 +227,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     context.repoMap = await loadRepoMap(context);
     context.notes = await notePrompt(db, projectId);
     context.skills = await loadSkills(db, sandbox, workspace, userId);
+    context.customAgents = await listCustomAgents(db, userId);
     context.mcp = await openMcp(db, projectId);
     await runLead(context, await loadHistory(db, conversationId));
     signal.throwIfAborted();

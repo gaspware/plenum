@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +12,7 @@ import { MAX_REPO_FILE_CHARS } from "@/lib/agents/instructions";
 import { saveModelKey } from "@/lib/agents/keys";
 import { saveAgentSlot } from "@/lib/agents/slots";
 
+import { branchConversation } from "./branch";
 import { RunActiveError, startRun, stopRun } from "./engine";
 import { subscribe, type Message } from "./events";
 import { connectRelay, setRelayModels } from "@/lib/local/relay";
@@ -521,5 +523,39 @@ describe("a local model", () => {
     await done;
     const [run] = await db.select().from(schema.runs);
     expect(run.status).toBe("failed");
+  });
+});
+
+describe("custom agents and branches", () => {
+  it("delegates to the user's own agent, with only its tools", async () => {
+    await db.insert(schema.customAgents).values({
+      userId: ids.userId, name: "docs", description: "Writes docs", instructions: "Write docs.", tools: ["read"],
+    });
+    const { client, requests } = script(
+      say("", ["delegate", { agent: "docs", task: "change a.txt" }]), edit, say("done"), say("ok"),
+    );
+    await (await startRun({ db, sandbox, client }, { ...ids, message: "go" })).done;
+    expect(Object.keys(requests[1].tools!)).toEqual(["read"]);
+    expect(files.get("a.txt")).toBe("hello world");
+    expect((await db.select().from(schema.threads))[0]).toMatchObject({ slot: "scout", agent: "docs" });
+  });
+
+  it("branches before a message and keeps the original", async () => {
+    const { client } = script(say("one"), say("two"));
+    const first = await startRun({ db, sandbox, client }, { ...ids, message: "first" });
+    await first.done;
+    await (await startRun({ db, sandbox, client }, { ...ids, conversationId: first.conversationId, message: "second" })).done;
+    const before = await db.select().from(schema.runEvents);
+    const second = before.find((e) => (e.payload as { text?: string }).text === "second")!;
+    const [project] = await db.select().from(schema.projects);
+    const branch = await branchConversation(
+      db, sandbox, project, first.conversationId, second.id, { clone: vi.fn(), github: {} as never, app: {} as never },
+    );
+    expect(branch.draft).toBe("second");
+    const history = JSON.stringify(await loadHistory(db, branch.conversationId));
+    expect(history).toContain("first");
+    expect(history).not.toContain("second");
+    expect(await db.$count(schema.runEvents, eq(schema.runEvents.conversationId, first.conversationId)))
+      .toBe(before.length);
   });
 });
