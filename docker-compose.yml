@@ -56,14 +56,14 @@ services:
       postgres:
         condition: service_healthy
       sandbox-image:
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
         condition: service_started
     networks: [default, database, docker]
 
   # Builds the image that project sandboxes run. It stays idle, so that Docker cleanup
   # (which Coolify runs on a schedule) never removes the image as unused.
   sandbox-image:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     build:
       context: ./sandbox
       args:
