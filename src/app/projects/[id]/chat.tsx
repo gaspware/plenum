@@ -66,7 +66,11 @@ function ShareButton({ projectId, conversationId }: { projectId: string; convers
   const [result, setResult] = useState<string>();
   async function share() {
     const response = await fetch(`/api/projects/${projectId}/share?conversation=${conversationId}`, { method: "POST" }).catch(() => null);
-    setResult(response?.ok ? (await response.json()).url : "Could not make a link.");
+    if (!response?.ok) return setResult("Could not make a link.");
+    const { url } = (await response.json()) as { url: string };
+    // Without a clipboard, as over plain http, the link is shown to copy by hand.
+    const copied = await navigator.clipboard?.writeText(url).then(() => true, () => false);
+    setResult(copied ? "Link copied. Anyone with it can read this conversation." : url);
   }
   return (
     <>
@@ -300,9 +304,9 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
   }
 
   const branchButton = (eventId: number) => !running && (
-    <div className="text-right">
+    <div className="-mt-2 text-right">
       <Button
-        type="button" size="sm" variant="ghost" disabled={branching} className="text-muted-foreground"
+        type="button" size="sm" variant="ghost" disabled={branching} className="text-muted-foreground h-6 px-2 text-xs"
         title="Try another approach from here, in a new task" onClick={() => void branchFrom(eventId)}
       >
         Branch
@@ -451,7 +455,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
         })}
         {!thread && !running && lastUser && !queued.length && (
           <li className="text-right">
-            <Button type="button" size="sm" variant="ghost" disabled={rewinding} onClick={() => void editLast()}>
+            <Button type="button" size="sm" variant="ghost" className="text-muted-foreground h-6 px-2 text-xs" disabled={rewinding} onClick={() => void editLast()}>
               {rewinding ? "Taking back…" : "Edit last message"}
             </Button>
           </li>

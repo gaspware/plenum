@@ -4,6 +4,8 @@ import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { chatMessages, conversations, plans, projects, webhookDeliveries } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
+import { mayRunFor } from "@/lib/auth/access";
+import { allowedLogins } from "@/lib/config";
 import { enqueue } from "@/lib/runs/queue";
 import { RunActiveError, startRun } from "@/lib/runs/engine";
 
@@ -36,6 +38,7 @@ export async function answer(db: Db, channel: Channel, conversationId: string, t
     .where(and(eq(conversations.id, conversationId), eq(projects.userId, channel.userId)));
   if (!found) return "That conversation is gone.";
   const { project } = found;
+  if (!(await mayRunFor(db, channel.userId, allowedLogins()))) return "You no longer have access to this server.";
   await recordAudit(db, project, "chat_reply", channel.kind);
   try {
     if (/^approve[.!]?$/i.test(message)) {

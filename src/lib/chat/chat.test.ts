@@ -17,7 +17,7 @@ let channel: Channel, projectId: string, conversationId: string;
 beforeAll(async () => {
   vi.stubEnv("APP_ENCRYPTION_KEY", "k".repeat(32));
   await migrate(db, { migrationsFolder: "drizzle" });
-  const userId = (await db.insert(schema.users).values({ githubId: 1, login: "ada" }).returning())[0].id;
+  const userId = (await db.insert(schema.users).values({ githubId: 1, login: "ada", role: "owner" }).returning())[0].id;
   projectId = (await db.insert(schema.projects)
     .values({ userId, repository: "ada/app", baseBranch: "main", workingBranch: "plenum/x" }).returning())[0].id;
   conversationId = (await db.insert(schema.conversations).values({ projectId, title: "t" }).returning())[0].id;

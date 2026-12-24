@@ -57,62 +57,68 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             {total} {total === 1 ? "model" : "models"} available. <a className="underline" href="/settings?check">Check again</a>
           </p>
         )}
-        {providers.filter((p) => !isLocalProvider(p.provider)).map(({ provider, source, result }) => (
-          <Card key={provider} className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-semibold">{PROVIDER_INFO[provider].label}</h2>
-              {source && <span className="bg-secondary rounded-full px-2 py-0.5 text-xs">{SOURCES[source]}</span>}
-              {PROVIDER_INFO[provider].keyUrl && (
-                <a
-                  href={PROVIDER_INFO[provider].keyUrl} target="_blank" rel="noreferrer"
-                  className="text-muted-foreground ml-auto text-sm underline"
-                >
-                  Get a key
-                </a>
+        <Tabs
+          label="Sections"
+          links={[["#models", "Models"], ["#account", "Account"], ["#connections", "Connections"], ["#agents", "Prompts and agents"], ["#alerts", "Alerts"]]}
+        />
+        <div id="models" className="scroll-mt-4 space-y-6">
+          {providers.filter((p) => !isLocalProvider(p.provider)).map(({ provider, source, result }) => (
+            <Card key={provider} className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-semibold">{PROVIDER_INFO[provider].label}</h2>
+                {source && <span className="bg-secondary rounded-full px-2 py-0.5 text-xs">{SOURCES[source]}</span>}
+                {PROVIDER_INFO[provider].keyUrl && (
+                  <a
+                    href={PROVIDER_INFO[provider].keyUrl} target="_blank" rel="noreferrer"
+                    className="text-muted-foreground ml-auto text-sm underline"
+                  >
+                    Get a key
+                  </a>
+                )}
+              </div>
+              {result.ok ? (
+                <details className="text-sm">
+                  <summary className="cursor-pointer">Connected, {result.models.length} models</summary>
+                  <ul className="mt-2 max-h-48 overflow-y-auto font-mono text-xs">
+                    {result.models.map((model) => <li key={model}>{model}</li>)}
+                  </ul>
+                </details>
+              ) : (
+                <p className={result.reason === "no-key" ? "text-muted-foreground text-sm" : "text-destructive text-sm"}>
+                  {PROBLEMS[result.reason]}
+                </p>
               )}
-            </div>
-            {result.ok ? (
-              <details className="text-sm">
-                <summary className="cursor-pointer">Connected, {result.models.length} models</summary>
-                <ul className="mt-2 max-h-48 overflow-y-auto font-mono text-xs">
-                  {result.models.map((model) => <li key={model}>{model}</li>)}
-                </ul>
-              </details>
-            ) : (
-              <p className={result.reason === "no-key" ? "text-muted-foreground text-sm" : "text-destructive text-sm"}>
-                {PROBLEMS[result.reason]}
-              </p>
-            )}
-            <form method="post" action="/api/settings/keys" className="flex flex-wrap items-end gap-2">
-              <input type="hidden" name="provider" value={provider} />
-              {provider === "openai-compatible" && (
-                <>
-                  <label className="w-full text-sm">
-                    Base URL
-                    <input
-                      type="url" name="baseUrl" defaultValue={endpoint?.baseUrl}
-                      placeholder="https://api.example.com/v1" className={field}
-                    />
-                  </label>
-                  <label className="w-full text-sm">
-                    Model names (only if the API cannot list them, one per line)
-                    <textarea name="models" rows={2} defaultValue={endpoint?.models?.join("\n")} className={field} />
-                  </label>
-                </>
-              )}
-              <label className="min-w-48 grow text-sm">
-                {provider === "openai-compatible" ? "API key (optional, blank keeps the saved one)"
-                  : source === "yours" ? "Replace your key" : "API key"}
-                <input type="password" name="key" autoComplete="off" className={field} />
-              </label>
-              <Button type="submit">Save</Button>
-              {source === "yours" && (
-                <Button type="submit" variant="outline" name="remove" value="1">Remove</Button>
-              )}
-            </form>
-          </Card>
-        ))}
-        <LocalModels />
+              <form method="post" action="/api/settings/keys" className="flex flex-wrap items-end gap-2">
+                <input type="hidden" name="provider" value={provider} />
+                {provider === "openai-compatible" && (
+                  <>
+                    <label className="w-full text-sm">
+                      Base URL
+                      <input
+                        type="url" name="baseUrl" defaultValue={endpoint?.baseUrl}
+                        placeholder="https://api.example.com/v1" className={field}
+                      />
+                    </label>
+                    <label className="w-full text-sm">
+                      Model names (only if the API cannot list them, one per line)
+                      <textarea name="models" rows={2} defaultValue={endpoint?.models?.join("\n")} className={field} />
+                    </label>
+                  </>
+                )}
+                <label className="min-w-48 grow text-sm">
+                  {provider === "openai-compatible" ? "API key (optional, blank keeps the saved one)"
+                    : source === "yours" ? "Replace your key" : "API key"}
+                  <input type="password" name="key" autoComplete="off" className={field} />
+                </label>
+                <Button type="submit">Save</Button>
+                {source === "yours" && (
+                  <Button type="submit" variant="outline" name="remove" value="1">Remove</Button>
+                )}
+              </form>
+            </Card>
+          ))}
+          <LocalModels />
+        </div>
         {/* Plain links, so the providers are asked again. */}
         {total === 0 && <Button asChild variant="outline" size="sm"><a href="/settings?check">Check again</a></Button>}
         {claudeConfig().enabled && (
@@ -129,18 +135,26 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             </form>
           </Card>
         )}
-        <Card className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">Sign-in and security</h2>
-          <Button asChild size="sm" variant="outline"><a href="/settings/security">Passwords, passkeys, two-factor</a></Button>
-        </Card>
-        <ApiTokens initial={await listApiTokens(getDb(), user.id)} origin={appUrl("").toString().replace(/\/$/, "")} />
-        <Forges userId={user.id} connected={connected} failed={failed} />
-        <Coolify userId={user.id} result={typeof coolify === "string" ? coolify : undefined} />
-        <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />
-        <Skills userId={user.id} result={typeof skill === "string" ? skill : undefined} />
-        <CustomAgents userId={user.id} result={typeof agent === "string" ? agent : undefined} />
-        <Alerts userId={user.id} result={typeof alerts === "string" ? alerts : undefined} />
-        <Chat userId={user.id} result={typeof chat === "string" ? chat : undefined} />
+        <div id="account" className="scroll-mt-4 space-y-6">
+          <Card className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">Sign-in and security</h2>
+            <Button asChild size="sm" variant="outline"><a href="/settings/security">Passwords, passkeys, two-factor</a></Button>
+          </Card>
+          <ApiTokens initial={await listApiTokens(getDb(), user.id)} origin={appUrl("").toString().replace(/\/$/, "")} />
+        </div>
+        <div id="connections" className="scroll-mt-4 space-y-6 empty:hidden">
+          <Forges userId={user.id} connected={connected} failed={failed} />
+          <Coolify userId={user.id} result={typeof coolify === "string" ? coolify : undefined} />
+        </div>
+        <div id="agents" className="scroll-mt-4 space-y-6">
+          <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />
+          <Skills userId={user.id} result={typeof skill === "string" ? skill : undefined} />
+          <CustomAgents userId={user.id} result={typeof agent === "string" ? agent : undefined} />
+        </div>
+        <div id="alerts" className="scroll-mt-4 space-y-6">
+          <Alerts userId={user.id} result={typeof alerts === "string" ? alerts : undefined} />
+          <Chat userId={user.id} result={typeof chat === "string" ? chat : undefined} />
+        </div>
       </Page>
     </>
   );
