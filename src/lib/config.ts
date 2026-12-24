@@ -1,23 +1,22 @@
-const required = [
-  "DATABASE_URL",
-  "APP_URL",
-  "APP_ENCRYPTION_KEY",
-  "GITHUB_APP_CLIENT_ID",
-  "GITHUB_APP_CLIENT_SECRET",
-  "ALLOWED_GITHUB_LOGINS",
-] as const;
+const required = ["DATABASE_URL", "APP_URL", "APP_ENCRYPTION_KEY"] as const;
 
+export type Provider = "github" | "gitlab" | "gitea";
+
+/** The usernames that may sign in with a provider without the owner's approval. */
 export function allowedLogins(value = process.env.ALLOWED_GITHUB_LOGINS ?? "") {
   return new Set(value.split(",").map((login) => login.trim().toLowerCase()).filter(Boolean));
 }
 
+export const allowedForgeLogins = (provider: "gitlab" | "gitea") =>
+  allowedLogins(process.env[`ALLOWED_${provider.toUpperCase()}_LOGINS`] ?? "");
+
+export const githubSignIn = (env: Record<string, string | undefined> = process.env) =>
+  Boolean(env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET);
+
 /** Names of the variables that still keep sign-in closed. */
 export function missingSignInConfig(env: Record<string, string | undefined> = process.env) {
-  return required.filter((name) => {
-    if (name === "ALLOWED_GITHUB_LOGINS") return allowedLogins(env[name] ?? "").size === 0;
-    if (name === "APP_ENCRYPTION_KEY") return (env[name]?.length ?? 0) < 32;
-    return !env[name];
-  });
+  return required.filter((name) =>
+    name === "APP_ENCRYPTION_KEY" ? (env[name]?.length ?? 0) < 32 : !env[name]);
 }
 
 /** Absolute URL on the public origin; the request URL is the container's behind Coolify. */

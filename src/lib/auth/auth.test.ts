@@ -96,8 +96,8 @@ describe("admit", () => {
 });
 
 describe("sign-in configuration", () => {
-  it("stays closed without an allowlist", () => {
-    expect(missingSignInConfig({ ALLOWED_GITHUB_LOGINS: " , " })).toContain("ALLOWED_GITHUB_LOGINS");
+  it("stays closed without an encryption key", () => {
+    expect(missingSignInConfig({ APP_ENCRYPTION_KEY: "short" })).toContain("APP_ENCRYPTION_KEY");
   });
 });
 

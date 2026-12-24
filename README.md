@@ -39,6 +39,7 @@ For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm tes
 | Variable | Value |
 | --- | --- |
 | `ALLOWED_GITHUB_LOGINS` | Comma-separated GitHub logins |
+| `ALLOWED_GITLAB_LOGINS`, `ALLOWED_GITEA_LOGINS` | Optional: the same for GitLab and Gitea |
 | `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | From the [GitHub App](#github-app-sign-in) |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY` | Optional instance-wide keys. Users can save their own in Settings |
 | `OPENROUTER_BASE_URL` | Optional, for another OpenRouter-compatible endpoint |
@@ -92,7 +93,7 @@ Create a GitHub App (Settings → Developer settings → GitHub Apps) named Plen
 - Events: check suite, check run, workflow run, status, issue comment, pull request review comment
 - Generate a private key, and install the app on the repositories Plenum should work on
 
-Sign-in stays closed until the allowlist is set. The first allowlisted user to sign in becomes the owner, who can approve other accounts, and remove them again under **Settings > Server**.
+People sign in with GitHub, GitLab, Gitea, an email password or a passkey, with optional two-factor codes. The first account becomes the owner: an allowlisted provider sign-in, or an email account made at `/setup` with the code from the server log. The owner can invite people by email, approve other accounts, and remove them again under **Settings > Server**.
 
 ### CI repair and mentions
 
