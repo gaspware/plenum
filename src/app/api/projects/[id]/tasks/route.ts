@@ -5,13 +5,13 @@ import { deleteTask, listTasks, renameTask } from "@/lib/tasks";
 type Context = RouteContext<"/api/projects/[id]/tasks">;
 
 export async function GET(_request: Request, { params }: Context) {
-  const own = await ownProject((await params).id);
+  const own = await ownProject((await params).id, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   return Response.json(await listTasks(own.db, own.project));
 }
 
 export async function PATCH(request: Request, { params }: Context) {
-  const own = await ownProject((await params).id);
+  const own = await ownProject((await params).id, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   const title = typeof body?.title === "string" ? body.title.replace(/\s+/g, " ").trim() : "";
@@ -24,7 +24,7 @@ export async function PATCH(request: Request, { params }: Context) {
 }
 
 export async function DELETE(request: Request, { params }: Context) {
-  const own = await ownProject((await params).id);
+  const own = await ownProject((await params).id, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const id = new URL(request.url).searchParams.get("conversation") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response("Not found", { status: 404 });

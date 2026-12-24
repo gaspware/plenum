@@ -14,7 +14,7 @@ type Own = NonNullable<Awaited<ReturnType<typeof ownCheckout>>>;
 const MAX_MESSAGE = 10_000;
 
 async function handle(request: Request, { params }: Context, action: (own: Own) => Promise<Response>) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   try {
     return await action(own);
@@ -53,13 +53,13 @@ export function DELETE(request: Request, context: Context) {
 }
 
 export function POST(request: Request, context: Context) {
-  return handle(request, context, async ({ db, user, project }) => {
+  return handle(request, context, async ({ db, project }) => {
     const body = await request.json().catch(() => null);
     const message = typeof body?.message === "string" ? body.message.trim() : "";
     if (!message || message.length > MAX_MESSAGE) return new Response("Invalid message", { status: 400 });
     if (body.paths && !paths(body)) return new Response("Invalid files", { status: 400 });
     if (isRunActive(project.workspace)) return busy();
-    const author = await commitAuthor(db, user.id, github);
+    const author = await commitAuthor(db, project.userId, github);
     const commit = await commitChanges(new Sandboxes(), project, author, message, paths(body));
     await dropReview(db, project);
     await recordAudit(db, project, "commit", commit);

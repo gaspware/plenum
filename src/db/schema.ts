@@ -606,3 +606,39 @@ export const skills = pgTable(
   },
   (t) => [unique().on(t.userId, t.name)],
 );
+
+/** People the owner shared a project with. The owner has no row. */
+export const projectMembers = pgTable(
+  "project_members",
+  {
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    role: text().$type<"viewer" | "editor">().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.userId] }), index().on(t.userId)],
+);
+
+/** For scripts and other tools. Acts as its user; only the hash of the token is kept. */
+export const apiTokens = pgTable("api_tokens", {
+  id: id(),
+  userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text().notNull(),
+  tokenHash: text().notNull().unique(),
+  lastUsedAt: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** A read-only public link to a conversation as it was when shared. Deleting the row revokes it. */
+export const shareLinks = pgTable(
+  "share_links",
+  {
+    id: id(),
+    conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
+    tokenHash: text().notNull().unique(),
+    /** Events after this one are not shown. */
+    lastEventId: bigint({ mode: "number" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.conversationId)],
+);

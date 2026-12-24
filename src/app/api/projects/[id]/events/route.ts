@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 /** Server-sent events: the stored conversation, then live activity. */
 export async function GET(request: Request, { params }: RouteContext<"/api/projects/[id]/events">) {
-  const own = await ownProject((await params).id);
+  const own = await ownProject((await params).id, "editor");
   const id = new URL(request.url).searchParams.get("conversation") ?? "";
   const conversation = own && id && (await findConversation(own.db, own.project.id, id));
   if (!own || !conversation) return new Response("Not found", { status: 404 });

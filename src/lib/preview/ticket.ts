@@ -3,11 +3,11 @@
  * preview server trades for its own cookie. Both carry the Plenum session, so signing out ends previews.
  */
 import type { Db } from "@/db";
-import { findOwnProject } from "@/lib/agents/project";
 import { hasAccess } from "@/lib/auth/access";
 import { findSessionUser } from "@/lib/auth/session";
 import { allowedLogins } from "@/lib/config";
 import { decrypt, encrypt } from "@/lib/crypto";
+import { findProject } from "@/lib/projects/sharing";
 import { checkoutOf } from "@/lib/workspaces";
 
 const TICKET_SECONDS = 60;
@@ -43,10 +43,10 @@ export function safePath(path: string | null) {
   return path && /^\/(?![/\\])/.test(path) && !/[\r\n\t]/.test(path) ? path : "/";
 }
 
-/** The project, if the grant's session is still signed in, still allowed, and owns it. */
+/** The project, if the grant's session is still signed in, still allowed, and may edit it. */
 export async function grantedProject(db: Db, grant: Grant) {
   const user = await findSessionUser(db, grant.session);
   if (!user || !(await hasAccess(db, user, allowedLogins()))) return null;
-  const project = await findOwnProject(db, grant.projectId, user.id);
+  const project = await findProject(db, grant.projectId, user.id, "editor");
   return project && checkoutOf(db, project, grant.workspace).catch(() => null);
 }
