@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The owner is told when a newer release is published, with its notes and a backup button. `UPDATE_CHECK=off` turns the check off.
+- A new repository can start from a template: static site, React, Next.js, Express or FastAPI.
+- GitHub projects list Dependabot alerts under **Security**, and can fix one in a task that opens a pull request. Needs the Dependabot alerts (read) permission on the GitHub App.
 - `/debug` reproduces a bug and proposes a fix as a plan; `/suggest` proposes improvements.
 - Skills: `SKILL.md` files from the repository (`.claude/skills`, `.agents/skills`) or your account settings, loaded only when an agent needs one.
 - Backup models per project for when a model is down or rate-limited.
