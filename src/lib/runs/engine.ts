@@ -34,8 +34,10 @@ import { markBusy } from "@/sandbox/limit";
 import { newTeam, runLead, type RunContext } from "./agent";
 import { closeCheckpoint, takeCheckpoint } from "./checkpoints";
 import { emit } from "./events";
+import { recordProof } from "./proof";
 import { waitNotice } from "./waiting";
 import { hasWaiting, holdQueued, takeSteering } from "./followups";
+import { scoreRun } from "@/lib/scorecard";
 import { appendHistory, compactHistory, loadHistory } from "./history";
 import type { Mode, Workspace } from "./tools";
 
@@ -219,7 +221,10 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
         return undefined;
       });
       // Stored now, so that a run cut off by a restart can still be undone.
-      if (checkpoint) await db.update(runs).set({ checkpoint }).where(eq(runs.id, runId));
+      if (checkpoint) {
+        await db.update(runs).set({ checkpoint }).where(eq(runs.id, runId));
+        context.steps = { count: 0 };
+      }
     }
     const summarizer = { projectId, userId, runId, slot: "orchestrator" as const, abortSignal: signal, onWait: waitNotice(context),
       target: context.model, pinned: Boolean(context.model),
@@ -255,7 +260,10 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   // Kept for the next run if this one ended before the orchestrator read them.
   const unread = context.steered.slice(context.delivered);
   if (unread.length) await appendHistory(db, conversationId, unread);
-  if (checkpoint) await recordChanges(context, checkpoint);
+  const files = checkpoint ? await recordChanges(context, checkpoint) : 0;
+  await scoreRun(db, runId, status, files > 0);
+  // Still running, so Stop also ends the tests.
+  if (status === "done" && !context.team.savedPlan) await recordProof(context, files);
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
   // A plan waits for approval, so nothing should run over it.
@@ -302,10 +310,12 @@ async function recordChanges({ db, sandbox, workspace, runId, conversationId }: 
   try {
     const { checkpoint, files } = await closeCheckpoint(sandbox, workspace, runId, before);
     await db.update(runs).set({ checkpoint: files.length ? checkpoint : null }).where(eq(runs.id, runId));
-    if (!files.length) return;
+    if (!files.length) return 0;
     await emit(db, conversationId, { type: "changes", runId, files: files.slice(0, MAX_LISTED_FILES), total: files.length });
+    return files.length;
   } catch (error) {
     console.error("Could not record the run's changes:", (error as Error).message);
+    return 0;
   }
 }
 

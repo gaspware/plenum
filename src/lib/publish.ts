@@ -10,6 +10,7 @@ import { GitHubRequestError, type PublishClient, type Repository } from "@/lib/g
 import { listRepositories } from "@/lib/projects/create";
 import { cloneUrl, isOtherForge } from "@/lib/forges/config";
 import { withForge } from "@/lib/forges";
+import { proofSection } from "@/lib/runs/proof";
 import { FETCH_SCRIPT, PUSH_SCRIPT, runGit } from "@/sandbox/clone";
 
 export type PublishDeps = {
@@ -277,11 +278,12 @@ async function recordCommit(db: Db, project: Project, sha: string, attempt: numb
 export function openPullRequest(deps: PublishDeps, project: Project, title: string, body: string) {
   const { app } = withForge(deps, project.forge, project.userId);
   return onGitHub(deps, project, async (_, userToken) => {
+    const proof = await proofSection(deps.db, project);
     const pullRequest = await app.createPullRequest(userToken, project.repository, {
       head: project.workingBranch,
       base: project.baseBranch,
       title,
-      body,
+      body: proof ? `${body}\n\n${proof}`.trim() : body,
     }).catch((error) => {
       if (!(error instanceof GitHubRequestError)) throw error;
       if (/No commits between|head.*invalid|Validation Failed/i.test(error.message)) {

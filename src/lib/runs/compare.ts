@@ -8,6 +8,7 @@ import { conversations, runs } from "@/db/schema";
 import { getCredential } from "@/lib/agents/keys";
 import type { Target } from "@/lib/agents/models";
 import { ChangesError } from "@/lib/changes";
+import { markCompared } from "@/lib/scorecard";
 import { deleteTask, MAX_TITLE } from "@/lib/tasks";
 import { createConversation } from "@/lib/workspaces";
 import { sandboxConfig } from "@/sandbox/config";
@@ -51,6 +52,9 @@ export async function keepResult(
   const others = await db.select({ id: conversations.id }).from(conversations).where(and(
     eq(conversations.projectId, projectId), eq(conversations.compareId, kept.compareId), ne(conversations.id, kept.id),
   ));
+  await markCompared(db, [kept.id], true);
+  // Before deleting, which takes their runs along.
+  await markCompared(db, others.map((other) => other.id), false);
   for (const other of others) await deleteTask(db, projectId, other.id, sandboxes);
   await db.update(conversations).set({ compareId: null }).where(eq(conversations.id, kept.id));
   return true;

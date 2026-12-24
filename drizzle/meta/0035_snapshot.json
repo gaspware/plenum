@@ -1,5 +1,5 @@
 {
-  "id": "73fee64a-fcb1-4439-9611-c0d4d5178798",
+  "id": "08fb5eb6-3ebf-4aa7-aa7c-623132db9bd3",
   "prevId": "66868951-97ac-4638-b8c6-4fd6d78207be",
   "version": "7",
   "dialect": "postgresql",
@@ -1739,75 +1739,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.network_hosts": {
-      "name": "network_hosts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "host": {
-          "name": "host",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "network_hosts_project_id_projects_id_fk": {
-          "name": "network_hosts_project_id_projects_id_fk",
-          "tableFrom": "network_hosts",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "network_hosts_projectId_host_unique": {
-          "name": "network_hosts_projectId_host_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "project_id",
-            "host"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.passkeys": {
       "name": "passkeys",
       "schema": "",
@@ -2412,6 +2343,13 @@
           "notNull": true,
           "default": true
         },
+        "autopilot": {
+          "name": "autopilot",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "coolify_app": {
           "name": "coolify_app",
           "type": "text",
@@ -2423,13 +2361,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "network_ask": {
-          "name": "network_ask",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "pinned": {
           "name": "pinned",

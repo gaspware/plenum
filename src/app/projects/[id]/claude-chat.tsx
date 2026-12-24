@@ -10,6 +10,7 @@ import { scoped } from "@/lib/ui/scope";
 
 import { MessageText } from "./message";
 import { Terminal, type TerminalHandle } from "./terminal";
+import { VoiceButton } from "./voice";
 
 const POLL_MS = 1000;
 const STYLES: Record<Entry["kind"], string> = {
@@ -134,6 +135,7 @@ export function ClaudeChat({ projectId, scope }: { projectId: string; scope: str
           }}
           className="bg-background min-w-0 flex-1 rounded-md border px-3 py-2 text-sm"
         />
+        <VoiceButton onText={(text) => setDraft((now) => (now.trim() ? `${now.trimEnd()} ${text}` : text))} onError={setMessage} />
         {running ? (
           <Button type="button" variant="outline" onClick={() => void fetch(url, { method: "DELETE" }).then(load)}>Stop</Button>
         ) : (

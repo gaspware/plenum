@@ -188,6 +188,8 @@ export const projects = pgTable("projects", {
   /** Tried in this order when an agent's model fails. */
   backupModels: jsonb().$type<{ provider: Provider; model: string }[]>().notNull().default([]),
   autoRepair: boolean().notNull().default(true),
+  /** Review comments on Plenum's pull requests start runs that commit and push. */
+  autopilot: boolean().notNull().default(false),
   /** The Coolify application the Deploy button deploys. */
   coolifyApp: text(),
   /** The last run of the devcontainer.json setup commands. */
@@ -242,6 +244,8 @@ export const instructionSets = pgTable("instruction_sets", {
  */
 export type PendingPull = {
   installationId: number; repositoryId: number; number: number; branch?: string; replyTo?: number;
+  /** Set when the run pushes by itself; `human` when a mention asked for it, which restarts the round count. */
+  autopilot?: { human: boolean };
 };
 
 /**
@@ -461,6 +465,21 @@ export const runs = pgTable("runs", {
   // One run at a time in each checkout.
   uniqueIndex("runs_running_workspace_index").on(sql`coalesce(${t.workspaceId}, ${t.projectId})`).where(sql`${t.status} = 'running'`),
 ]);
+
+/**
+ * How each run turned out, for the model scorecard. No foreign keys, like `modelUsage`: what was
+ * deleted still counts.
+ */
+export const runScores = pgTable("run_scores", {
+  runId: uuid().primaryKey(),
+  status: runStatus().notNull(),
+  /** Whether the run changed files. */
+  changed: boolean().notNull(),
+  /** Its changes were undone or discarded. */
+  dropped: boolean().notNull().default(false),
+  /** Set once a comparison it was part of is decided. */
+  won: boolean(),
+});
 
 export type ReviewFinding = {
   id: number;
