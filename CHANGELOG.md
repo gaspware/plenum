@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reset a forgotten password: by email when SMTP is set, or with `node reset-password.mjs` on the server.
 - Deploy a project to Coolify from its settings, with status, deployment logs and the app log.
 - Alerts can also go to Telegram, Slack or Discord, and replying there sends your answer to the agent (`approve` builds a waiting plan).
 - The setup commands and environment in `devcontainer.json` run in each new checkout.

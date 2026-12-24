@@ -6,7 +6,9 @@ import { and, eq, gt } from "drizzle-orm";
 import type { Db } from "@/db";
 import { apiTokens, invites, sessions, users } from "@/db/schema";
 
-import { admitLock, findOwner, type User } from "./access";
+import { allowedLogins } from "@/lib/config";
+
+import { admitLock, findOwner, hasAccess, type User } from "./access";
 import { hashPassword } from "./password";
 
 const INVITE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -34,18 +36,31 @@ export async function createOwner(db: Db, email: string, password: string): Prom
   });
 }
 
+/** Marks a link that only replaces a password, so it grants no access the account did not have. */
+const RESET = "reset.";
+const RESET_MS = 60 * 60 * 1000;
+
 const hashToken = (token: string) => createHash("sha256").update(token).digest("base64url");
 
 /** A one-time link token. For an email that has an account, it sets that account's password. */
 export async function createInvite(db: Db, email: string) {
   const [user] = await db.select().from(users).where(eq(users.email, email));
   if (user?.role === "owner") return null;
-  const token = randomBytes(32).toString("base64url");
-  await db.delete(invites).where(eq(invites.email, email));
-  await db.insert(invites).values({
-    tokenHash: hashToken(token), email, userId: user?.id, expiresAt: new Date(Date.now() + INVITE_MS),
-  });
+  const token = await saveLink(db, email, user?.id, randomBytes(32).toString("base64url"), INVITE_MS);
   return { token, existing: user?.login ?? null };
+}
+
+async function saveLink(db: Db, email: string, userId: string | undefined, token: string, lasts: number) {
+  await db.delete(invites).where(eq(invites.email, email));
+  await db.insert(invites).values({ tokenHash: hashToken(token), email, userId, expiresAt: new Date(Date.now() + lasts) });
+  return token;
+}
+
+/** For "Forgot password?": a short-lived link, only for someone who can sign in with a password now. */
+export async function createReset(db: Db, email: string) {
+  const [user] = await db.select().from(users).where(eq(users.email, email));
+  if (!user?.passwordHash || !(await hasAccess(db, user, allowedLogins()))) return null;
+  return saveLink(db, email, user.id, RESET + randomBytes(32).toString("base64url"), RESET_MS);
 }
 
 const open = (token: string) => and(eq(invites.tokenHash, hashToken(token)), gt(invites.expiresAt, new Date()));
@@ -67,7 +82,7 @@ export async function acceptInvite(db: Db, token: string, password: string): Pro
     if (invite.userId) {
       await tx.delete(sessions).where(eq(sessions.userId, invite.userId));
       await tx.delete(apiTokens).where(eq(apiTokens.userId, invite.userId));
-      const [user] = await tx.update(users).set({ passwordHash, invited: true })
+      const [user] = await tx.update(users).set(token.startsWith(RESET) ? { passwordHash } : { passwordHash, invited: true })
         .where(and(eq(users.id, invite.userId), eq(users.email, invite.email))).returning();
       return user ?? null;
     }

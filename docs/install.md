@@ -93,6 +93,8 @@ step 5 run `docker compose up -d --no-build --wait`. They do not include Claude 
 
 - The GitHub App is only needed for GitHub. Without it, leave the `GITHUB_APP_*` lines empty.
 - Invite people by email under **Settings > Server**. The same form makes a password reset link.
+- Locked out? On the server, run `docker compose exec web node reset-password.mjs` (add an email for someone other than the owner). It prints a one-time link that works for an hour. On Coolify, run `node reset-password.mjs` in the `web` container's terminal.
+- With `SMTP_URL` and `SMTP_FROM` set, **Forgot password?** on the sign-in page emails the link. Many VPS hosts block ports 25, 465 and 587. Most mail services (Brevo, Mailgun, Postmark, SMTP2GO) also listen on 2525, for example `smtp://user:password@smtp-relay.brevo.com:2525`.
 - **Settings > Sign-in and security** adds passkeys and two-factor codes. Passkeys are tied to the domain in `APP_URL`.
 - The owner of an email account has no reset link, so add a passkey or a connected account as a second way in.
 
