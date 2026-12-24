@@ -4,8 +4,10 @@ import type { Db } from "@/db";
 import { sessions, users } from "@/db/schema";
 import { decrypt, encrypt } from "@/lib/crypto";
 
-/** On https, `__Host-` stops a sibling domain, such as the preview's, from setting or replacing the cookie. */
-export const SESSION_COOKIE = process.env.APP_URL?.startsWith("https://") ? "__Host-plenum_session" : "plenum_session";
+/** On https, `__Host-` stops a sibling domain, such as the preview's, from setting or replacing a cookie. */
+export const hostCookie = (name: string) => (process.env.APP_URL?.startsWith("https://") ? `__Host-${name}` : name);
+
+export const SESSION_COOKIE = hostCookie("plenum_session");
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 
 export function cookieOptions(maxAge = SESSION_SECONDS) {

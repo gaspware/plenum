@@ -57,6 +57,8 @@ export async function findInvite(db: Db, token: string) {
 
 /** Spends the link. Null when it is used, expired, or the email has been taken since. */
 export async function acceptInvite(db: Db, token: string, password: string): Promise<User | null> {
+  // Hashing is slow on purpose, so a made-up token must not reach it.
+  if (!(await findInvite(db, token))) return null;
   const passwordHash = await hashPassword(password);
   return db.transaction(async (tx) => {
     await tx.execute(admitLock);

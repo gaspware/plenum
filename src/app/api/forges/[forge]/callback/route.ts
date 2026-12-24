@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { identities } from "@/db/schema";
 import { admitAccount } from "@/lib/auth/access";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { cookieOptions, hostCookie } from "@/lib/auth/session";
 import { firstFactor } from "@/lib/auth/sign-in";
 import { saveForgeAccount } from "@/lib/auth/tokens";
 import { allowedLogins, appUrl, missingSignInConfig } from "@/lib/config";
@@ -17,10 +18,11 @@ export async function GET(request: NextRequest, { params }: RouteContext<"/api/f
     return new Response("Not found", { status: 404 });
   }
   const user = await getCurrentUser();
-  const cookie = `plenum_${forge}_state`;
+  const cookie = hostCookie(`plenum_${forge}_state`);
   const redirect = (response: NextResponse, path: string) => {
     response.headers.set("Location", appUrl(path).href);
-    response.cookies.delete(cookie);
+    // Expired, not deleted: a browser ignores a `__Host-` cookie sent without Secure.
+    response.cookies.set(cookie, "", cookieOptions(0));
     return response;
   };
   const finish = (path: string) => redirect(new NextResponse(null, { status: 307 }), path);

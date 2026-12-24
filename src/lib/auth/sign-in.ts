@@ -6,9 +6,9 @@ import { allowedLogins } from "@/lib/config";
 import { decrypt, encrypt } from "@/lib/crypto";
 
 import { hasAccess, type User } from "./access";
-import { cookieOptions, createSession, SESSION_COOKIE } from "./session";
+import { cookieOptions, createSession, hostCookie, SESSION_COOKIE } from "./session";
 
-export const PENDING_COOKIE = "plenum_second_factor";
+export const PENDING_COOKIE = hostCookie("plenum_second_factor");
 const PENDING_SECONDS = 5 * 60;
 
 /** The user who passed the first factor, while the cookie lasts. */

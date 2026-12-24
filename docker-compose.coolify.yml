@@ -2,6 +2,8 @@
 # and adds the Traefik labels and network itself. Keep the services in step with docker-compose.yml.
 services:
   web:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     build: .
     restart: unless-stopped
     volumes:
@@ -62,6 +64,8 @@ services:
   # Builds the image that project sandboxes run. It stays idle, so that Docker cleanup
   # (which Coolify runs on a schedule) never removes the image as unused.
   sandbox-image:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     build:
       context: ./sandbox
       args:

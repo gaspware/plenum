@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { users } from "@/db/schema";
 import { admit } from "@/lib/auth/access";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { cookieOptions, hostCookie } from "@/lib/auth/session";
 import { firstFactor } from "@/lib/auth/sign-in";
 import { saveUserTokens } from "@/lib/auth/tokens";
 import { allowedLogins, appUrl, githubSignIn, missingSignInConfig } from "@/lib/config";
@@ -12,16 +13,18 @@ import { github, GitHubAuthError } from "@/lib/github";
 
 export async function GET(request: NextRequest) {
   if (missingSignInConfig().length > 0 || !githubSignIn()) return new Response("Sign-in is not configured", { status: 503 });
+  const stateCookie = hostCookie("plenum_oauth_state");
   const redirect = (response: NextResponse, path: string) => {
     response.headers.set("Location", appUrl(path).href);
-    response.cookies.delete("plenum_oauth_state");
+    // Expired, not deleted: a browser ignores a `__Host-` cookie sent without Secure.
+    response.cookies.set(stateCookie, "", cookieOptions(0));
     return response;
   };
   const finish = (path: string) => redirect(new NextResponse(null, { status: 307 }), path);
 
   const code = request.nextUrl.searchParams.get("code");
   const state = request.nextUrl.searchParams.get("state");
-  if (!code || !state || state !== request.cookies.get("plenum_oauth_state")?.value) {
+  if (!code || !state || state !== request.cookies.get(stateCookie)?.value) {
     return finish("/?error=failed");
   }
 
