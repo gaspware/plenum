@@ -43,11 +43,13 @@ type Props = {
   handleRef: RefObject<ScreenHandle | null>;
   /** The stream is over: the shell ended, or the server no longer has it. */
   onEnd: () => void;
+  /** Look for changed files after any input, not only Enter: Claude Code also acts on single keys. */
+  watch?: boolean;
 };
 
 const decode = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 
-export default function TerminalScreen({ url, handleRef, onEnd }: Props) {
+export default function TerminalScreen({ url, handleRef, onEnd, watch = false }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const terminal = useRef<Xterm>(null);
   const ended = useRef(onEnd);
@@ -82,7 +84,7 @@ export default function TerminalScreen({ url, handleRef, onEnd }: Props) {
 
     term.onData((data) => {
       if (replaying) return;
-      if (data.includes("\r")) entered = true;
+      if (watch || data.includes("\r")) entered = true;
       send(data);
     });
     term.onResize(size);
@@ -146,7 +148,7 @@ export default function TerminalScreen({ url, handleRef, onEnd }: Props) {
       window.removeEventListener("focus", size);
       term.dispose();
     };
-  }, [url, handleRef]);
+  }, [url, handleRef, watch]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">

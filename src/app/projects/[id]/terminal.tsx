@@ -17,7 +17,8 @@ const TerminalScreen = dynamic(() => import("./terminal-screen"), {
   loading: () => <p className="text-muted-foreground flex-1 text-sm">Loading the terminal…</p>,
 });
 
-export type TerminalHandle = { focus: () => void };
+/** `type` puts text on the line, for the user to check and send. */
+export type TerminalHandle = { focus: () => void; type: (text: string) => void };
 
 type Props = {
   projectId: string;
@@ -32,11 +33,13 @@ type Props = {
 type List = { terminals: { id: string }[]; running: boolean };
 
 /** The terminal panel, with a switch to Claude Code where the server has it. */
-export function TerminalPanel({ claudeEnabled, ...props }: Omit<Props, "claude" | "heading"> & { claudeEnabled: boolean }) {
-  const [claude, setClaude] = useState(false);
+export function TerminalPanel(
+  { claudeEnabled, claudeFirst = false, ...props }: Omit<Props, "claude" | "heading"> & { claudeEnabled: boolean; claudeFirst?: boolean },
+) {
+  const [claude, setClaude] = useState(claudeFirst && claudeEnabled);
   const heading = claudeEnabled && (
     <div className="flex shrink-0 gap-1" role="group" aria-label="Terminal kind">
-      {[false, true].map((kind) => (
+      {(claudeFirst ? [true, false] : [false, true]).map((kind) => (
         <Button
           key={String(kind)} type="button" size="sm" variant={claude === kind ? "secondary" : "ghost"}
           aria-pressed={claude === kind} onClick={() => setClaude(kind)}
@@ -71,6 +74,8 @@ export function Terminal({ projectId, scope, inputRef, claude, heading }: Props)
       if (screen.current) screen.current.focus();
       else wantFocus.current = true;
     },
+    // No line breaks or control characters: they would send or run it.
+    type: (text) => screen.current?.type(text.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ")),
   }), []);
 
   const list = useCallback(async () => {
@@ -221,7 +226,7 @@ export function Terminal({ projectId, scope, inputRef, claude, heading }: Props)
       {message && <p role="alert" className="text-sm">{message}</p>}
       {active ? (
         <TerminalScreen
-          key={`${active}:${attempt}`} url={`${base}/${active}`} handleRef={screen} onEnd={() => void ended(active)}
+          key={`${active}:${attempt}`} url={`${base}/${active}`} handleRef={screen} watch={claude} onEnd={() => void ended(active)}
         />
       ) : (
         <div className="text-muted-foreground flex flex-1 items-center justify-center rounded-md border text-sm">

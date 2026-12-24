@@ -7,7 +7,7 @@ import { recordAudit } from "@/lib/audit";
 import { mayRunFor } from "@/lib/auth/access";
 import { allowedLogins } from "@/lib/config";
 import { enqueue } from "@/lib/runs/queue";
-import { RunActiveError, startRun } from "@/lib/runs/engine";
+import { ClaudeProjectError, RunActiveError, startRun } from "@/lib/runs/engine";
 
 import type { Channel } from ".";
 
@@ -57,6 +57,7 @@ export async function answer(db: Db, channel: Channel, conversationId: string, t
     return "Sent to the agent.";
   } catch (error) {
     if (error instanceof RunActiveError) return "The project is busy. Try again when the run has finished.";
+    if (error instanceof ClaudeProjectError) return error.message;
     console.error("Could not take a chat reply:", (error as Error).message);
     return "Could not send that. Open Plenum to see why.";
   }

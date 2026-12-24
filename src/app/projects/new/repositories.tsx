@@ -6,8 +6,10 @@ import { Card, field } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import type { Repository } from "@/lib/github-app";
 
+import { KindPicker } from "./kind-picker";
+
 /** Searchable repository list; the chosen repository opens into its branch form. */
-export function Repositories({ repositories, forge }: { repositories: Repository[]; forge: string }) {
+export function Repositories({ repositories, forge, claude }: { repositories: Repository[]; forge: string; claude: boolean }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<number | undefined>(
     repositories.length === 1 ? repositories[0].id : undefined,
@@ -18,7 +20,7 @@ export function Repositories({ repositories, forge }: { repositories: Repository
   if (repository) {
     return (
       <BranchForm
-        key={repository.id} repository={repository} forge={forge}
+        key={repository.id} repository={repository} forge={forge} claude={claude}
         onBack={repositories.length > 1 ? () => setSelected(undefined) : undefined}
       />
     );
@@ -67,7 +69,7 @@ export function Repositories({ repositories, forge }: { repositories: Repository
 }
 
 function BranchForm(
-  { repository, forge, onBack }: { repository: Repository; forge: string; onBack?: () => void },
+  { repository, forge, claude, onBack }: { repository: Repository; forge: string; claude: boolean; onBack?: () => void },
 ) {
   const { id, fullName, defaultBranch } = repository;
   const [branches, setBranches] = useState<string[]>();
@@ -149,6 +151,7 @@ function BranchForm(
             </label>
           </div>
         )}
+        {claude && <KindPicker />}
         <Button type="submit" disabled={creating}>{creating ? "Cloning…" : "Create project"}</Button>
       </form>
     </Card>

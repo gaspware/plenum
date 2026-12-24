@@ -8,6 +8,7 @@ import { FORGE_NAMES, isOtherForge, type ForgeId } from "@/lib/forges/config";
 import { addHook } from "@/lib/forges/hooks";
 import { github, GitHubAuthError } from "@/lib/github";
 import { githubApp, GitHubConfigError } from "@/lib/github-app";
+import { newProjectKind } from "@/lib/projects/kind";
 import { createRepositoryProject, NewRepositoryError } from "@/lib/projects/new-repository";
 
 /** Creates a repository on GitHub and a project for it. */
@@ -24,6 +25,7 @@ export async function POST(request: Request) {
     description: String(body?.description ?? "").trim().slice(0, 350),
     private: body?.private !== false,
     template: String(body?.template ?? ""),
+    kind: newProjectKind(body?.kind),
   };
   try {
     const deps = withForge({ db: getDb(), github, app: githubApp }, forge, user.id);

@@ -239,6 +239,13 @@
       "when": 1798108862938,
       "tag": "0033_dashing_lionheart",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798141391753,
+      "tag": "0034_cheerful_photon",
+      "breakpoints": true
     }
   ]
 }

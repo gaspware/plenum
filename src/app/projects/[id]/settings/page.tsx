@@ -10,6 +10,7 @@ import { discoverModels } from "@/lib/agents/discovery";
 import { BUILT_INS, MAX_CUSTOM_CHARS, SCOPES } from "@/lib/agents/instructions";
 import { findOwnProject } from "@/lib/agents/project";
 import { getAgentSlots } from "@/lib/agents/slots";
+import { claudeConfig } from "@/sandbox/config";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getConnection } from "@/lib/deploy/coolify";
 import { listServers } from "@/lib/mcp";
@@ -22,6 +23,7 @@ import { DevEnvironment } from "./dev-setup";
 import { McpServers } from "./mcp";
 import { Memory } from "./memory";
 import { ModelPicker } from "./model-picker";
+import { ProjectType } from "./project-type";
 import { SettingsForm } from "./settings-form";
 import { Sharing } from "./sharing";
 import { Variables } from "./variables";
@@ -46,6 +48,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
   const project = await findOwnProject(db, (await params).id, user.id);
   if (!project) notFound();
   const { saved: justSaved } = await searchParams;
+  const claude = project.kind === "claude";
   const slots = await getAgentSlots(db, project.id, user.id);
   const found = await discoverModels(db, user.id);
   const available = Object.fromEntries(found.map((p) => [p.provider, p.result.ok ? p.result.models : []]));
@@ -63,21 +66,21 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
     <Page title={`${project.repository} settings`} back={{ href: `/projects/${project.id}`, label: "Back to project" }}>
       <Tabs
         label="Project settings sections"
-        links={[
+        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sharing", "Sharing"]] : [
           ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
           ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sharing", "Sharing"],
           [`/projects/${project.id}/schedules`, "Schedules →"],
         ]}
       />
       {justSaved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Settings saved.</p>}
-      <p className="text-muted-foreground text-sm">
-        {totals.map(([label, t]) => (
-          <span key={label} className="block">
-            {label}: {(t.inputTokens + t.outputTokens).toLocaleString("en-US")} tokens, about ${t.costUsd.toFixed(2)} (estimate)
-          </span>
-        ))}
-        <a className="underline" href="/usage">Usage across projects and monthly cap</a>
-      </p>
+      {!claude && <p className="text-muted-foreground text-sm">
+          {totals.map(([label, t]) => (
+            <span key={label} className="block">
+              {label}: {(t.inputTokens + t.outputTokens).toLocaleString("en-US")} tokens, about ${t.costUsd.toFixed(2)} (estimate)
+            </span>
+          ))}
+          <a className="underline" href="/usage">Usage across projects and monthly cap</a>
+        </p>}
       <SettingsForm action={`/api/projects/${project.id}/settings`}>
         <label id="general" className="block scroll-mt-4 text-sm">
           Test command
@@ -86,86 +89,89 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
             placeholder="Suggested from the repository when empty" className={field}
           />
         </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="autoRepair" defaultChecked={project.autoRepair} />
-          Repair failing CI automatically (commits and pushes to the failing branch)
-        </label>
-        {slots.map((slot) => (
-          <fieldset key={slot.slot} className="bg-card grid gap-3 rounded-xl border p-4 text-sm shadow-xs sm:grid-cols-3">
-            <legend className="float-left font-semibold capitalize sm:col-span-3">{slot.slot}</legend>
-            <label>Name<input name={`${slot.slot}.name`} defaultValue={slot.name} required className={field} /></label>
-            <ModelPicker
-              slot={slot.slot} provider={slot.provider} model={slot.model} available={available}
-              effort={slot.effort} fast={slot.fast}
-              openrouterEfforts={openrouter?.ok ? openrouter.efforts : undefined}
-            />
-          </fieldset>
-        ))}
-        <label className="block text-sm">
-          Backup models, tried in order when a model is down or rate-limited (one provider/model per line)
-          <textarea
-            name="backupModels" rows={2} className={field}
-            defaultValue={project.backupModels.map((m) => `${m.provider}/${m.model}`).join("\n")}
-            placeholder="openrouter/meta-llama/llama-3.3-70b-instruct:free"
-          />
-        </label>
-        <details className="bg-card rounded-xl border p-4 shadow-xs">
-          <summary className="cursor-pointer font-semibold">Budgets and limits</summary>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {LIMITS.map(([name, label]) => (
-            <label key={name}>
-              {label}
-              <input
-                type="number" name={name} min={0} step={name.endsWith("Usd") ? "any" : 1}
-                required={!name.endsWith("Usd")} defaultValue={limits[name] ?? ""} className={field}
+        {!claude && <>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="autoRepair" defaultChecked={project.autoRepair} />
+            Repair failing CI automatically (commits and pushes to the failing branch)
+          </label>
+          {slots.map((slot) => (
+            <fieldset key={slot.slot} className="bg-card grid gap-3 rounded-xl border p-4 text-sm shadow-xs sm:grid-cols-3">
+              <legend className="float-left font-semibold capitalize sm:col-span-3">{slot.slot}</legend>
+              <label>Name<input name={`${slot.slot}.name`} defaultValue={slot.name} required className={field} /></label>
+              <ModelPicker
+                slot={slot.slot} provider={slot.provider} model={slot.model} available={available}
+                effort={slot.effort} fast={slot.fast}
+                openrouterEfforts={openrouter?.ok ? openrouter.efforts : undefined}
               />
-            </label>
+            </fieldset>
           ))}
-          </div>
-        </details>
-        <details className="bg-card rounded-xl border p-4 shadow-xs">
-          <summary className="cursor-pointer font-semibold">Instructions</summary>
-          <div className="mt-3 space-y-4">
-          <dl className="text-sm">
-            {BUILT_INS.map((set) => (
-              <div key={set.id}><dt className="font-medium">{set.name}</dt><dd>{set.text}</dd></div>
+          <label className="block text-sm">
+            Backup models, tried in order when a model is down or rate-limited (one provider/model per line)
+            <textarea
+              name="backupModels" rows={2} className={field}
+              defaultValue={project.backupModels.map((m) => `${m.provider}/${m.model}`).join("\n")}
+              placeholder="openrouter/meta-llama/llama-3.3-70b-instruct:free"
+            />
+          </label>
+          <details className="bg-card rounded-xl border p-4 shadow-xs">
+            <summary className="cursor-pointer font-semibold">Budgets and limits</summary>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {LIMITS.map(([name, label]) => (
+              <label key={name}>
+                {label}
+                <input
+                  type="number" name={name} min={0} step={name.endsWith("Usd") ? "any" : 1}
+                  required={!name.endsWith("Usd")} defaultValue={limits[name] ?? ""} className={field}
+                />
+              </label>
             ))}
-          </dl>
-          <p className="text-muted-foreground text-sm">A set unticked for the project is off for every agent.</p>
-          {SCOPES.map((scope) => {
-            const saved = project.instructions[scope];
-            return (
-              <fieldset key={scope} className="space-y-1">
-                <legend className="font-medium capitalize">{scope}</legend>
-                <div className="flex flex-wrap gap-x-4 text-sm">
-                  {BUILT_INS.map((set) => (
-                    <label key={set.id} className="flex items-center gap-1">
-                      <input
-                        type="checkbox" name={`instructions.${scope}.${set.id}`}
-                        defaultChecked={!saved?.disabled.includes(set.id)}
-                      />
-                      {set.name}
-                    </label>
-                  ))}
-                </div>
-                <label className="block text-sm">
-                  Custom instructions
-                  <textarea
-                    name={`instructions.${scope}.custom`} defaultValue={saved?.custom}
-                    maxLength={MAX_CUSTOM_CHARS} rows={2} className={field}
-                  />
-                </label>
-              </fieldset>
-            );
-          })}
-          </div>
-        </details>
+            </div>
+          </details>
+          <details className="bg-card rounded-xl border p-4 shadow-xs">
+            <summary className="cursor-pointer font-semibold">Instructions</summary>
+            <div className="mt-3 space-y-4">
+            <dl className="text-sm">
+              {BUILT_INS.map((set) => (
+                <div key={set.id}><dt className="font-medium">{set.name}</dt><dd>{set.text}</dd></div>
+              ))}
+            </dl>
+            <p className="text-muted-foreground text-sm">A set unticked for the project is off for every agent.</p>
+            {SCOPES.map((scope) => {
+              const saved = project.instructions[scope];
+              return (
+                <fieldset key={scope} className="space-y-1">
+                  <legend className="font-medium capitalize">{scope}</legend>
+                  <div className="flex flex-wrap gap-x-4 text-sm">
+                    {BUILT_INS.map((set) => (
+                      <label key={set.id} className="flex items-center gap-1">
+                        <input
+                          type="checkbox" name={`instructions.${scope}.${set.id}`}
+                          defaultChecked={!saved?.disabled.includes(set.id)}
+                        />
+                        {set.name}
+                      </label>
+                    ))}
+                  </div>
+                  <label className="block text-sm">
+                    Custom instructions
+                    <textarea
+                      name={`instructions.${scope}.custom`} defaultValue={saved?.custom}
+                      maxLength={MAX_CUSTOM_CHARS} rows={2} className={field}
+                    />
+                  </label>
+                </fieldset>
+              );
+            })}
+            </div>
+          </details>
+        </>}
       </SettingsForm>
-      <Memory projectId={project.id} initial={await listNotes(db, project.id)} />
+      {!claude && <Memory projectId={project.id} initial={await listNotes(db, project.id)} />}
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
-      <McpServers projectId={project.id} initial={await listServers(db, project.id)} />
+      {!claude && <McpServers projectId={project.id} initial={await listServers(db, project.id)} />}
       <DevEnvironment projectId={project.id} initial={project.devSetup} />
       <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />
+      {(claude || claudeConfig().enabled) && <ProjectType projectId={project.id} kind={project.kind} />}
       <Sharing projectId={project.id} ownerId={user.id} />
       <DeleteProject projectId={project.id} repository={project.repository} />
     </Page>

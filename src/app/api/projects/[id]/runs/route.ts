@@ -1,6 +1,6 @@
 import { findPlan } from "@/lib/plans";
 import { ownProject } from "@/lib/runs/own-project";
-import { RunActiveError, startRun } from "@/lib/runs/engine";
+import { ClaudeProjectError, RunActiveError, startRun } from "@/lib/runs/engine";
 import { parseMessage } from "@/lib/runs/request";
 
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/runs">) {
@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     const run = await startRun({ db: own.db }, { projectId: own.project.id, userId: own.project.userId, ...input, planId });
     return Response.json({ runId: run.runId, conversationId: run.conversationId }, { status: 202 });
   } catch (error) {
-    if (error instanceof RunActiveError) return new Response(error.message, { status: 409 });
+    if (error instanceof RunActiveError || error instanceof ClaudeProjectError) return new Response(error.message, { status: 409 });
     throw error;
   }
 }

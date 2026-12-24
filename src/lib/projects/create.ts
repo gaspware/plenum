@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { projects } from "@/db/schema";
+import { projects, type ProjectKind } from "@/db/schema";
 import { deleteUserTokens, getUserToken } from "@/lib/auth/tokens";
 import { ownBranch } from "@/lib/changes";
 import { cloneUrl, type ForgeId, type OtherForge } from "@/lib/forges/config";
@@ -67,7 +67,7 @@ export async function listBranches(deps: ProjectDeps, userId: string, repository
  * Either `branch`, an existing one to continue, or a new one: `newBranch`
  * (automatic when empty) starting at `from` (the default branch when empty).
  */
-export type ProjectInput = { forge?: ForgeId; repositoryId: number; branch?: string; newBranch?: string; from?: string };
+export type ProjectInput = { forge?: ForgeId; repositoryId: number; branch?: string; newBranch?: string; from?: string; kind?: ProjectKind };
 
 /** Clones the repository into a new sandbox. The project is stored only when that succeeds. */
 export async function createProject(
@@ -102,7 +102,7 @@ export async function createProject(
     });
     await sandboxes.ensure(id);
     const [project] = await db.insert(projects)
-      .values({ id, userId, forge, repository: repository.fullName, baseBranch, workingBranch, homeBranch: workingBranch })
+      .values({ id, userId, forge, repository: repository.fullName, baseBranch, workingBranch, homeBranch: workingBranch, kind: input.kind })
       .returning();
     return project;
   } catch (error) {

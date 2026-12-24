@@ -102,7 +102,7 @@ People sign in with GitHub, GitLab, Gitea, an email password or a passkey, with 
 
 ## Claude Code
 
-Off by default. With `CLAUDE_CODE=1` the sandbox image includes the published Claude Code package, unmodified, and each task gets a **Claude Code** terminal beside the shell. By turning it on you accept Anthropic's [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) and the [conditions for offering Claude Code](https://code.claude.com/docs/en/legal-and-compliance). Rebuild the images after changing it.
+Off by default. With `CLAUDE_CODE=1` the sandbox image includes the published Claude Code package, unmodified, and each task gets a **Claude Code** terminal beside the shell. By turning it on you accept Anthropic's [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) and the [conditions for offering Claude Code](https://code.claude.com/docs/en/legal-and-compliance). Rebuild the images after changing it. A project can also be a **Claude Code** project (chosen when it is created, or in its settings): the terminal, files and editor, without Plenum's agents.
 
 - Each user signs in with their own account. The login is kept in a volume per user, outside database backups, and deleted from **Settings**.
 - It runs in a container of its own, so Plenum's agents cannot read the login. Code from the repository that Claude Code runs can, so use it on repositories you trust. In a project shared with editors, the terminal too ignores the repository's Claude Code settings, hooks and MCP servers, and git hooks.

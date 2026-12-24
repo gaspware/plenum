@@ -9,7 +9,7 @@ import { branchStatus, describeWork, openPullRequest, pushBranch, startFresh, up
 import { writeText } from "@/lib/publish-text";
 import { dropCheckpoints } from "@/lib/runs/checkpoints";
 import { startFromIssue } from "@/lib/issues/start";
-import { isRunActive, RunActiveError } from "@/lib/runs/engine";
+import { isRunActive, ClaudeProjectError, RunActiveError } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { listAlerts } from "@/lib/security/alerts";
 import { startFix } from "@/lib/security/fix";
@@ -92,7 +92,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   } catch (error) {
     if (error instanceof ReauthRequiredError) return new Response(error.message, { status: 401 });
     if (error instanceof GitHubConfigError) return new Response(error.message, { status: 500 });
-    if (error instanceof RunActiveError || error instanceof GitHubRequestError) {
+    if (error instanceof RunActiveError || error instanceof ClaudeProjectError || error instanceof GitHubRequestError) {
       return new Response(error.message, { status: 409 });
     }
     if (error instanceof MissingKeyError || error instanceof ProviderError) {
