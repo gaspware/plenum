@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { appUrl } from "@/lib/config";
+import { runSetup } from "@/lib/devcontainer";
 import { withForge } from "@/lib/forges";
 import { isOtherForge, type ForgeId } from "@/lib/forges/config";
 import { addHook } from "@/lib/forges/hooks";
@@ -30,6 +31,7 @@ export async function POST(request: Request) {
   try {
     const project = await createProject(withForge({ db: getDb(), github, app: githubApp }, forge, user.id), user.id, input);
     addHook(getDb(), project);
+    void runSetup(getDb(), project.id);
   } catch (error) {
     let code: string;
     if (error instanceof ProjectError) code = error.code;

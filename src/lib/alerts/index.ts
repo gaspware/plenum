@@ -3,6 +3,7 @@ import { and, asc, eq, notInArray, desc } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { alertSettings, projects, pushSubscriptions } from "@/db/schema";
+import { sendChat } from "@/lib/chat";
 import { appUrl } from "@/lib/config";
 
 import { emailConfigured, sendEmail } from "./email";
@@ -11,8 +12,8 @@ import { sendPush, type Payload, type Target } from "./push";
 
 export const MAX_DEVICES = 10;
 
-export type Senders = { push: typeof sendPush; email: typeof sendEmail };
-const SENDERS: Senders = { push: sendPush, email: sendEmail };
+export type Senders = { push: typeof sendPush; email: typeof sendEmail; chat?: typeof sendChat };
+const SENDERS: Senders = { push: sendPush, email: sendEmail, chat: sendChat };
 
 export async function getAlertSettings(db: Db, userId: string) {
   const [row] = await db.select().from(alertSettings).where(eq(alertSettings.userId, userId));
@@ -72,9 +73,12 @@ export async function sendAlert(db: Db, { projectId, conversationId, alert }: Ev
   const { category, title } = ALERTS[alert];
   if (!settings[category]) return;
   const path = `/projects/${projectId}${conversationId ? `?conversation=${conversationId}` : ""}`;
-  return deliver(db, project.userId, settings.email, {
-    title, body: project.repository, url: appUrl(path).href, tag: conversationId ?? projectId,
-  }, send);
+  const payload = { title, body: project.repository, url: appUrl(path).href, tag: conversationId ?? projectId };
+  const [result] = await Promise.all([
+    deliver(db, project.userId, settings.email, payload, send),
+    send.chat?.(db, project.userId, payload, { projectId, conversationId, plan: alert === "plan" }),
+  ]);
+  return result;
 }
 
 /** For what concerns the whole instance rather than one project. */
@@ -82,9 +86,11 @@ export async function alertOwner(db: Db, userId: string, alert: Alert, send = SE
   const settings = await getAlertSettings(db, userId);
   const { category, title } = ALERTS[alert];
   if (!settings[category]) return;
-  return deliver(db, userId, settings.email, {
-    title, body: "Open Plenum to see why.", url: appUrl("/backups").href, tag: alert,
-  }, send);
+  const payload = { title, body: "Open Plenum to see why.", url: appUrl("/backups").href, tag: alert };
+  const [result] = await Promise.all([
+    deliver(db, userId, settings.email, payload, send), send.chat?.(db, userId, payload),
+  ]);
+  return result;
 }
 
 /** An alert never delays or fails the work it reports. */

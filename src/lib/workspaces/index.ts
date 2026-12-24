@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { conversations, projects, workspaces } from "@/db/schema";
 import { getUserToken } from "@/lib/auth/tokens";
+import { runSetup } from "@/lib/devcontainer";
 import { ownBranch } from "@/lib/changes";
 import { github, type GitHubClient } from "@/lib/github";
 import { withForge } from "@/lib/forges";
@@ -18,7 +19,7 @@ export type Project = typeof projects.$inferSelect;
 /** A project seen from one checkout: `id` stays the project's, `workspace` names the sandbox. */
 export type Checkout = Project & { workspace: string };
 
-export type CloneDeps = { github?: GitHubClient; app?: GitHubAppClient; clone?: typeof cloneRepository };
+export type CloneDeps = { github?: GitHubClient; app?: GitHubAppClient; clone?: typeof cloneRepository; setup?: typeof runSetup };
 
 /** The sandbox of a checkout: the project's own id stands for its first one. */
 export const box = (project: { id: string; workspace?: string }) => project.workspace ?? project.id;
@@ -94,6 +95,7 @@ async function clone(db: Db, checkout: Checkout, deps: CloneDeps) {
       if ((row.startFrom && row.startFrom !== ownBranch(row.id)) || from === checkout.baseBranch || !/Remote branch .* not found/i.test(error.message)) throw error;
       return run({ ...request, baseBranch: checkout.baseBranch });
     });
+    await (deps.setup ?? runSetup)(db, checkout.id, row.id);
     await db.update(workspaces).set({ ready: true }).where(eq(workspaces.id, row.id));
   } finally {
     done();
