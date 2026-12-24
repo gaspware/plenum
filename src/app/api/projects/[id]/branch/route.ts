@@ -4,7 +4,7 @@ import { ownProject } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/branch">) {
-  const own = await ownProject((await params).id);
+  const own = await ownProject((await params).id, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   if (!/^[0-9a-f-]{36}$/i.test(body?.conversationId) || !Number.isInteger(body?.eventId)) {

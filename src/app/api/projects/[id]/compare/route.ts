@@ -15,18 +15,18 @@ const refused = (error: unknown) => {
 };
 
 export async function POST(request: Request, { params }: Context) {
-  const own = await ownProject((await params).id);
+  const own = await ownProject((await params).id, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   const models = Array.isArray(body?.models) && body.models.length === 2 ? parseBackups(body.models.join("\n")) : null;
   if (!models || models.length !== 2) return new Response("Choose two models.", { status: 400 });
   // Words only: images are attached to one conversation.
-  const input = await parseMessage(own.db, own.project.id, own.user.id, { message: body.message, mode: body.mode });
+  const input = await parseMessage(own.db, own.project.id, own.project.userId, { message: body.message, mode: body.mode });
   if (input instanceof Response) return input;
   const { message, mode } = input;
   try {
     const ids = await compareModels(
-      { db: own.db }, { projectId: own.project.id, userId: own.user.id, message, mode, models },
+      { db: own.db }, { projectId: own.project.id, userId: own.project.userId, message, mode, models },
     );
     return Response.json({ conversationIds: ids }, { status: 202 });
   } catch (error) {
@@ -36,7 +36,7 @@ export async function POST(request: Request, { params }: Context) {
 
 /** Keeps one result and deletes the other. */
 export async function PATCH(request: Request, { params }: Context) {
-  const own = await ownProject((await params).id);
+  const own = await ownProject((await params).id, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   if (!/^[0-9a-f-]{36}$/i.test(body?.keep)) return new Response("Not found", { status: 404 });

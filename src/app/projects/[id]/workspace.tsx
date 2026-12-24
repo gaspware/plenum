@@ -58,9 +58,11 @@ type Props = {
   initialVibe: boolean;
   claudeEnabled: boolean;
   claudeChat: boolean;
+  /** False for an editor of a shared project: publishing and settings are the owner's. */
+  owner: boolean;
 };
 
-export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, hasModels, models, initialVibe, claudeEnabled, claudeChat }: Props) {
+export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, hasModels, models, initialVibe, claudeEnabled, claudeChat, owner }: Props) {
   const { tasks, reload, add } = useTasks(projectId, initialTasks);
   // Undefined: a new task, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -80,7 +82,8 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
   const [quickOpen, setQuickOpen] = useState(false);
   const [planTarget, setPlanTarget] = useState<HTMLElement | null>(null);
   const [hasPlan, setHasPlan] = useState(false);
-  const views = vibe ? VIBE_VIEWS.filter((name) => name !== "plan" || hasPlan) : VIEWS;
+  const views = (vibe ? VIBE_VIEWS.filter((name) => name !== "plan" || hasPlan) : [...VIEWS])
+    .filter((name) => owner || name !== "github");
   /** A view that vibe mode hides gives way to the preview. */
   const shown = (views as readonly string[]).includes(view) ? view : "preview";
   const phoneTab = mobile === "chat" ? "chat" : shown === "github" ? "publish" : "preview";
@@ -243,9 +246,9 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
           {!vibe && <CommandPalette />}
           {!vibe && <ShortcutsHelp />}
           <ThemeToggle />
-          {!vibe && <HeaderLink href={`/projects/${projectId}/schedules`}>Schedules</HeaderLink>}
-          {!vibe && <HeaderLink href={`/projects/${projectId}/settings#memory`}>Memory</HeaderLink>}
-          <HeaderLink href={`/projects/${projectId}/settings`}>Settings</HeaderLink>
+          {!vibe && owner && <HeaderLink href={`/projects/${projectId}/schedules`}>Schedules</HeaderLink>}
+          {!vibe && owner && <HeaderLink href={`/projects/${projectId}/settings#memory`}>Memory</HeaderLink>}
+          {owner && <HeaderLink href={`/projects/${projectId}/settings`}>Settings</HeaderLink>}
         </div>
       </header>
       <TaskBar
@@ -257,8 +260,8 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
         }}
         onRenamed={() => void reload()}
       />
-      <nav aria-label="Panels" className={cn("grid border-b lg:hidden", vibe ? "grid-cols-3" : "grid-cols-5")}>
-        {(vibe ? VIBE_MOBILE : MOBILE).map((name) => (
+      <nav aria-label="Panels" className={cn("grid border-b lg:hidden", !vibe ? "grid-cols-5" : owner ? "grid-cols-3" : "grid-cols-2")}>
+        {(vibe ? VIBE_MOBILE : MOBILE).filter((name) => owner || name !== "publish").map((name) => (
           <button
             key={name} type="button" aria-current={(vibe ? phoneTab : mobile) === name || undefined} onClick={() => {
               setMobile(name === "publish" ? "editor" : name);
@@ -358,7 +361,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "github" && "hidden")}>
               {/* Also without a checkout: tasks start from issues here. */}
-              <GitHubTab key={scope} projectId={projectId} scope={scope} active={shown === "github"} ready={ready} vibe={vibe} />
+              {owner && <GitHubTab key={scope} projectId={projectId} scope={scope} active={shown === "github"} ready={ready} vibe={vibe} />}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "ci" && "hidden")}>
               <CiPanel projectId={projectId} failures={ci.failures} />
@@ -393,6 +396,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             )}
             <Chat
               models={models}
+              owner={owner}
               key={conversationId ?? "new"} projectId={projectId} conversationId={conversationId} scope={scope}
               onStarted={started} hasModels={hasModels}
               planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan} onShowChanges={vibe ? undefined : showChanges}

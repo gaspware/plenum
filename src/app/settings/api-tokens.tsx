@@ -1,0 +1,77 @@
+"use client";
+
+import { useState } from "react";
+
+import { Card, field } from "@/components/page";
+import { Button } from "@/components/ui/button";
+
+type Token = { id: string; name: string; createdAt: string | Date; lastUsedAt: string | Date | null };
+
+const day = (at: string | Date) => new Date(at).toISOString().slice(0, 10);
+
+export function ApiTokens({ initial, origin }: { initial: Token[]; origin: string }) {
+  const [tokens, setTokens] = useState(initial);
+  const [name, setName] = useState("");
+  const [created, setCreated] = useState<string>();
+  const [error, setError] = useState<string>();
+
+  async function send(url: string, init: RequestInit) {
+    setError(undefined);
+    const response = await fetch(url, init).catch(() => null);
+    if (!response?.ok) return void setError((await response?.text()) || "The request failed.");
+    const result = await response.json();
+    setTokens(result.tokens);
+    setCreated(result.token);
+    setName("");
+  }
+
+  return (
+    <Card className="space-y-3">
+      <h2 id="api" className="font-semibold">API tokens</h2>
+      <p className="text-muted-foreground text-sm">
+        A token lets a script start and follow tasks as you, with everything you may do in your projects.
+      </p>
+      <ul className="space-y-2 text-sm">
+        {tokens.map((token) => (
+          <li key={token.id} className="flex items-center justify-between gap-2">
+            <span className="wrap-anywhere">
+              {token.name}{" "}
+              <span className="text-muted-foreground">{token.lastUsedAt ? `used ${day(token.lastUsedAt)}` : "never used"}</span>
+            </span>
+            <Button type="button" size="sm" variant="outline" onClick={() => void send(`/api/settings/tokens?id=${token.id}`, { method: "DELETE" })}>
+              Delete
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {created && (
+        <p role="status" className="rounded-md border p-3 text-sm">
+          Copy it now, it is not shown again: <code className="break-all">{created}</code>
+        </p>
+      )}
+      {error && <p role="alert" className="text-destructive text-sm">{error}</p>}
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send("/api/settings/tokens", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
+        }}
+      >
+        <label className="min-w-48 grow text-sm">
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} className={field} />
+        </label>
+        <Button type="submit">Create token</Button>
+      </form>
+      <details className="text-sm">
+        <summary className="cursor-pointer">How to use it</summary>
+        <pre className="mt-2 overflow-x-auto text-xs">{`# Send: -H "Authorization: Bearer $TOKEN"
+GET    ${origin}/api/v1/projects
+GET    ${origin}/api/v1/projects/PROJECT/tasks
+POST   ${origin}/api/v1/projects/PROJECT/tasks       {"message": "...", "conversationId": "optional"}
+GET    ${origin}/api/v1/projects/PROJECT/tasks/TASK?after=EVENT
+DELETE ${origin}/api/v1/projects/PROJECT/tasks/TASK  (stops the run)`}</pre>
+      </details>
+    </Card>
+  );
+}

@@ -4,7 +4,7 @@ import { ConflictError, Sandboxes, type TreeOp } from "@/sandbox";
 import { SandboxLimitError } from "@/sandbox/limit";
 
 export async function GET(request: Request, { params }: RouteContext<"/api/projects/[id]/files">) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const sandbox = new Sandboxes();
   try {
@@ -21,7 +21,7 @@ const OPS = new Set(["create", "mkdir", "rename", "delete"]);
 
 /** `{ op, path, to? }`: creates, renames or deletes a file or folder. */
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/files">) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   const { op, path, to } = body ?? {};

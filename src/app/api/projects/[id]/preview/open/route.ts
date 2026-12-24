@@ -7,7 +7,7 @@ import { ownCheckout } from "@/lib/runs/own-project";
 
 /** Sends the browser to the preview origin with a ticket for this project. */
 export async function GET(request: Request, { params }: RouteContext<"/api/projects/[id]/preview/open">) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   const session = (await cookies()).get(SESSION_COOKIE)?.value;
   const config = previewConfig();
   if (!own || !session || "problem" in config) return new Response("Not found", { status: 404 });

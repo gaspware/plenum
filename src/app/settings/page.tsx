@@ -9,9 +9,12 @@ import { PROBLEMS, PROVIDER_INFO } from "@/lib/agents/providers";
 import { getCredential } from "@/lib/agents/keys";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { isLocalProvider } from "@/lib/local/shared";
+import { listApiTokens } from "@/lib/api-tokens";
+import { appUrl } from "@/lib/config";
 
 import { claudeConfig } from "@/sandbox/config";
 
+import { ApiTokens } from "./api-tokens";
 import { Alerts } from "./alerts";
 import { Forges } from "./forges";
 import { LocalModels } from "./local-models";
@@ -128,6 +131,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
           <h2 className="font-semibold">Sign-in and security</h2>
           <Button asChild size="sm" variant="outline"><a href="/settings/security">Passwords, passkeys, two-factor</a></Button>
         </Card>
+        <ApiTokens initial={await listApiTokens(getDb(), user.id)} origin={appUrl("").toString().replace(/\/$/, "")} />
         <Forges userId={user.id} connected={connected} failed={failed} />
         <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />
         <Skills userId={user.id} result={typeof skill === "string" ? skill : undefined} />
