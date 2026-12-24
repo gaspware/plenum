@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
@@ -12,6 +13,7 @@ import { isLocalProvider } from "@/lib/local/shared";
 import { listApiTokens } from "@/lib/api-tokens";
 import { appUrl } from "@/lib/config";
 
+import { cn } from "@/lib/utils";
 import { claudeConfig } from "@/sandbox/config";
 
 import { ApiTokens } from "./api-tokens";
@@ -61,21 +63,28 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
           label="Sections"
           links={[["#models", "Models"], ["#account", "Account"], ["#connections", "Connections"], ["#agents", "Prompts and agents"], ["#alerts", "Alerts"]]}
         />
-        <div id="models" className="scroll-mt-4 space-y-6">
+        <div id="models" className="scroll-mt-20 space-y-3">
           {providers.filter((p) => !isLocalProvider(p.provider)).map(({ provider, source, result }) => (
-            <Card key={provider} className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
+            <Card key={provider} className="p-0 sm:p-0">
+            {/* Folded until there is something to see, so six providers fit on a screen. */}
+            <details className="group" open={!result.ok && result.reason !== "no-key"}>
+              <summary className="flex list-none items-center gap-2 px-4 py-3 sm:px-5 [&::-webkit-details-marker]:hidden">
                 <h2 className="font-semibold">{PROVIDER_INFO[provider].label}</h2>
                 {source && <span className="bg-secondary rounded-full px-2 py-0.5 text-xs">{SOURCES[source]}</span>}
+                <span className={cn("ml-auto text-sm", result.ok ? "text-foreground" : result.reason === "no-key" ? "text-muted-foreground" : "text-destructive")}>
+                  {result.ok ? `${result.models.length} ${result.models.length === 1 ? "model" : "models"}` : result.reason === "no-key" ? "Add key" : "Problem"}
+                </span>
+                <ChevronDown aria-hidden className="text-muted-foreground size-4 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="space-y-3 border-t px-4 py-4 sm:px-5">
                 {PROVIDER_INFO[provider].keyUrl && (
                   <a
                     href={PROVIDER_INFO[provider].keyUrl} target="_blank" rel="noreferrer"
-                    className="text-muted-foreground ml-auto text-sm underline"
+                    className="text-primary block w-fit text-sm underline"
                   >
                     Get a key
                   </a>
                 )}
-              </div>
               {result.ok ? (
                 <details className="text-sm">
                   <summary className="cursor-pointer">Connected, {result.models.length} models</summary>
@@ -115,6 +124,8 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
                   <Button type="submit" variant="outline" name="remove" value="1">Remove</Button>
                 )}
               </form>
+              </div>
+            </details>
             </Card>
           ))}
           <LocalModels />
@@ -135,23 +146,23 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             </form>
           </Card>
         )}
-        <div id="account" className="scroll-mt-4 space-y-6">
+        <div id="account" className="scroll-mt-20 space-y-6">
           <Card className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">Sign-in and security</h2>
             <Button asChild size="sm" variant="outline"><a href="/settings/security">Passwords, passkeys, two-factor</a></Button>
           </Card>
           <ApiTokens initial={await listApiTokens(getDb(), user.id)} origin={appUrl("").toString().replace(/\/$/, "")} />
         </div>
-        <div id="connections" className="scroll-mt-4 space-y-6 empty:hidden">
+        <div id="connections" className="scroll-mt-20 space-y-6 empty:hidden">
           <Forges userId={user.id} connected={connected} failed={failed} />
           <Coolify userId={user.id} result={typeof coolify === "string" ? coolify : undefined} />
         </div>
-        <div id="agents" className="scroll-mt-4 space-y-6">
+        <div id="agents" className="scroll-mt-20 space-y-6">
           <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />
           <Skills userId={user.id} result={typeof skill === "string" ? skill : undefined} />
           <CustomAgents userId={user.id} result={typeof agent === "string" ? agent : undefined} />
         </div>
-        <div id="alerts" className="scroll-mt-4 space-y-6">
+        <div id="alerts" className="scroll-mt-20 space-y-6">
           <Alerts userId={user.id} result={typeof alerts === "string" ? alerts : undefined} />
           <Chat userId={user.id} result={typeof chat === "string" ? chat : undefined} />
         </div>

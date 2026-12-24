@@ -20,6 +20,7 @@
 - Share a conversation with a read-only link you can revoke.
 - Custom agents: your own helpers, each with instructions, a model and tools.
 - Branch a conversation from any message, and keep the original.
+- A refreshed interface: new colours and controls, a bottom tab bar on phones, project cards, folded model providers and a cleaner workspace and chat.
 - Compare two models on one task and keep the better result.
 
 ## 1.0.0 (2026-12-23)

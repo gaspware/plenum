@@ -1,5 +1,5 @@
 import { Logo } from "@/components/logo";
-import { Alert, field } from "@/components/page";
+import { Alert, Card, field } from "@/components/page";
 import { PasskeyButton } from "@/components/sign-in-methods";
 import { Button } from "@/components/ui/button";
 import { githubSignIn } from "@/lib/config";
@@ -7,10 +7,10 @@ import { configuredForges, FORGE_NAMES } from "@/lib/forges/config";
 
 export function Centered({ title, intro, children }: { title: string; intro: string; children: React.ReactNode }) {
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 p-6">
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 p-4 sm:p-6">
       <div className="space-y-1 text-center">
         <Logo className="mx-auto mb-3 h-12" />
-        <h1 className="text-3xl font-semibold">{title}</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
         <p className="text-muted-foreground">{intro}</p>
       </div>
       {children}
@@ -46,6 +46,7 @@ export function SignIn({ error }: { error?: string }) {
   return (
     <Centered title="Plenum" intro="A self-hosted coding agent by Gaspware.">
       {error && errors[error] && <Alert>{errors[error]}</Alert>}
+      <Card className="space-y-4 p-5 sm:p-6">
       <div className="flex flex-col gap-2">
         <ProviderButtons />
         <PasskeyButton />
@@ -55,8 +56,9 @@ export function SignIn({ error }: { error?: string }) {
         <label className="block text-sm">
           Password<input type="password" name="password" required autoComplete="current-password" className={field} />
         </label>
-        <Button type="submit" variant="outline" className="w-full">Sign in with email</Button>
+        <Button type="submit" className="w-full">Sign in with email</Button>
       </form>
+      </Card>
     </Centered>
   );
 }

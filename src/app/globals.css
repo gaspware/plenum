@@ -5,49 +5,49 @@
 
 :root {
   color-scheme: light;
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --radius: 0.75rem;
+  --background: oklch(0.982 0.003 270);
+  --foreground: oklch(0.21 0.02 270);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.21 0.02 270);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.51 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --popover-foreground: oklch(0.21 0.02 270);
+  --primary: oklch(0.51 0.215 277);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.95 0.008 270);
+  --secondary-foreground: oklch(0.25 0.02 270);
+  --muted: oklch(0.958 0.006 270);
+  --muted-foreground: oklch(0.5 0.02 270);
+  --accent: oklch(0.95 0.012 275);
+  --accent-foreground: oklch(0.25 0.02 270);
+  --destructive: oklch(0.56 0.23 27);
+  --border: oklch(0.915 0.007 270);
+  --input: oklch(0.88 0.01 270);
+  --ring: oklch(0.6 0.19 277);
   --chart: #2a78d6;
   --warning: #c98500;
 }
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
+  --background: oklch(0.165 0.012 270);
+  --foreground: oklch(0.965 0.004 270);
+  --card: oklch(0.205 0.014 270);
+  --card-foreground: oklch(0.965 0.004 270);
+  --popover: oklch(0.23 0.016 270);
+  --popover-foreground: oklch(0.965 0.004 270);
+  --primary: oklch(0.7 0.16 278);
+  --primary-foreground: oklch(0.17 0.03 275);
+  --secondary: oklch(0.27 0.018 270);
+  --secondary-foreground: oklch(0.965 0.004 270);
+  --muted: oklch(0.255 0.015 270);
+  --muted-foreground: oklch(0.72 0.015 270);
+  --accent: oklch(0.29 0.025 275);
+  --accent-foreground: oklch(0.965 0.004 270);
+  --destructive: oklch(0.704 0.191 22);
   --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.65 0.16 278);
   --chart: #3987e5;
   --warning: #fab219;
 }
@@ -75,6 +75,7 @@
   --color-warning: var(--warning);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
 @layer base {
@@ -87,6 +88,23 @@
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 1px;
+  }
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"]), select, textarea {
+    border-color: var(--input);
+    border-radius: calc(var(--radius) - 2px);
+    background-color: var(--card);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"]):focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: none;
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent);
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 25%, transparent);
+  }
+  button:not(:disabled), summary, select {
+    cursor: pointer;
   }
   input:is([type="checkbox"], [type="radio"]) {
     width: 1rem;
@@ -111,6 +129,12 @@
   input, select, textarea {
     font-size: 1rem !important;
   }
+}
+
+/* On phones the header's links are a bar at the bottom, which content must clear. */
+@media (width < 40rem) {
+  body:has([data-tabbar]) main { padding-bottom: 6rem; }
+  body:has([data-tabbar]) [data-savebar] { bottom: 3.75rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -304,7 +304,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
   }
 
   const branchButton = (eventId: number) => !running && (
-    <div className="-mt-2 text-right">
+    <div className="-mt-2 text-right opacity-60 hover:opacity-100 focus-within:opacity-100">
       <Button
         type="button" size="sm" variant="ghost" disabled={branching} className="text-muted-foreground h-6 px-2 text-xs"
         title="Try another approach from here, in a new task" onClick={() => void branchFrom(eventId)}
@@ -345,7 +345,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
         </div>
       )}
       {conversationId && (
-        <div className="text-muted-foreground flex justify-end gap-3 text-xs">
+        <div className="text-muted-foreground flex items-center justify-end gap-3 text-xs">
           {owner && <ShareButton key={conversationId} projectId={projectId} conversationId={conversationId} />}
           <a className="hover:text-foreground underline" href={`/api/projects/${projectId}/export?conversation=${conversationId}`}>Export</a>
         </div>
@@ -432,7 +432,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
           if (e.type === "memory") return <MemoryCard key={e.id} projectId={projectId} event={e} {...memory} />;
           if (e.type === "user" && e.images) {
             return (
-              <li key={e.id} className="bg-muted space-y-2 rounded-md p-3">
+              <li key={e.id} className="bg-primary/10 ml-6 space-y-2 rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm">
                 {e.steered && <Steered />}
                 <div className="flex flex-wrap gap-2">
                   {e.images.map((image) => (
@@ -461,7 +461,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
           </li>
         )}
         {partial && !thread && (
-          <li>
+          <li className="text-sm">
             <Who agent={partial.agent} model={partial.model} />
             <MessageText text={partial.text} />
           </li>
@@ -517,7 +517,10 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
         items={queued} running={running} onEdit={(item) => void editQueued(item)}
         onSend={(item) => void queueAction(item, "POST")} onRemove={(item) => void queueAction(item, "DELETE")}
       />
-      <form onSubmit={send} className="flex flex-wrap items-center justify-end gap-2">
+      <form
+        onSubmit={send}
+        className="bg-card border-input focus-within:border-ring focus-within:ring-ring/25 flex flex-wrap items-center justify-end gap-1 rounded-xl border p-1.5 shadow-sm transition-shadow focus-within:ring-[3px]"
+      >
         <AttachmentTray
           projectId={projectId} images={attachments.images} vision={vision} problem={attachments.problem}
           busy={attachments.busy} onRemove={attachments.remove}
@@ -539,7 +542,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
               if (e.shiftKey && running) void submit("next");
               else e.currentTarget.form?.requestSubmit();
             }}
-            className="block w-full rounded-md border p-2"
+            className="block w-full resize-none border-0 bg-transparent! p-2 text-sm shadow-none! outline-none"
           />
         </div>
         <MentionButton onClick={mentions.start} />
@@ -577,7 +580,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
 }
 
 const Who = ({ agent, model }: { agent: string; model: string }) => (
-  <p className="text-muted-foreground text-xs">{agent} · {model}</p>
+  <p className="text-muted-foreground mb-1 text-xs"><span className="text-foreground font-medium">{agent}</span> · {model}</p>
 );
 
 const Steered = () => <p className="text-muted-foreground mb-1 text-xs">Added during the run</p>;
@@ -623,14 +626,14 @@ function Entry({ event, files }: { event: StoredEvent; files?: FileLinks }) {
   switch (event.type) {
     case "user":
       return (
-        <li className="bg-muted rounded-md p-3">
+        <li className="bg-primary/10 ml-auto w-fit max-w-[calc(100%-1.5rem)] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm">
           {event.steered && <Steered />}
           <MessageText text={event.text} files={files} />
         </li>
       );
     case "text":
       return (
-        <li>
+        <li className="text-sm">
           <Who agent={event.agent} model={event.model} />
           <MessageText text={event.text} />
         </li>

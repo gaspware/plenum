@@ -1,6 +1,6 @@
 "use client";
 
-import { Menu } from "lucide-react";
+import { Brain, CalendarClock, FileCode, type LucideIcon, Menu, Settings } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -212,7 +212,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
   return (
     <ForgeName value={forge}>
     <main className="flex h-dvh w-full flex-col overflow-hidden">
-      <header className="relative flex items-center gap-x-3 border-b px-3 py-2">
+      <header className="bg-card relative flex items-center gap-x-3 border-b px-3 py-2">
         <Link className="text-muted-foreground hover:text-foreground shrink-0 text-sm" href="/" aria-label="Back to projects">
           ←<span className="max-sm:hidden"> Projects</span>
         </Link>
@@ -240,15 +240,15 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
           onKeyDown={(e) => e.key === "Escape" && setMenu(false)}
           className={cn(
             "lg:static lg:flex lg:flex-row lg:items-center lg:gap-1 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none",
-            menu ? "bg-popover absolute top-full right-2 z-40 flex min-w-44 flex-col rounded-md border p-1 shadow-lg" : "hidden",
+            menu ? "bg-popover absolute top-full right-2 z-40 flex min-w-48 flex-col rounded-lg border p-1 shadow-lg max-lg:[&>*]:justify-start" : "hidden",
           )}
         >
           {!vibe && <CommandPalette />}
           {!vibe && <ShortcutsHelp />}
-          <ThemeToggle />
-          {!vibe && owner && <HeaderLink href={`/projects/${projectId}/schedules`}>Schedules</HeaderLink>}
-          {!vibe && owner && <HeaderLink href={`/projects/${projectId}/settings#memory`}>Memory</HeaderLink>}
-          {owner && <HeaderLink href={`/projects/${projectId}/settings`}>Settings</HeaderLink>}
+          <ThemeToggle label="Theme" />
+          {!vibe && owner && <HeaderLink href={`/projects/${projectId}/schedules`} icon={CalendarClock}>Schedules</HeaderLink>}
+          {!vibe && owner && <HeaderLink href={`/projects/${projectId}/settings#memory`} icon={Brain}>Memory</HeaderLink>}
+          {owner && <HeaderLink href={`/projects/${projectId}/settings`} icon={Settings}>Settings</HeaderLink>}
         </div>
       </header>
       <TaskBar
@@ -260,7 +260,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
         }}
         onRenamed={() => void reload()}
       />
-      <nav aria-label="Panels" className={cn("grid border-b lg:hidden", !vibe ? "grid-cols-5" : owner ? "grid-cols-3" : "grid-cols-2")}>
+      <nav aria-label="Panels" className={cn("bg-card grid border-b lg:hidden", !vibe ? "grid-cols-5" : owner ? "grid-cols-3" : "grid-cols-2")}>
         {(vibe ? VIBE_MOBILE : MOBILE).filter((name) => owner || name !== "publish").map((name) => (
           <button
             key={name} type="button" aria-current={(vibe ? phoneTab : mobile) === name || undefined} onClick={() => {
@@ -270,7 +270,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
               else if (name === "preview") setView("preview");
               else if (name === "editor" && view === "preview") setView("editor");
             }}
-            className="aria-current:border-foreground border-b-2 border-transparent py-2 text-sm capitalize"
+            className="aria-current:border-primary aria-current:text-foreground text-muted-foreground border-b-2 border-transparent py-2 text-sm font-medium capitalize"
           >
             {name}
           </button>
@@ -285,7 +285,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             : "lg:grid-cols-[minmax(8rem,var(--tree))_auto_minmax(0,1fr)_auto_minmax(14rem,var(--chat))]",
         )}
       >
-        <section aria-label="Files" className={cn(panel(mobile === "files"), "flex-1 gap-2 p-2", vibe && "hidden!")}>
+        <section aria-label="Files" className={cn(panel(mobile === "files"), "bg-card flex-1 gap-2 p-2", vibe && "hidden!")}>
           {vibe ? null : ready ? (
             <Sidebar
               key={scope} projectId={projectId} scope={scope} tabs={tabs} files={files} actions={fileActions}
@@ -314,7 +314,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
                 <button
                   key={name} type="button" role="tab" aria-selected={shown === name} tabIndex={shown === name ? 0 : -1} onClick={() => setView(name)}
                   className={cn(
-                    "aria-selected:border-foreground border-b-2 border-transparent px-2 py-1 text-sm capitalize",
+                    "aria-selected:border-primary aria-selected:text-foreground text-muted-foreground hover:text-foreground border-b-2 border-transparent px-2.5 py-2 text-sm font-medium capitalize",
                     name === "preview" && "max-lg:hidden",
                   )}
                 >
@@ -345,9 +345,10 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
               {ready && tabs.paths.length > 0 ? (
                 <EditorTabs key={scope} projectId={projectId} scope={scope} tabs={tabs} status={files.status} />
               ) : !ready ? <NoCheckout /> : (
-                <p className="text-muted-foreground text-sm">
-                  Pick a file from Files, or press {SHORTCUTS.quickOpen.label} to search.
-                </p>
+                <div className="text-muted-foreground m-auto flex flex-col items-center gap-3 p-4 text-center text-sm">
+                  <FileCode aria-hidden className="size-8 opacity-50" />
+                  <p>Pick a file from Files, or press {SHORTCUTS.quickOpen.label} to search.</p>
+                </div>
               )}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "preview" && "hidden")}>
@@ -378,7 +379,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
         </div>
         <ResizeHandle label="Chat width" axis="x" direction={-1} size={chatWidth} min={224} max={720}
           onResize={(size) => writeStored("plenum:size:chat", size)} />
-        <section aria-label="Chat" className={cn(panel(mobile === "chat"), "flex-1 gap-2 p-2")}>
+        <section aria-label="Chat" className={cn(panel(mobile === "chat"), "bg-card flex-1 gap-2 p-2 lg:p-3")}>
           {claudeChat && (
             <div className="flex gap-1" role="group" aria-label="Who to chat with">
               {[false, true].map((kind) => (
@@ -413,8 +414,11 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
   );
 }
 
-const HeaderLink = ({ href, children }: { href: string; children: string }) => (
-  <Button asChild size="sm" variant="ghost"><a href={href}>{children}</a></Button>
+/** An icon beside the other header buttons; named in the phone's menu. */
+const HeaderLink = ({ href, icon: Icon, children }: { href: string; icon: LucideIcon; children: string }) => (
+  <Button asChild size="sm" variant="ghost">
+    <a href={href} title={children}><Icon aria-hidden /><span className="lg:sr-only">{children}</span></a>
+  </Button>
 );
 
 const NoCheckout = () => (

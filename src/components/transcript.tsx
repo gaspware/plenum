@@ -9,7 +9,7 @@ export function Transcript({ events }: { events: StoredEvent[] }) {
         switch (event.type) {
           case "user":
             return (
-              <div key={event.id} className="bg-secondary rounded-lg p-3">
+              <div key={event.id} className="bg-primary/10 ml-6 rounded-2xl rounded-br-sm p-3">
                 <MessageText text={event.text} />
                 {event.images?.map((image) => <p key={image.id} className="text-muted-foreground text-xs">Attached image: {image.name}</p>)}
               </div>
