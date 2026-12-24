@@ -43,7 +43,7 @@ export function Security({ email, hasPassword, totp, recoveryLeft, passkeys }: P
     if (!(await send("password", { email: data.get("email"), next: data.get("next"), password: current }))) return;
     form.reset();
     setCurrent("");
-    setNotice("Saved. Other sessions were signed out.");
+    setNotice(hasPassword ? "Saved. Other sessions were signed out and API tokens were revoked." : "Saved. Other sessions were signed out.");
     router.refresh();
   }
 

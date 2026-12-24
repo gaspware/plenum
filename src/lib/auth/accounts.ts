@@ -4,7 +4,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { and, eq, gt } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { invites, sessions, users } from "@/db/schema";
+import { apiTokens, invites, sessions, users } from "@/db/schema";
 
 import { admitLock, findOwner, type User } from "./access";
 import { hashPassword } from "./password";
@@ -66,6 +66,7 @@ export async function acceptInvite(db: Db, token: string, password: string): Pro
     if (!invite) return null;
     if (invite.userId) {
       await tx.delete(sessions).where(eq(sessions.userId, invite.userId));
+      await tx.delete(apiTokens).where(eq(apiTokens.userId, invite.userId));
       const [user] = await tx.update(users).set({ passwordHash, invited: true })
         .where(and(eq(users.id, invite.userId), eq(users.email, invite.email))).returning();
       return user ?? null;

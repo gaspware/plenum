@@ -54,3 +54,6 @@ export async function setMember(db: Db, project: { id: string; userId: string },
 export async function removeMember(db: Db, projectId: string, userId: string) {
   await db.delete(projectMembers).where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)));
 }
+
+export const hasEditors = async (db: Db, projectId: string) =>
+  (await listMembers(db, projectId)).some((member) => member.role === "editor");
