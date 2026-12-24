@@ -14,12 +14,15 @@ type Message =
 const REMOTE = "remote";
 const ANSWER_MS = 700;
 
+/** Not crypto.randomUUID, which a browser lacks over plain http on any host but localhost. */
+const newId = () => Math.random().toString(36).slice(2);
+
 const channelName = (projectId: string) => `plenum:${projectId}`;
 
 /** `chatScope` is the checkout this window's chat works on; leave it out in a window without chat. */
 export function linkWindows(projectId: string, chatScope?: string) {
   const channel = new BroadcastChannel(channelName(projectId));
-  const self = crypto.randomUUID();
+  const self = newId();
   const send = (message: Message) => channel.postMessage(message);
   const changed = (event: Event) => {
     if ((event as CustomEvent).detail !== REMOTE) send({ type: "files-changed" });
@@ -45,7 +48,7 @@ export function linkWindows(projectId: string, chatScope?: string) {
 /** Sends a question to the first workspace that answers. False when none shows this checkout. */
 export function askOtherWindow(projectId: string, scope: string, text: string) {
   const channel = new BroadcastChannel(channelName(projectId));
-  const id = crypto.randomUUID();
+  const id = newId();
   return new Promise<boolean>((resolve) => {
     const done = (sent: boolean) => {
       clearTimeout(timer);
