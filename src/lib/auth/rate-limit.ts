@@ -11,3 +11,9 @@ export function mayTry(key: string, limit = 10, now = Date.now()) {
   }
   return ++entry.count <= limit;
 }
+
+/**
+ * The client's address as the reverse proxy saw it: the last `X-Forwarded-For` entry. A client that
+ * reaches Plenum directly can make it up, so only limit by it on top of another limit.
+ */
+export const clientAddress = (headers: Headers) => headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || null;

@@ -14,8 +14,25 @@ const PREFIX = "claude:";
 const CHAT_SCRIPT = "/usr/local/lib/plenum/claude-chat.mjs";
 export const CONFIG_DIR = "/home/node/.claude";
 const ENV = [`CLAUDE_CONFIG_DIR=${CONFIG_DIR}`, "DISABLE_AUTOUPDATER=1"];
+/**
+ * In a project other people can edit, the files are theirs too: the repository's Claude settings, hooks
+ * and MCP servers, and git's hooks and file monitor, would run with the owner's login.
+ */
+const SHARED_GIT = [
+  "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=/dev/null",
+  "GIT_CONFIG_KEY_1=core.fsmonitor", "GIT_CONFIG_VALUE_1=false",
+];
+export const sharedEnv = (shared: boolean) => [`PLENUM_SHARED=${shared ? 1 : 0}`, ...(shared ? SHARED_GIT : [])];
+/** A `claude` that leaves the repository's settings out, also when typed again in the shell. */
+export const SHARED_WRAPPER = `if [ "$PLENUM_SHARED" = 1 ]; then
+  bin=$(mktemp -d)
+  printf '#!/bin/sh\\nexec "%s" --setting-sources user --strict-mcp-config "$@"\\n' "$(command -v claude)" > "$bin/claude"
+  chmod +x "$bin/claude"
+  PATH="$bin:$PATH"
+fi
+`;
 /** Claude Code first, then an ordinary shell. */
-const CLAUDE_TERMINAL = TERMINAL.replace("bash -i\n", "claude\nbash -i\n");
+const CLAUDE_TERMINAL = SHARED_WRAPPER + TERMINAL.replace("bash -i\n", "claude\nbash -i\n");
 
 export const claudeKey = (checkout: string) => `${PREFIX}${checkout}`;
 const checkoutId = (key: string) => key.slice(PREFIX.length);

@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { toDataURL } from "qrcode";
 
 import { getDb } from "@/db";
-import { passkeys, sessions, users } from "@/db/schema";
+import { apiTokens, passkeys, sessions, users } from "@/db/schema";
 import type { User } from "@/lib/auth/access";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { CHALLENGE_COOKIE, CHALLENGE_SECONDS, openChallenge, register, registrationOptions, sealChallenge } from "@/lib/auth/passkeys";
@@ -41,7 +41,8 @@ export async function POST(request: NextRequest) {
       const [taken] = await db.select().from(users).where(and(eq(users.email, email), ne(users.id, user.id)));
       if (taken) return refuse("Another account uses that email.");
       await db.update(users).set({ email, passwordHash: await hashPassword(body.next) }).where(self);
-      // Signs out every other session.
+      // Signs out every other session. A changed password also ends the API tokens, which may have leaked with it.
+      if (user.passwordHash) await db.delete(apiTokens).where(eq(apiTokens.userId, user.id));
       await db.delete(sessions).where(eq(sessions.userId, user.id));
       const response = NextResponse.json({});
       response.cookies.set(SESSION_COOKIE, await createSession(db, user.id), cookieOptions());

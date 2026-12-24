@@ -1,8 +1,9 @@
 import { answerQuestion, ChatBusyError, chatState, MAX_MESSAGE, resetChat, sendMessage, stopChat } from "@/lib/claude/chat";
+import { hasEditors } from "@/lib/projects/sharing";
 import { isRunActive } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { projectEnv } from "@/lib/variables";
-import { claudeKey, ClaudeSandboxes } from "@/sandbox/claude";
+import { claudeKey, ClaudeSandboxes, sharedEnv } from "@/sandbox/claude";
 import { claudeConfig } from "@/sandbox/config";
 import { SandboxLimitError } from "@/sandbox/limit";
 
@@ -39,7 +40,7 @@ export async function POST(request: Request, context: Context) {
         return new Response("A Plenum agent is working on these files. Wait for it, or stop it.", { status: 409 });
       }
       const { env } = await projectEnv(chat.db, chat.project.id);
-      await sendMessage(chat.sandbox, chat.key, body.message, env);
+      await sendMessage(chat.sandbox, chat.key, body.message, [...env, ...sharedEnv(await hasEditors(chat.db, chat.project.id))]);
     } else {
       return new Response("Invalid request", { status: 400 });
     }

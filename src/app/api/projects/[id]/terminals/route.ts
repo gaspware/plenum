@@ -1,9 +1,10 @@
+import { hasEditors } from "@/lib/projects/sharing";
 import { isRunActive } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { clampSize, listTerminals, openTerminal, TerminalLimitError } from "@/lib/terminal/sessions";
 import { projectEnv } from "@/lib/variables";
 import { Sandboxes } from "@/sandbox";
-import { claudeKey, ClaudeSandboxes } from "@/sandbox/claude";
+import { claudeKey, ClaudeSandboxes, sharedEnv } from "@/sandbox/claude";
 import { claudeConfig } from "@/sandbox/config";
 import { SandboxLimitError } from "@/sandbox/limit";
 
@@ -34,7 +35,7 @@ export async function POST(request: Request, { params }: Context) {
       projectId: own.project.id,
       checkout: claude ? claudeKey(own.project.workspace) : own.project.workspace,
       size: clampSize(body?.cols, body?.rows),
-      env,
+      env: claude ? [...env, ...sharedEnv(await hasEditors(own.db, own.project.id))] : env,
     }));
   } catch (error) {
     if (error instanceof TerminalLimitError || error instanceof SandboxLimitError) {
