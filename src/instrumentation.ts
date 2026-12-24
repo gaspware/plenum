@@ -2,6 +2,8 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs" && process.env.DATABASE_URL) {
     const { runMigrations } = await import("./db/migrate");
     await runMigrations();
+    const { logSetupCode } = await import("./lib/auth/setup-log");
+    await logSetupCode();
     const { recoverRuns } = await import("./lib/runs/recover");
     await recoverRuns();
     const { startRepairs } = await import("./lib/ci/repair");

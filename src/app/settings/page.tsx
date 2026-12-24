@@ -125,6 +125,10 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             </form>
           </Card>
         )}
+        <Card className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Sign-in and security</h2>
+          <Button asChild size="sm" variant="outline"><a href="/settings/security">Passwords, passkeys, two-factor</a></Button>
+        </Card>
         <Forges userId={user.id} connected={connected} failed={failed} />
         <Coolify userId={user.id} result={typeof coolify === "string" ? coolify : undefined} />
         <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />

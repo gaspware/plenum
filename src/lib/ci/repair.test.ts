@@ -125,7 +125,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db.delete(schema.users);
-  const [user] = await db.insert(schema.users).values({ githubId: 1, login: "ada" }).returning();
+  const [user] = await db.insert(schema.users).values({ githubId: 1, login: "ada", role: "owner" }).returning();
   const [project] = await db.insert(schema.projects)
     .values({ userId: user.id, repository: "ada/app", baseBranch: "main", workingBranch: BRANCH }).returning();
   projectId = project.id;

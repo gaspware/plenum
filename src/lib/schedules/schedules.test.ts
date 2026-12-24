@@ -143,7 +143,7 @@ beforeEach(async () => {
   git(work, "add", "-A");
   git(work, "commit", "--quiet", "-m", "one");
   git(work, "push", "--quiet", "origin", "main");
-  const [user] = await db.insert(schema.users).values({ githubId: 1, login: "ada" }).returning();
+  const [user] = await db.insert(schema.users).values({ githubId: 1, login: "ada", role: "owner" }).returning();
   [project] = await db.insert(schema.projects)
     .values({ userId: user.id, repository: "ada/app", baseBranch: "main", workingBranch: "plenum/x" }).returning();
   await saveModelKey(db, user.id, "anthropic", "anthropic-key");
