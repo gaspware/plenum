@@ -12,7 +12,9 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   }
   try {
     return Response.json(
-      await branchConversation(own.db, new Sandboxes(), own.project, body.conversationId, body.eventId),
+      await branchConversation(
+        own.db, new Sandboxes(), own.project, body.conversationId, body.eventId, undefined, body.step === true,
+      ),
     );
   } catch (error) {
     if (error instanceof ChangesError) return new Response(error.message, { status: 409 });

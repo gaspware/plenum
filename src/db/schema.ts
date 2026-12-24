@@ -447,6 +447,21 @@ export const runs = pgTable("runs", {
   uniqueIndex("runs_running_workspace_index").on(sql`coalesce(${t.workspaceId}, ${t.projectId})`).where(sql`${t.status} = 'running'`),
 ]);
 
+/**
+ * How each run turned out, for the model scorecard. No foreign keys, like `modelUsage`: what was
+ * deleted still counts.
+ */
+export const runScores = pgTable("run_scores", {
+  runId: uuid().primaryKey(),
+  status: runStatus().notNull(),
+  /** Whether the run changed files. */
+  changed: boolean().notNull(),
+  /** Its changes were undone or discarded. */
+  dropped: boolean().notNull().default(false),
+  /** Set once a comparison it was part of is decided. */
+  won: boolean(),
+});
+
 export type ReviewFinding = {
   id: number;
   path: string;

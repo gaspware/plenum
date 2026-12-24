@@ -8,6 +8,7 @@ import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { runs, type Checkpoint } from "@/db/schema";
 import { ChangesError, GIT, run, type ChangesSandbox } from "@/lib/changes";
+import { markDropped } from "@/lib/scorecard";
 import { withWriteLock } from "@/sandbox/lock";
 
 export type FileChange = {
@@ -77,6 +78,11 @@ async function statuses(sandbox: ChangesSandbox, projectId: string, from: string
 export async function takeCheckpoint(sandbox: ChangesSandbox, projectId: string, runId: string): Promise<Checkpoint> {
   const { commit, head, branch } = await withWriteLock(projectId, () => snapshot(sandbox, projectId, `${runId}/before`));
   return { before: commit, head, branch };
+}
+
+/** The files after a step of a run, to restart from there. */
+export async function takeStep(sandbox: ChangesSandbox, projectId: string, runId: string, step: number) {
+  return (await withWriteLock(projectId, () => snapshot(sandbox, projectId, `${runId}/step-${step}`))).commit;
 }
 
 /** The finished run's checkpoint and what it changed. No files means there is nothing to undo. */
@@ -177,6 +183,7 @@ export async function applyUndo(
     await db.update(runs)
       .set({ checkpoint: redo ? { ...checkpoint, undone: false } : { ...checkpoint, after, redo: current, undone: true } })
       .where(eq(runs.id, runId));
+    await markDropped(db, [runId], !redo);
     return { files, conversationId: row.conversationId };
   });
 }

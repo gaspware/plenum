@@ -3,9 +3,10 @@ import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { ChangesError, commitAuthor, commitChanges, diffChanges, discardChanges } from "@/lib/changes";
 import { github } from "@/lib/github";
 import { diffHash, dropReview } from "@/lib/review";
-import { dropCheckpoints } from "@/lib/runs/checkpoints";
+import { dropCheckpoints, undoState } from "@/lib/runs/checkpoints";
 import { isRunActive } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
+import { markDropped } from "@/lib/scorecard";
 import { Sandboxes } from "@/sandbox";
 
 type Context = RouteContext<"/api/projects/[id]/changes">;
@@ -45,7 +46,13 @@ export function DELETE(request: Request, context: Context) {
     if (isRunActive(project.workspace)) return busy();
     const body = await request.json().catch(() => null);
     if (body?.paths && !paths(body)) return new Response("Invalid files", { status: 400 });
-    await discardChanges(new Sandboxes(), project, paths(body));
+    const sandbox = new Sandboxes();
+    // Discarding everything throws away the runs not yet committed.
+    const { undo, waiting } = paths(body)
+      ? { undo: undefined, waiting: [] }
+      : await undoState(db, sandbox, project).catch(() => ({ undo: undefined, waiting: [] }));
+    await discardChanges(sandbox, project, paths(body));
+    await markDropped(db, undo ? [undo, ...waiting] : waiting);
     await dropCheckpoints(db, project.id, project.workspace);
     await dropReview(db, project);
     return new Response(null, { status: 204 });

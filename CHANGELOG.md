@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A model scorecard on **Usage** shows which models' changes you keep, and what each kept change cost.
+- **Replay** steps through what the agents did in a task, and can restart from any step with the files as they were.
 - Deploy a project to Coolify from its settings, with status, deployment logs and the app log.
 - Alerts can also go to Telegram, Slack or Discord, and replying there sends your answer to the agent (`approve` builds a waiting plan).
 - The setup commands and environment in `devcontainer.json` run in each new checkout.

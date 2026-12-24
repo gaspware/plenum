@@ -28,13 +28,18 @@ import { readSkill, skillList, SKILL_TOOL } from "@/lib/skills";
 import type { Skill } from "@/lib/skills/rules";
 import { CODE_LEFT_OUT, planProblem, planSteps, withoutCode } from "@/lib/plans/rules";
 
+import { takeStep } from "./checkpoints";
 import { emit, setPartial, type Speaker, type ThreadStatus } from "./events";
 import { waitNotice } from "./waiting";
 import { appendHistory } from "./history";
 import { closeThread, copyCheckout, openThread, type LiveThread } from "./threads";
 import { pickTools, runTool, subagents, text, toolSet, type Mode, type SubagentSlot, type Workspace } from "./tools";
 
+const LEAVES_FILES = new Set(["list", "read", "search", "git_status", "git_diff", "remember", "save_plan", "skill"]);
+
 export type RunContext = {
+  /** Set when the run has a checkpoint: numbers the snapshots taken after its steps. */
+  steps?: { count: number };
   unattended?: boolean;
   db: Db;
   sandbox: Workspace;
@@ -318,7 +323,11 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         if (earlier && stillShown(trimResults(messages), earlier, output)) output = UNCHANGED;
         else reads.set(key, toolCallId);
       }
-      await emit(db, conversationId, { type: "tool_result", ...speaker, ok, output: headTail(output, 2_000) });
+      // Helpers may work in a copy of their own; the lead's `delegate` step covers what they bring back.
+      const snapshot = context.steps && !context.thread && !LEAVES_FILES.has(toolName)
+        ? await takeStep(context.sandbox, context.workspace, context.runId, ++context.steps.count).catch(() => undefined)
+        : undefined;
+      await emit(db, conversationId, { type: "tool_result", ...speaker, ok, output: headTail(output, 2_000), snapshot });
       if (captured) {
         const { imageId, path, screen, width, height } = captured;
         await emit(db, conversationId, { type: "screenshot", ...speaker, imageId, path, screen, width, height });
