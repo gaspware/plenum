@@ -23,6 +23,7 @@ export async function POST(request: Request) {
     name: String(body?.name ?? "").trim(),
     description: String(body?.description ?? "").trim().slice(0, 350),
     private: body?.private !== false,
+    template: String(body?.template ?? ""),
   };
   try {
     const deps = withForge({ db: getDb(), github, app: githubApp }, forge, user.id);

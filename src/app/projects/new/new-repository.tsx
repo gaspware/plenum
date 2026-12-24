@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { Card, field } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import type { Owner } from "@/lib/github-app";
+import { TEMPLATES } from "@/lib/projects/templates";
 
 export function NewRepository({ owners, forge }: { owners: Owner[]; forge: string }) {
   // Starts on an account that works, when there is one.
@@ -30,6 +31,7 @@ export function NewRepository({ owners, forge }: { owners: Owner[]; forge: strin
           name: form.get("name"),
           description: form.get("description"),
           private: form.has("private"),
+          template: form.get("template"),
         }),
       });
       const data: { projectId?: string; error?: string } = await response.json();
@@ -67,11 +69,18 @@ export function NewRepository({ owners, forge }: { owners: Owner[]; forge: strin
               Description <span className="text-muted-foreground">(optional)</span>
               <input name="description" maxLength={350} className={field} />
             </label>
+            <label className="block text-sm">
+              Template
+              <select name="template" disabled={creating} className={field}>
+                <option value="">None (README only)</option>
+                {Object.entries(TEMPLATES).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </label>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" name="private" defaultChecked className="size-4" />
               Private
             </label>
-            <p className="text-muted-foreground text-sm">Starts with a README. Plenum works on a new branch.</p>
+            <p className="text-muted-foreground text-sm">Starts with a README. Plenum works on a new branch; template files are added there, uncommitted, for you to review and publish.</p>
             {error && <p role="alert" className="text-destructive text-sm break-words">{error}</p>}
             <Button type="submit" disabled={creating}>{creating ? "Creating…" : "Create repository and project"}</Button>
           </>
