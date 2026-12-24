@@ -9,6 +9,7 @@ import { countModels, discoverModels } from "@/lib/agents/discovery";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { withForge } from "@/lib/forges";
+import { githubSignIn } from "@/lib/config";
 import { listForgeAccounts } from "@/lib/forges/accounts";
 import { FORGE_NAMES, forgeConfig, isOtherForge, type ForgeId } from "@/lib/forges/config";
 import { github, GitHubAuthError } from "@/lib/github";
@@ -70,6 +71,9 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
   } catch (e) {
     if (e instanceof GitHubConfigError) message = e.message;
   }
+  // An email account with no code host yet: say what to do, not which GitHub variables are missing.
+  const noHost = forge === "github" && user.githubId === null;
+  if (noHost) message = undefined;
   const noModels = countModels(await discoverModels(getDb(), user.id)) === 0;
   const existing = (
     <>
@@ -77,7 +81,7 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
       {!message && repositories.length === 0 && other && (
         <Card className="text-sm">No repository on {FORGE_NAMES[forge]} that you can push to.</Card>
       )}
-      {!message && repositories.length === 0 && !other && (
+      {!message && !noHost && repositories.length === 0 && !other && (
         <Card className="space-y-3 text-sm">
           <h2 className="text-base font-semibold">No repositories yet</h2>
           <p>Plenum only sees repositories where your GitHub App is installed.</p>
@@ -109,6 +113,20 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
             <strong>No models available.</strong> You can create the project, but agents cannot run until you{" "}
             <Link className="underline" href="/settings">add a model key</Link>.
           </Alert>
+        )}
+        {noHost && (
+          <Card className="space-y-3 text-sm">
+            <h2 className="text-base font-semibold">Connect a code host first</h2>
+            <p>Projects live in a GitHub, GitLab or Gitea repository.</p>
+            {githubSignIn()
+              ? <Button asChild><a href="/api/auth/login">Connect GitHub</a></Button>
+              : <p>Set up GitHub, GitLab or Gitea on the server (see docs/install.md), then restart Plenum.</p>}
+            {(forgeConfig("gitlab") || forgeConfig("gitea")) && (
+              <p className="text-muted-foreground">
+                GitLab and Gitea are connected in <Link className="underline" href="/settings#connections">Settings</Link>.
+              </p>
+            )}
+          </Card>
         )}
         {message && (
           <Alert>

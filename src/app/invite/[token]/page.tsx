@@ -29,6 +29,7 @@ export default async function Invite({ params, searchParams }: PageProps<"/invit
         <label className="block text-sm">
           New password
           <input type="password" name="password" required minLength={MIN_PASSWORD} autoComplete="new-password" className={field} />
+          <span className="text-muted-foreground mt-1 block text-xs">At least {MIN_PASSWORD} characters.</span>
         </label>
         <Button type="submit" className="w-full">Save and sign in</Button>
       </form>
