@@ -16,7 +16,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   const project = user && (await findOwnProject(db, (await params).id, user.id));
   if (!project) return new Response("Not found", { status: 404 });
   const form = await request.formData();
-  if (project.kind === "claude") {
+  if (project.kind === "terminal") {
     const testCommand = String(form.get("testCommand") ?? "").trim().slice(0, 1000) || null;
     await db.update(projects).set({ testCommand }).where(eq(projects.id, project.id));
     return NextResponse.redirect(appUrl(`/projects/${project.id}/settings?saved`), 303);

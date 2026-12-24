@@ -48,7 +48,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
   const project = await findOwnProject(db, (await params).id, user.id);
   if (!project) notFound();
   const { saved: justSaved } = await searchParams;
-  const claude = project.kind === "claude";
+  const claude = project.kind === "terminal";
   const slots = await getAgentSlots(db, project.id, user.id);
   const found = await discoverModels(db, user.id);
   const available = Object.fromEntries(found.map((p) => [p.provider, p.result.ok ? p.result.models : []]));

@@ -165,7 +165,7 @@ export const chatChannels = pgTable(
   (t) => [unique().on(t.userId, t.kind)],
 );
 
-export type ProjectKind = "plenum" | "claude";
+export type ProjectKind = "plenum" | "terminal";
 
 export const projects = pgTable("projects", {
   id: id(),
@@ -173,7 +173,7 @@ export const projects = pgTable("projects", {
   repository: text().notNull(),
   /** Where the repository lives: github, gitlab or gitea. */
   forge: text().notNull().default("github"),
-  /** "claude": worked on with Claude Code alone, without Plenum's agents. Can be changed; nothing else depends on it. */
+  /** "terminal": worked on with a terminal agent (Claude Code) alone, without Plenum's agents. Can be changed; nothing else depends on it. */
   kind: text().$type<ProjectKind>().notNull().default("plenum"),
   baseBranch: text().notNull(),
   workingBranch: text().notNull(),

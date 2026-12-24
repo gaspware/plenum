@@ -128,10 +128,10 @@ export async function findConversation(db: Db, projectId: string, id?: string) {
   return row;
 }
 
-export class ClaudeProjectError extends Error {
+export class TerminalProjectError extends Error {
   constructor() {
-    super("This is a Claude Code project. Plenum's agents do not run in it.");
-    this.name = "ClaudeProjectError";
+    super("This is a terminal project. Plenum's agents do not run in it.");
+    this.name = "TerminalProjectError";
   }
 }
 
@@ -156,7 +156,7 @@ export async function startRun(
   const { db, sandbox = new Sandboxes(), client } = deps;
   const { projectId, userId, mode = "implement" } = input;
   const [target] = await db.select({ kind: projects.kind }).from(projects).where(eq(projects.id, projectId));
-  if (target?.kind === "claude") throw new ClaudeProjectError();
+  if (target?.kind === "terminal") throw new TerminalProjectError();
   const message = redact((await projectEnv(db, projectId)).scrub(input.message));
   const existing = input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined;
   const workspaceId = existing ? existing.workspaceId

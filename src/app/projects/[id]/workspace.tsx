@@ -59,12 +59,12 @@ type Props = {
   claudeEnabled: boolean;
   claudeChat: boolean;
   /** Claude Code's terminal takes the chat's place, and Plenum's agents are hidden. */
-  claudeProject: boolean;
+  terminalProject: boolean;
   /** False for an editor of a shared project: publishing and settings are the owner's. */
   owner: boolean;
 };
 
-export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, hasModels, models, initialVibe, claudeEnabled, claudeChat, claudeProject, owner }: Props) {
+export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, hasModels, models, initialVibe, claudeEnabled, claudeChat, terminalProject, owner }: Props) {
   const { tasks, reload, add } = useTasks(projectId, initialTasks);
   // Undefined: a new task, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -76,7 +76,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
   const scope = shared ? "" : conversationId ?? "";
   /** A new task has no checkout until its first message. */
   const ready = shared || Boolean(conversationId);
-  const [mobile, setMobile] = useState<(typeof MOBILE)[number]>(claudeProject ? "terminal" : "chat");
+  const [mobile, setMobile] = useState<(typeof MOBILE)[number]>(terminalProject ? "terminal" : "chat");
   const [view, setView] = useState<(typeof VIEWS)[number]>("editor");
   const [vibe, setVibe] = useState(initialVibe);
   /** The header's buttons, which narrow screens fold into a menu. */
@@ -85,7 +85,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
   const [planTarget, setPlanTarget] = useState<HTMLElement | null>(null);
   const [hasPlan, setHasPlan] = useState(false);
   const views = (vibe ? VIBE_VIEWS.filter((name) => name !== "plan" || hasPlan) : [...VIEWS])
-    .filter((name) => !claudeProject || name !== "plan")
+    .filter((name) => !terminalProject || name !== "plan")
     .filter((name) => owner || name !== "github");
   /** A view that vibe mode hides gives way to the preview. */
   const shown = (views as readonly string[]).includes(view) ? view : "preview";
@@ -116,7 +116,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
   }
 
   function toggleVibe() {
-    if (claudeProject) return;
+    if (terminalProject) return;
     if (!vibe && tabs.anyDirty && !window.confirm("Unsaved edits stay in the editor, which vibe mode hides. Continue?")) return;
     rememberVibe(!vibe);
     setVibe(!vibe);
@@ -185,14 +185,14 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
   }
   useShortcut("terminal", focusTerminal);
   useCommands(() => [
-    ...(claudeProject ? [] : [{ title: "Turn on vibe mode", run: toggleVibe }]),
+    ...(terminalProject ? [] : [{ title: "Turn on vibe mode", run: toggleVibe }]),
     { title: "Go to the terminal", keys: SHORTCUTS.terminal.label, run: focusTerminal },
     { title: "Open the editor in its own window", run: popOut },
   ]);
 
   useEffect(() => {
     const show = (event: Event) => {
-      if (!claudeProject) return setMobile("chat");
+      if (!terminalProject) return setMobile("chat");
       setMobile("terminal");
       terminalInput.current?.type((event as CustomEvent<string>).detail);
       terminalInput.current?.focus();
@@ -200,7 +200,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
     const events = [ASK_AI];
     events.forEach((name) => window.addEventListener(name, show));
     return () => events.forEach((name) => window.removeEventListener(name, show));
-  }, [claudeProject]);
+  }, [terminalProject]);
 
   const showPlan = useCallback(() => {
     setView("plan");
@@ -221,7 +221,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
   } as CSSProperties;
 
   const terminal = ready ? (
-    <TerminalPanel key={scope} projectId={projectId} scope={scope} inputRef={terminalInput} claudeEnabled={claudeEnabled} claudeFirst={claudeProject} />
+    <TerminalPanel key={scope} projectId={projectId} scope={scope} inputRef={terminalInput} claudeEnabled={claudeEnabled} claudeFirst={terminalProject} />
   ) : <NoCheckout />;
 
   return (
@@ -238,7 +238,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
           </span>
         )}
         <span className="ml-auto" />
-        {!claudeProject && <Button
+        {!terminalProject && <Button
           type="button" size="sm" variant={vibe ? "default" : "outline"} aria-pressed={vibe} onClick={toggleVibe}
           title={vibe ? "Show files, editor, terminal and diffs again" : "Just chat, preview and publish"}
         >
@@ -261,12 +261,12 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
           {!vibe && <CommandPalette />}
           {!vibe && <ShortcutsHelp />}
           <ThemeToggle label="Theme" />
-          {!vibe && !claudeProject && owner && <HeaderLink href={`/projects/${projectId}/schedules`} icon={CalendarClock}>Schedules</HeaderLink>}
-          {!vibe && !claudeProject && owner && <HeaderLink href={`/projects/${projectId}/settings#memory`} icon={Brain}>Memory</HeaderLink>}
+          {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/schedules`} icon={CalendarClock}>Schedules</HeaderLink>}
+          {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/settings#memory`} icon={Brain}>Memory</HeaderLink>}
           {owner && <HeaderLink href={`/projects/${projectId}/settings`} icon={Settings}>Settings</HeaderLink>}
         </div>
       </header>
-      {!claudeProject && <TaskBar
+      {!terminalProject && <TaskBar
         projectId={projectId} tasks={tasks} selected={conversationId} onSelect={select}
         onDeleted={() => {
           setConversationId(undefined);
@@ -275,8 +275,8 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
         }}
         onRenamed={() => void reload()}
       />}
-      <nav aria-label="Panels" className={cn("bg-card grid border-b lg:hidden", claudeProject ? "grid-cols-4" : !vibe ? "grid-cols-5" : owner ? "grid-cols-3" : "grid-cols-2")}>
-        {(vibe ? VIBE_MOBILE : MOBILE).filter((name) => (owner || name !== "publish") && (!claudeProject || name !== "chat")).map((name) => (
+      <nav aria-label="Panels" className={cn("bg-card grid border-b lg:hidden", terminalProject ? "grid-cols-4" : !vibe ? "grid-cols-5" : owner ? "grid-cols-3" : "grid-cols-2")}>
+        {(vibe ? VIBE_MOBILE : MOBILE).filter((name) => (owner || name !== "publish") && (!terminalProject || name !== "chat")).map((name) => (
           <button
             key={name} type="button" aria-current={(vibe ? phoneTab : mobile) === name || undefined} onClick={() => {
               setMobile(name === "publish" ? "editor" : name);
@@ -297,7 +297,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
           "flex min-h-0 flex-1 flex-col lg:grid lg:grid-rows-[minmax(0,1fr)]",
           vibe
             ? "lg:grid-cols-[minmax(0,1fr)_auto_minmax(14rem,var(--chat))]"
-            : claudeProject
+            : terminalProject
               ? "lg:grid-cols-[minmax(8rem,var(--tree))_auto_minmax(0,1fr)_auto_minmax(20rem,var(--claude))]"
               : "lg:grid-cols-[minmax(8rem,var(--tree))_auto_minmax(0,1fr)_auto_minmax(14rem,var(--chat))]",
         )}
@@ -314,7 +314,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
           <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
             onResize={(size) => writeStored("plenum:size:tree", size)} />
         )}
-        <div className={cn(panel(mobile === "editor" || mobile === "preview" || (mobile === "terminal" && !claudeProject)), "flex-1")}>
+        <div className={cn(panel(mobile === "editor" || mobile === "preview" || (mobile === "terminal" && !terminalProject)), "flex-1")}>
           <section aria-label={vibe ? "App" : "Editor"} className={cn(panel(mobile === "editor" || mobile === "preview"), "flex-1")}>
             <div
               role="tablist" aria-label={vibe ? "App views" : "Editor views"} // On a phone, vibe mode's panel buttons already say the same.
@@ -375,7 +375,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
               <div ref={setPlanTarget} />
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "changes" && "hidden")}>
-              {ready ? <Changes key={scope} projectId={projectId} scope={scope} active={shown === "changes"} reviewable={!claudeProject} /> : <NoCheckout />}
+              {ready ? <Changes key={scope} projectId={projectId} scope={scope} active={shown === "changes"} reviewable={!terminalProject} /> : <NoCheckout />}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "github" && "hidden")}>
               {/* Also without a checkout: tasks start from issues here. */}
@@ -385,22 +385,22 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
               <CiPanel projectId={projectId} failures={ci.failures} />
             </div>
           </section>
-          {!vibe && !claudeProject && (
+          {!vibe && !terminalProject && (
             <ResizeHandle label="Terminal height" axis="y" direction={-1} size={terminalHeight} min={96} max={640}
               onResize={(size) => writeStored("plenum:size:terminal", size)} />
           )}
           {/* Hidden, not removed: a shell only starts once its panel is on screen. */}
-          {!claudeProject && (
+          {!terminalProject && (
             <div className={cn(panel(mobile === "terminal"), "flex-1 p-2 lg:h-(--terminal) lg:flex-none", vibe && "hidden!")}>
               {terminal}
             </div>
           )}
         </div>
-        {claudeProject ? (
+        {terminalProject ? (
           <>
             <ResizeHandle label="Terminal width" axis="x" direction={-1} size={claudeWidth} min={320} max={960}
               onResize={(size) => writeStored("plenum:size:claude", size)} />
-            <section aria-label="Claude Code" className={cn(panel(mobile === "terminal"), "flex-1 p-2")}>
+            <section aria-label="Terminal agent" className={cn(panel(mobile === "terminal"), "flex-1 p-2")}>
               {terminal}
             </section>
           </>
@@ -412,7 +412,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             <div className="flex gap-1" role="group" aria-label="Who to chat with">
               {[false, true].map((kind) => (
                 <Button key={String(kind)} type="button" size="sm" variant={claude === kind ? "secondary" : "ghost"} aria-pressed={claude === kind} onClick={() => setClaude(kind)}>
-                  {kind ? "Claude Code" : "Plenum"}
+                  {kind ? "Chat with Claude Code" : "Plenum"}
                 </Button>
               ))}
             </div>

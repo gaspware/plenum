@@ -8,8 +8,8 @@ export function KindPicker() {
         <span>Plenum <span className="text-muted-foreground">· chat and agents with your model keys</span></span>
       </label>
       <label className="flex items-start gap-2">
-        <input type="radio" name="kind" value="claude" className="mt-0.5 size-4" />
-        <span>Claude Code <span className="text-muted-foreground">· a terminal, files and editor, with your own Claude login</span></span>
+        <input type="radio" name="kind" value="terminal" className="mt-0.5 size-4" />
+        <span>Terminal project <span className="text-muted-foreground">· runs Claude Code with your own Claude login, beside the files and editor</span></span>
       </label>
     </fieldset>
   );
