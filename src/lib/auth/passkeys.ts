@@ -10,8 +10,9 @@ import { appUrl } from "@/lib/config";
 import { decrypt, encrypt } from "@/lib/crypto";
 
 import type { User } from "./access";
+import { hostCookie } from "./session";
 
-export const CHALLENGE_COOKIE = "plenum_passkey";
+export const CHALLENGE_COOKIE = hostCookie("plenum_passkey");
 export const CHALLENGE_SECONDS = 5 * 60;
 
 const site = () => ({ rpID: appUrl("/").hostname, origin: appUrl("/").origin });

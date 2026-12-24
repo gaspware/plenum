@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { NextResponse } from "next/server";
 
-import { cookieOptions } from "@/lib/auth/session";
+import { cookieOptions, hostCookie } from "@/lib/auth/session";
 import { appUrl, githubSignIn, missingSignInConfig } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +15,6 @@ export async function GET() {
   url.searchParams.set("redirect_uri", appUrl("/api/auth/callback").href);
   url.searchParams.set("state", state);
   const response = NextResponse.redirect(url);
-  response.cookies.set("plenum_oauth_state", state, cookieOptions(600));
+  response.cookies.set(hostCookie("plenum_oauth_state"), state, cookieOptions(600));
   return response;
 }

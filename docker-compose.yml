@@ -1,5 +1,7 @@
 services:
   web:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     build: .
     restart: unless-stopped
     volumes:
@@ -54,6 +56,8 @@ services:
       postgres:
         condition: service_healthy
       sandbox-image:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
         condition: service_started
     networks: [default, database, docker]
 

@@ -2,11 +2,25 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** Refuses cross-site state changes. Clients that send no header, such as webhooks, pass. */
+/** Without Sec-Fetch-Site, which plain http does not get, browsers still send Origin. */
+function otherOrigin(request: NextRequest) {
+  const origin = request.headers.get("origin");
+  if (origin === null) return false;
+  if (!URL.canParse(origin)) return true;
+  // APP_URL too, for a reverse proxy that rewrites Host.
+  const own = [request.headers.get("host"), URL.parse(process.env.APP_URL ?? "")?.host];
+  return !own.includes(new URL(origin).host);
+}
+
+/** Refuses cross-site state changes. Clients that send neither header, such as webhooks, pass. */
 export function proxy(request: NextRequest) {
   const site = request.headers.get("sec-fetch-site");
-  if (!SAFE_METHODS.has(request.method) && site !== null && site !== "same-origin" && site !== "none") {
+  const foreign = site === null ? otherOrigin(request) : site !== "same-origin" && site !== "none";
+  if (!SAFE_METHODS.has(request.method) && foreign) {
     return new NextResponse("Cross-site request refused", { status: 403 });
   }
-  return NextResponse.next();
+  const response = NextResponse.next();
+  // Read while running: the image is built before APP_URL is known.
+  if (process.env.APP_URL?.startsWith("https://")) response.headers.set("Strict-Transport-Security", "max-age=31536000");
+  return response;
 }
