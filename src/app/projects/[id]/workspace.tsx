@@ -369,7 +369,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
               )}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "preview" && "hidden")}>
-              {ready ? <Preview key={scope} projectId={projectId} scope={scope} active={shown === "preview"} /> : <NoCheckout />}
+              {ready ? <Preview key={scope} projectId={projectId} scope={scope} active={shown === "preview"} canAsk={!terminalProject} /> : <NoCheckout />}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "plan" && "hidden")}>
               <div ref={setPlanTarget} />
