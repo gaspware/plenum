@@ -6,6 +6,9 @@
 - Skills: `SKILL.md` files from the repository (`.claude/skills`, `.agents/skills`) or your account settings, loaded only when an agent needs one.
 - Backup models per project for when a model is down or rate-limited.
 - Lower token use: old tool results are trimmed and unchanged files are not sent twice.
+- Custom agents: your own helpers, each with instructions, a model and tools.
+- Branch a conversation from any message, and keep the original.
+- Compare two models on one task and keep the better result.
 
 ## 1.0.0 (2026-12-23)
 

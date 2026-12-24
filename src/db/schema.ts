@@ -170,6 +170,10 @@ export const conversations = pgTable("conversations", {
   title: text().notNull(),
   /** Null uses the project's first checkout. */
   workspaceId: uuid().references(() => workspaces.id, { onDelete: "cascade" }),
+  /** Every agent in this conversation runs on this model instead of its own, to compare models. */
+  model: jsonb().$type<{ provider: Provider; model: string }>(),
+  /** Shared by the conversations that run one task on different models. */
+  compareId: uuid(),
   /** A message waiting for the project to be free, from a GitHub mention. */
   pendingMessage: text(),
   pendingPull: jsonb().$type<PendingPull>(),
@@ -230,6 +234,8 @@ export const threads = pgTable("threads", {
   id: id(),
   conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
   slot: text().$type<"scout" | "builder" | "reviewer">().notNull(),
+  /** The custom agent's name. Null for a built-in helper. */
+  agent: text(),
   title: text().notNull(),
   messages: jsonb().$type<unknown[]>().notNull().default([]),
   createdAt: createdAt(),
@@ -550,6 +556,23 @@ export const skills = pgTable(
     name: text().notNull(),
     description: text().notNull(),
     body: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.userId, t.name)],
+);
+
+/** Helpers the user defines. The orchestrator can delegate to them beside the built-in ones. */
+export const customAgents = pgTable(
+  "custom_agents",
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    description: text().notNull(),
+    instructions: text().notNull(),
+    /** Null uses the model of the built-in helper it stands in for. */
+    model: jsonb().$type<{ provider: Provider; model: string }>(),
+    tools: jsonb().$type<string[]>().notNull(),
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.userId, t.name)],

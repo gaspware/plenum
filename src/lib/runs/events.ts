@@ -20,7 +20,7 @@ export type RunEvent =
   /** An agent saved a plan, for the user to edit and approve. */
   | { type: "plan"; planId: string; title: string; content: string }
   /** A helper's thread started or changed state. */
-  | { type: "thread"; threadId: string; title: string; slot: Slot; status: ThreadStatus }
+  | { type: "thread"; threadId: string; title: string; slot: Slot; agent?: string; status: ThreadStatus }
   | ({ type: "text"; text: string } & Speaker)
   | ({ type: "tool"; tool: string; input: string } & Speaker)
   | ({ type: "tool_result"; ok: boolean; output: string } & Speaker)

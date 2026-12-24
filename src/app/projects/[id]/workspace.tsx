@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 
 import { Changes } from "./changes";
 import { Chat } from "./chat";
+import { CompareBar } from "./compare";
 import { CiNotice, CiPanel, useCi } from "./ci";
 import { CommandPalette } from "./command-palette";
 import { EditorTabs, useTabs } from "./editor-tabs";
@@ -52,12 +53,14 @@ type Props = {
   forge: string;
   linked?: string;
   hasModels: boolean;
+  /** `provider/model`, for comparing two. */
+  models: string[];
   initialVibe: boolean;
   claudeEnabled: boolean;
   claudeChat: boolean;
 };
 
-export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, hasModels, initialVibe, claudeEnabled, claudeChat }: Props) {
+export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, hasModels, models, initialVibe, claudeEnabled, claudeChat }: Props) {
   const { tasks, reload, add } = useTasks(projectId, initialTasks);
   // Undefined: a new task, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -385,7 +388,11 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
           {claude && (ready ? <ClaudeChat key={scope} projectId={projectId} scope={scope} /> : <NoCheckout />)}
           {/* Hidden, not removed: it keeps following a run. */}
           <div className={cn("flex min-h-0 flex-1 flex-col gap-2", claude && "hidden")}>
+            {task && (
+              <CompareBar projectId={projectId} task={task} tasks={tasks} onSelect={select} onKept={() => void reload()} />
+            )}
             <Chat
+              models={models}
               key={conversationId ?? "new"} projectId={projectId} conversationId={conversationId} scope={scope}
               onStarted={started} hasModels={hasModels}
               planTarget={planTarget} onPlanChange={setHasPlan} onShowPlan={showPlan} onShowChanges={vibe ? undefined : showChanges}

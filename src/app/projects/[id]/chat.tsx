@@ -2,11 +2,11 @@
 
 import { Square } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
-import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
+import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
 import type { Message, Partial, QueuedItem, StoredEvent } from "@/lib/runs/events";
 import type { Rewound } from "@/lib/runs/rewind";
 import { toolLabel } from "@/lib/ui/chat";
@@ -18,6 +18,7 @@ import { parseCommand, withCommand, type Mode } from "@/lib/commands";
 
 import { AttachButton, AttachmentTray, Thumbnail, useAttachments, useVision } from "./attachments";
 import { AlertPrompt } from "./alert-prompt";
+import { CompareStart } from "./compare";
 import { MemoryCard, useNotes } from "./memory-card";
 import { MentionButton, useMentions, type ProjectFiles } from "./mentions";
 import { MessageText, type FileLinks } from "./message";
@@ -46,6 +47,8 @@ type Props = {
   /** A message of this chat went to a conversation, maybe a new one. */
   onStarted: (id: string, title: string) => void;
   hasModels: boolean;
+  /** `provider/model`, for comparing two. */
+  models: string[];
   /** Where the editor area's Plan tab wants the plan. */
   planTarget: HTMLElement | null;
   onPlanChange: (open: boolean) => void;
@@ -57,7 +60,7 @@ type Props = {
   onOpenFile?: (path: string) => void;
 };
 
-export function Chat({ projectId, conversationId, scope, onStarted, hasModels, planTarget, onPlanChange, onShowPlan, onShowChanges, files, onOpenFile }: Props) {
+export function Chat({ projectId, conversationId, scope, onStarted, hasModels, models, planTarget, onPlanChange, onShowPlan, onShowChanges, files, onOpenFile }: Props) {
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [partial, setPartial] = useState<Partial>(null);
   const [queued, setQueued] = useState<QueuedItem[]>([]);
@@ -258,6 +261,34 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
     input.current?.focus();
   }
 
+  const [branching, setBranching] = useState(false);
+
+  /** A new task that continues from this message, with the original kept. */
+  async function branchFrom(eventId: number) {
+    setError("");
+    setBranching(true);
+    const response = await fetch(`/api/projects/${projectId}/branch`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId, eventId }),
+    }).catch(() => null);
+    setBranching(false);
+    if (!response?.ok) return setError(await problem(response, "Could not branch the conversation"));
+    const { conversationId: id, title, draft: text } =
+      (await response.json()) as { conversationId: string; title: string; draft: string };
+    if (text) writeStored(`plenum:draft:${projectId}:${id}`, text);
+    window.dispatchEvent(new CustomEvent(OPEN_CONVERSATION, { detail: { id, title } }));
+  }
+
+  const branchButton = (eventId: number) => !running && (
+    <div className="text-right">
+      <Button
+        type="button" size="sm" variant="ghost" disabled={branching} className="text-muted-foreground"
+        title="Try another approach from here, in a new task" onClick={() => void branchFrom(eventId)}
+      >
+        Branch
+      </Button>
+    </div>
+  );
+
   async function queueAction(item: QueuedItem, method: "POST" | "DELETE") {
     setError("");
     const response = await fetch(`/api/projects/${projectId}/queue/${item.id}`, { method }).catch(() => null);
@@ -386,13 +417,15 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
                   ))}
                 </div>
                 <MessageText text={e.text} files={links} />
+                {!thread && branchButton(e.id)}
               </li>
             );
           }
-          if (e.type === "user" && e.mode && e.mode !== "implement") {
-            return <Entry key={e.id} event={{ ...e, text: withCommand(e.mode, e.text) }} files={links} />;
-          }
-          return <Entry key={e.id} event={e} files={links} />;
+          const entry = e.type === "user" && e.mode && e.mode !== "implement"
+            ? <Entry key={e.id} event={{ ...e, text: withCommand(e.mode, e.text) }} files={links} />
+            : <Entry key={e.id} event={e} files={links} />;
+          if (thread || running || (e.type !== "user" && e.type !== "text")) return entry;
+          return <Fragment key={e.id}>{entry}<li>{branchButton(e.id)}</li></Fragment>;
         })}
         {!thread && !running && lastUser && !queued.length && (
           <li className="text-right">
@@ -445,6 +478,15 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
         document.body,
       )}
       {error && <p role="alert" className="text-destructive">{error}</p>}
+      {!conversationId && models.length > 1 && (
+        <CompareStart
+          projectId={projectId} models={models} draft={draft}
+          onStarted={(id) => {
+            setDraft("");
+            window.dispatchEvent(new CustomEvent(OPEN_CONVERSATION, { detail: { id, title: draft.slice(0, 80) } }));
+          }}
+        />
+      )}
       <Queue
         items={queued} running={running} onEdit={(item) => void editQueued(item)}
         onSend={(item) => void queueAction(item, "POST")} onRemove={(item) => void queueAction(item, "DELETE")}
