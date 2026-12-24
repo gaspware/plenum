@@ -161,7 +161,7 @@ async function start(deps: ScheduleDeps, entry: ScheduleRun) {
 }
 
 /** Commits or unpushed commits that the run left in its checkout. */
-async function hasChanges({ sandbox }: ScheduleDeps, checkout: Checkout) {
+export async function hasChanges({ sandbox }: Pick<ScheduleDeps, "sandbox">, checkout: Checkout) {
   const output = async (...args: string[]) =>
     (await run(sandbox, checkout.workspace, [...GIT, ...args])).stdout.toString().trim();
   return onWorkingBranch(sandbox, checkout, async () =>

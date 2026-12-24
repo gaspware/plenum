@@ -14,6 +14,7 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { missingSignInConfig } from "@/lib/config";
 import { listProjects } from "@/lib/projects/create";
 import { NEEDS, projectStatuses } from "@/lib/projects/status";
+import { availableUpdate } from "@/lib/updates";
 
 import { ProjectList } from "./project-list";
 
@@ -82,8 +83,9 @@ async function SignedIn({ user }: { user: User }) {
   const [token] = await db.select({ expires: githubTokens.refreshExpiresAt }).from(githubTokens)
     .where(eq(githubTokens.userId, user.id));
   const requests = user.role === "owner" ? await pendingRequests(db) : [];
-  const [projects, providers, statuses] = await Promise.all([
+  const [projects, providers, statuses, update] = await Promise.all([
     listProjects(db, user.id), discoverModels(db, user.id), projectStatuses(db, user.id),
+    user.role === "owner" ? availableUpdate() : null,
   ]);
   const problems = providers.flatMap(({ provider, result }) =>
     !result.ok && result.reason !== "no-key" ? [`${PROVIDER_INFO[provider].label}: ${PROBLEMS[result.reason]}`] : [],
@@ -100,6 +102,11 @@ async function SignedIn({ user }: { user: User }) {
           <Alert>
             Your GitHub authorization has expired. <a className="underline" href="/api/auth/login">Sign in again</a>.
           </Alert>
+        )}
+        {update && (
+          <p role="status" className="rounded-lg border p-3 text-sm">
+            Plenum {update.version} is available. <Link className="underline" href="/server#update">See what changed</Link>
+          </p>
         )}
         {!hasModels && (
           <Alert>
