@@ -1,14 +1,14 @@
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Db } from "@/db";
 import * as schema from "@/db/schema";
 
 import { admitAccount, approveRequest, hasAccess, revokeInvited } from "./access";
-import { acceptInvite, createInvite, createOwner } from "./accounts";
-import { verifyPassword } from "./password";
+import { acceptInvite, createInvite, createOwner, createReset } from "./accounts";
+import { hashPassword, verifyPassword } from "./password";
 import { base32, hashCode, totpCode } from "./totp";
 import { spendSecondFactor, secretPurpose } from "./two-factor";
 
@@ -57,5 +57,24 @@ describe("accounts without GitHub", () => {
     expect(await spendSecondFactor(db, user.id, code)).toBe(false);
     expect(await spendSecondFactor(db, user.id, "ABCDE12345")).toBe(true);
     expect(await spendSecondFactor(db, user.id, "abcde-12345")).toBe(false);
+  });
+});
+
+describe("forgotten password", () => {
+  it("resets the password without granting access the account did not have", async () => {
+    vi.stubEnv("ALLOWED_GITHUB_LOGINS", "dee");
+    await db.delete(schema.users);
+    const passwordHash = await hashPassword("a long password");
+    await db.insert(schema.users).values({ email: "dee@example.com", login: "dee", githubId: 9, passwordHash });
+    expect(await createReset(db, "nobody@example.com")).toBeNull();
+
+    const token = (await createReset(db, "dee@example.com"))!;
+    const dee = (await acceptInvite(db, token, "another password"))!;
+    expect(dee.invited).toBe(false);
+    expect(await verifyPassword("another password", dee.passwordHash)).toBe(true);
+
+    vi.stubEnv("ALLOWED_GITHUB_LOGINS", "");
+    expect(await createReset(db, "dee@example.com")).toBeNull();
+    vi.unstubAllEnvs();
   });
 });
