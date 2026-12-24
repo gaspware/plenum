@@ -3,12 +3,12 @@ import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { cookieOptions } from "@/lib/auth/session";
-import { appUrl, missingSignInConfig } from "@/lib/config";
+import { appUrl, githubSignIn, missingSignInConfig } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  if (missingSignInConfig().length > 0) return new Response("Sign-in is not configured", { status: 503 });
+  if (missingSignInConfig().length > 0 || !githubSignIn()) return new Response("Sign-in is not configured", { status: 503 });
   const state = randomBytes(32).toString("base64url");
   const url = new URL("https://github.com/login/oauth/authorize");
   url.searchParams.set("client_id", process.env.GITHUB_APP_CLIENT_ID!);
