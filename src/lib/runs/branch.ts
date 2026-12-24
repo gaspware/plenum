@@ -1,7 +1,7 @@
 /** A new conversation that continues from an earlier message, with a checkout of its own. */
 import { randomUUID } from "node:crypto";
 
-import { and, asc, eq, gt, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, gt, lt, lte, notInArray, sql } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { conversations, messageImages, runEvents, runs } from "@/db/schema";
@@ -17,25 +17,34 @@ const notSteered = sql`coalesce(${runEvents.payload}->>'steered', 'false') <> 't
 
 /**
  * From a message of the user's, the branch holds what came before it, and the message is returned to
- * be written again. From an answer, it holds everything up to the end of that exchange.
+ * be written again. From an answer, it holds everything up to the end of that exchange. With `step`,
+ * from an answer or a tool call, it holds everything up to the end of that step, files included.
  */
 export async function branchConversation(
   db: Db, sandbox: Workspace, project: Project, conversationId: string, eventId: number, cloneDeps?: CloneDeps,
+  step = false,
 ) {
   const [source] = await db.select().from(conversations)
     .where(and(eq(conversations.projectId, project.id), eq(conversations.id, conversationId)));
   const [event] = source ? await db.select().from(runEvents)
     .where(and(eq(runEvents.conversationId, conversationId), eq(runEvents.id, eventId))) : [];
-  if (!event || (event.type !== "user" && event.type !== "text")) {
+  if (!event || !(step ? ["user", "text", "tool", "tool_result", "screenshot"] : ["user", "text"]).includes(event.type)) {
     throw new ChangesError("There is no such message.");
   }
   const own = event.type === "user" && !(event.payload as { steered?: boolean }).steered;
   const [next] = own ? [event] : await db.select().from(runEvents).where(and(
     eq(runEvents.conversationId, conversationId), eq(runEvents.type, "user"), gt(runEvents.id, eventId), notSteered,
   )).orderBy(asc(runEvents.id)).limit(1);
+  // A step ends where its history is stored; a run cut off in the middle of one has none.
+  const [stored] = step && !own ? await db.select({ id: runEvents.id }).from(runEvents).where(and(
+    eq(runEvents.conversationId, conversationId), eq(runEvents.type, "history"), gt(runEvents.id, eventId),
+    next ? lt(runEvents.id, next.id) : undefined,
+  )).orderBy(asc(runEvents.id)).limit(1) : [];
+  const last = step && !own ? stored?.id ?? eventId : undefined;
   // "changes" and "undo" belong to the original's checkout.
   const rows = await db.select().from(runEvents).where(and(
-    eq(runEvents.conversationId, conversationId), next ? lt(runEvents.id, next.id) : undefined,
+    eq(runEvents.conversationId, conversationId),
+    last !== undefined ? lte(runEvents.id, last) : next ? lt(runEvents.id, next.id) : undefined,
     notInArray(runEvents.type, ["changes", "undo"]),
   )).orderBy(asc(runEvents.id));
 
@@ -62,7 +71,17 @@ export async function branchConversation(
     const to = await checkoutOf(db, project, branch.workspaceId);
     await prepareCheckout(db, to, cloneDeps);
     // The files as they were when the first run left out of the branch started.
-    const before = next ? await snapshotBefore(db, conversationId, next.createdAt) : undefined;
+    let before = next ? await snapshotBefore(db, conversationId, next.createdAt) : undefined;
+    if (last !== undefined) {
+      // As after the latest step that could change files, else as when its run started.
+      const asked = rows.findLastIndex((row) => row.type === "user" && !(row.payload as { steered?: boolean }).steered);
+      const taken = rows.slice(asked + 1).map((row) => (row.payload as { snapshot?: string }).snapshot).findLast(Boolean);
+      before = taken ?? await snapshotBefore(db, conversationId, rows[asked].createdAt);
+      if (!before) {
+        note = "The files from that step are no longer kept, so this branch has the task's current files.";
+        await db.insert(runEvents).values({ conversationId: branch.id, type: "notice", payload: { text: note } });
+      }
+    }
     await carryFiles(sandbox, from.workspace, to.workspace, before);
   } catch (error) {
     console.error("Could not carry files to the branch:", error);

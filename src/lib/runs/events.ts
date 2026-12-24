@@ -23,7 +23,7 @@ export type RunEvent =
   | { type: "thread"; threadId: string; title: string; slot: Slot; agent?: string; status: ThreadStatus }
   | ({ type: "text"; text: string } & Speaker)
   | ({ type: "tool"; tool: string; input: string } & Speaker)
-  | ({ type: "tool_result"; ok: boolean; output: string } & Speaker)
+  | ({ type: "tool_result"; ok: boolean; output: string; snapshot?: string } & Speaker)
   | { type: "notice"; text: string }
   /** What an agent saw in its browser. The image is stored like an attached one. */
   | ({ type: "screenshot"; imageId: string; path: string; screen: "desktop" | "phone"; width: number; height: number } & Speaker)

@@ -37,6 +37,7 @@ import { emit } from "./events";
 import { recordProof } from "./proof";
 import { waitNotice } from "./waiting";
 import { hasWaiting, holdQueued, takeSteering } from "./followups";
+import { scoreRun } from "@/lib/scorecard";
 import { appendHistory, compactHistory, loadHistory } from "./history";
 import type { Mode, Workspace } from "./tools";
 
@@ -220,7 +221,10 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
         return undefined;
       });
       // Stored now, so that a run cut off by a restart can still be undone.
-      if (checkpoint) await db.update(runs).set({ checkpoint }).where(eq(runs.id, runId));
+      if (checkpoint) {
+        await db.update(runs).set({ checkpoint }).where(eq(runs.id, runId));
+        context.steps = { count: 0 };
+      }
     }
     const summarizer = { projectId, userId, runId, slot: "orchestrator" as const, abortSignal: signal, onWait: waitNotice(context),
       target: context.model, pinned: Boolean(context.model),
@@ -257,6 +261,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   const unread = context.steered.slice(context.delivered);
   if (unread.length) await appendHistory(db, conversationId, unread);
   const files = checkpoint ? await recordChanges(context, checkpoint) : 0;
+  await scoreRun(db, runId, status, files > 0);
   // Still running, so Stop also ends the tests.
   if (status === "done" && !context.team.savedPlan) await recordProof(context, files);
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));

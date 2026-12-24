@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { getAccountLimits, monthStart } from "@/lib/agents/budget";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { scorecard, type Score } from "@/lib/scorecard";
 import { addMonths, firstMonth, monthUsage, parseMonth, tokensOf, type Group, type Project } from "@/lib/usage";
 import { formatExact, formatTokens, formatUsd } from "@/lib/usage/format";
 
@@ -85,6 +86,37 @@ function Breakdown({ title, rows, byCost }: { title: string; rows: (Group | Proj
   );
 }
 
+function Scorecard({ scores }: { scores: Score[] }) {
+  return (
+    <Card className="space-y-2">
+      <h2 className="font-semibold">Model scorecard</h2>
+      <p className="text-muted-foreground text-sm">
+        All time, best value first. Counts runs that changed files or did not finish, under the model that wrote the most.
+        A change is kept if its run finished and you did not undo it, discard it or pick another in a comparison.
+      </p>
+      <ul className="divide-y">
+        {scores.map((s) => (
+          <li key={s.model} className="space-y-1 py-3">
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <p className="min-w-0 font-medium break-all">{s.model}</p>
+              <p className="shrink-0 font-medium tabular-nums">
+                {s.unpriced ? <span className="text-muted-foreground font-normal">no price</span>
+                  : s.kept ? `${formatUsd(s.costUsd / s.kept)} per kept change` : "nothing kept"}
+              </p>
+            </div>
+            <p className="text-muted-foreground text-xs tabular-nums">
+              {s.kept} of {s.runs} kept ({Math.round((s.kept / s.runs) * 100)}%)
+              {!s.unpriced && ` · ${formatUsd(s.costUsd)} spent`}
+              {s.compared > 0 && ` · won ${s.won} of ${s.compared} comparisons`}
+              {s.runs < 5 && " · too few runs to judge"}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 export default async function Usage({ searchParams }: PageProps<"/usage">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
@@ -93,8 +125,8 @@ export default async function Usage({ searchParams }: PageProps<"/usage">) {
   const current = monthStart();
   const month = parseMonth(wanted);
   const isCurrent = month.getTime() === current.getTime();
-  const [{ total, days, projects, models }, caps, first] = await Promise.all([
-    monthUsage(db, user.id, month), getAccountLimits(db, user.id), firstMonth(db, user.id),
+  const [{ total, days, projects, models }, caps, first, scores] = await Promise.all([
+    monthUsage(db, user.id, month), getAccountLimits(db, user.id), firstMonth(db, user.id), scorecard(db, user.id),
   ]);
   // Bars compare cost, unless most of the month has no price to compare.
   const byCost = total.unpricedTokens * 2 < tokensOf(total);
@@ -179,6 +211,7 @@ export default async function Usage({ searchParams }: PageProps<"/usage">) {
             <Breakdown title="By model" rows={models} byCost={byCost} />
           </>
         )}
+        {scores.length > 0 && <Scorecard scores={scores} />}
       </Page>
     </>
   );

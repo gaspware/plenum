@@ -558,4 +558,21 @@ describe("custom agents and branches", () => {
     expect(await db.$count(schema.runEvents, eq(schema.runEvents.conversationId, first.conversationId)))
       .toBe(before.length);
   });
+
+  it("restarts from a step, with the history up to its end", async () => {
+    const { client } = script(say("", ["delegate", { agent: "builder", task: "change a.txt" }]), edit, say("done"), say("after"));
+    const first = await startRun({ db, sandbox, client }, { ...ids, message: "go" });
+    await first.done;
+    const events = await db.select().from(schema.runEvents).orderBy(schema.runEvents.id);
+    const step = events.find((e) => e.type === "tool")!;
+    const [project] = await db.select().from(schema.projects);
+    const branch = await branchConversation(
+      db, sandbox, project, first.conversationId, step.id,
+      { clone: vi.fn(), github: {} as never, app: {} as never }, true,
+    );
+    const history = JSON.stringify(await loadHistory(db, branch.conversationId));
+    expect(history).toContain("delegate");
+    expect(history).not.toContain("after");
+    expect(branch.draft).toBe("");
+  });
 });
