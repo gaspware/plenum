@@ -141,7 +141,7 @@ export function giteaApp(supply: () => Promise<string>): ForgeApp {
         method: "POST",
         body: {
           type: "gitea", active: true,
-          events: ["status", "workflow_run", "issue_comment", "pull_request_comment"],
+          events: ["status", "workflow_run", "issue_comment", "pull_request_comment", "pull_request_review"],
           config: { url, secret, content_type: "json" },
         },
       });
