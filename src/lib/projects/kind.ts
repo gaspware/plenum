@@ -2,11 +2,11 @@ import { and, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { projects, queuedMessages, runs, schedules, type ProjectKind } from "@/db/schema";
-import { claudeConfig } from "@/sandbox/config";
+import { enabledAgents } from "@/sandbox/config";
 
-/** What a new project is. "terminal" only where the server has Claude Code turned on. */
+/** What a new project is. "terminal" only where the server has a terminal agent turned on. */
 export const newProjectKind = (chosen: unknown): ProjectKind =>
-  chosen === "terminal" && claudeConfig().enabled ? "terminal" : "plenum";
+  chosen === "terminal" && enabledAgents().length ? "terminal" : "plenum";
 
 export class KindError extends Error {}
 
@@ -16,7 +16,7 @@ export class KindError extends Error {}
  */
 export async function setProjectKind(db: Db, projectId: string, kind: ProjectKind) {
   if (kind === "terminal") {
-    if (!claudeConfig().enabled) throw new KindError("Claude Code is not turned on.");
+    if (!enabledAgents().length) throw new KindError("Terminal agents are not turned on.");
     const [busy] = await db.select({ id: runs.id }).from(runs)
       .where(and(eq(runs.projectId, projectId), eq(runs.status, "running"))).limit(1);
     if (busy) throw new KindError("Stop the running tasks first, or wait for them.");

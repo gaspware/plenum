@@ -54,12 +54,30 @@ services:
       CLAUDE_CODE_CHAT: ${CLAUDE_CODE_CHAT:-}
       CLAUDE_CODE_MEMORY_MB: ${CLAUDE_CODE_MEMORY_MB:-}
       CLAUDE_CODE_MAX_RUNNING: ${CLAUDE_CODE_MAX_RUNNING:-}
+      # Other terminal agents: any of codex, vibe, opencode, copilot. See README.
+      TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
     depends_on:
       postgres:
         condition: service_healthy
       sandbox-image:
         condition: service_started
     networks: [default, database, docker]
+
+  # The only way out for projects that ask before new websites. Plenum attaches it to their networks.
+  egress:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    build: .
+    command: ["node", "egress/proxy.mjs"]
+    restart: unless-stopped
+    labels:
+      plenum.egress: "1"
+    healthcheck:
+      disable: true
+    depends_on:
+      web:
+        condition: service_started
+    networks: [default]
 
   # Builds the image that project sandboxes run. It stays idle, so that Docker cleanup
   # (which Coolify runs on a schedule) never removes the image as unused.
@@ -70,6 +88,7 @@ services:
       context: ./sandbox
       args:
         CLAUDE_CODE: ${CLAUDE_CODE:-}
+        TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
     image: plenum-sandbox:latest
     init: true
     restart: unless-stopped

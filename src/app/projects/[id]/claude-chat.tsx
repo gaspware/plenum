@@ -105,7 +105,7 @@ export function ClaudeChat({ projectId, scope }: { projectId: string; scope: str
       {message && <p role="alert" className="text-sm">{message}</p>}
       {signIn && (
         <div className="flex h-72 flex-col rounded-md border p-2">
-          <Terminal projectId={projectId} scope={scope} inputRef={terminal} claude />
+          <Terminal projectId={projectId} scope={scope} inputRef={terminal} agent="claude" />
         </div>
       )}
       <div className="flex gap-2">

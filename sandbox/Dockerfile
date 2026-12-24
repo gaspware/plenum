@@ -11,8 +11,20 @@ RUN npm install --prefix /usr/local/lib/plenum/ts --no-audit --no-fund typescrip
 # Claude Code, only when the operator asks for it. The published package, unmodified.
 ARG CLAUDE_CODE
 RUN if [ "$CLAUDE_CODE" = "1" ]; then npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.356 && npm cache clean --force; fi
+# Other terminal agents, only those the operator names: codex, vibe, opencode, copilot. Published packages, unmodified.
+ARG TERMINAL_AGENTS
+RUN set -e; agents=" $(echo "$TERMINAL_AGENTS" | tr 'A-Z,' 'a-z ') "; \
+  case "$agents" in *" codex "*) npm install -g --no-audit --no-fund @openai/codex@0.180.0 ;; esac; \
+  case "$agents" in *" opencode "*) npm install -g --no-audit --no-fund opencode-ai@1.19.6 ;; esac; \
+  case "$agents" in *" copilot "*) npm install -g --no-audit --no-fund @github/copilot@1.0.129 ;; esac; \
+  case "$agents" in *" vibe "*) \
+    pip install --break-system-packages --no-cache-dir uv==0.14.0; \
+    UV_TOOL_DIR=/opt/uv/tools UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_TOOL_BIN_DIR=/usr/local/bin \
+      uv tool install --no-cache --python 3.13 mistral-vibe==3.2.9 ;; esac; \
+  npm cache clean --force
 # A new volume copies this ownership.
-RUN mkdir /workspace /home/node/.claude && chown node:node /workspace /home/node/.claude
+RUN mkdir /workspace /home/node/.claude /home/node/.codex /home/node/.vibe /home/node/.opencode /home/node/.copilot \
+  && chown node:node /workspace /home/node/.claude /home/node/.codex /home/node/.vibe /home/node/.opencode /home/node/.copilot
 USER node
 WORKDIR /workspace
 CMD ["sleep", "infinity"]

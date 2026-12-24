@@ -8,7 +8,7 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { listTasks } from "@/lib/tasks";
 import { VIBE_COOKIE } from "@/lib/ui/vibe";
 import { findProject } from "@/lib/projects/sharing";
-import { claudeConfig } from "@/sandbox/config";
+import { claudeConfig, enabledAgents } from "@/sandbox/config";
 
 import { Workspace } from "./workspace";
 
@@ -36,7 +36,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   return (
     <Workspace
       key={project.id} owner={project.role === "owner"} projectId={project.id} forge={FORGE_NAMES[project.forge as ForgeId]} repository={project.repository} branch={project.workingBranch}
-      initialTasks={tasks} hasModels={hasModels} models={models} initialVibe={vibe && project.kind !== "terminal"} terminalProject={project.kind === "terminal"} claudeEnabled={project.role === "owner" && claudeConfig().enabled} claudeChat={project.role === "owner" && claudeConfig().chat} linked={typeof conversation === "string" ? conversation : undefined}
+      initialTasks={tasks} hasModels={hasModels} models={models} initialVibe={vibe && project.kind !== "terminal"} terminalProject={project.kind === "terminal"} terminalAgents={project.role === "owner" ? enabledAgents() : []} networkAsk={project.role === "owner" && project.networkAsk} claudeChat={project.role === "owner" && claudeConfig().chat} linked={typeof conversation === "string" ? conversation : undefined}
     />
   );
 }

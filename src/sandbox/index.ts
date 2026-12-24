@@ -4,9 +4,12 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 
+import { AGENT_IDS, type AgentId } from "@/lib/terminal/agents";
+
 import { sandboxConfig, type SandboxConfig } from "./config";
 import { Docker, type ExecResult } from "./docker";
 import * as sandboxUse from "./limit";
+import { createNetwork, removeNetwork } from "./egress";
 import { withWriteLock } from "./lock";
 import { PathError, WORKSPACE, workspacePath } from "./paths";
 import { TREE_OPS } from "./tree-ops";
@@ -103,16 +106,18 @@ export const hostConfig = (network: string, Mounts: ReturnType<typeof volumeMoun
   Sysctls: { "net.ipv6.conf.all.disable_ipv6": "1" },
 });
 
-/** The Claude Code container that shares a checkout's files. See ./claude. */
-export function claudeNames(checkout: string) {
+/** Each agent's one-letter mark in its bridge name. sandbox/firewall.sh matches the `plnm` before it. */
+const MARKS: Record<AgentId, string> = { claude: "c", codex: "x", vibe: "v", opencode: "o", copilot: "p" };
+
+/** The terminal agent's container that shares a checkout's files. See ./claude. */
+export function agentNames(checkout: string, agent: AgentId) {
   const { volume } = sandboxNames(checkout);
   const id = checkout.toLowerCase();
   return {
-    container: `plenum-claude-${id}`,
-    network: `plenum-cnet-${id}`,
+    container: `plenum-${agent}-${id}`,
+    network: `plenum-${MARKS[agent]}net-${id}`,
     workspaceVolume: volume,
-    // Starts with plnm, which sandbox/firewall.sh matches.
-    bridge: `plnmc${id.replaceAll("-", "").slice(0, 10)}`,
+    bridge: `plnm${MARKS[agent]}${id.replaceAll("-", "").slice(0, 10)}`,
   };
 }
 
@@ -226,18 +231,7 @@ export class Sandboxes {
     const names = sandboxNames(projectId);
     const Labels = { "plenum.project": projectId };
     await this.docker.call("POST", "/volumes/create", { Name: names.volume, Labels });
-    // 409: already exists.
-    await this.docker.call(
-      "POST",
-      "/networks/create",
-      {
-        Name: names.network,
-        Driver: "bridge",
-        Options: { "com.docker.network.bridge.name": names.bridge },
-        Labels,
-      },
-      [409],
-    );
+    const Env = await createNetwork(this.docker, names, projectId, Labels);
     await this.docker.call(
       "POST",
       `/containers/create?name=${names.container}`,
@@ -247,6 +241,7 @@ export class Sandboxes {
         User: "node",
         WorkingDir: WORKSPACE,
         Labels,
+        Env,
         HostConfig: hostConfig(names.network, [volumeMount(names.volume, WORKSPACE)], this.config.memoryBytes, this.config.nanoCpus),
       },
       [409],
@@ -268,20 +263,31 @@ export class Sandboxes {
     });
   }
 
+  /** Removes the containers and networks of a checkout, keeping its files, so that the next start makes them anew. */
+  reset(projectId: string): Promise<void> {
+    return lifecycle(projectId, () => this.removeContainers(projectId));
+  }
+
   /** Deletes a sandbox and its files to free space. A later `ensure` creates an empty one. */
   discard(projectId: string): Promise<void> {
     return lifecycle(projectId, () => this.destroy(projectId));
   }
 
-  private async destroy(projectId: string): Promise<void> {
+  private async removeContainers(projectId: string): Promise<void> {
     const names = sandboxNames(projectId);
-    // It mounts the workspace volume, so it goes first.
-    const claude = claudeNames(projectId);
-    await this.docker.call("DELETE", `/containers/${claude.container}?force=true`, undefined, [404]);
-    await this.docker.call("DELETE", `/networks/${claude.network}`, undefined, [404]);
+    for (const agent of AGENT_IDS) {
+      const beside = agentNames(projectId, agent);
+      await this.docker.call("DELETE", `/containers/${beside.container}?force=true`, undefined, [404]);
+      await removeNetwork(this.docker, beside.network);
+    }
     await this.docker.call("DELETE", `/containers/${names.container}?force=true`, undefined, [404]);
-    await this.docker.call("DELETE", `/networks/${names.network}`, undefined, [404]);
-    await this.docker.call("DELETE", `/volumes/${names.volume}`, undefined, [404]);
+    await removeNetwork(this.docker, names.network);
+  }
+
+  private async destroy(projectId: string): Promise<void> {
+    // The containers mount the workspace volume, so they go first.
+    await this.removeContainers(projectId);
+    await this.docker.call("DELETE", `/volumes/${sandboxNames(projectId).volume}`, undefined, [404]);
   }
 
   /** Runs a command in the workspace. Callers that change files wrap this in `withWriteLock`. */

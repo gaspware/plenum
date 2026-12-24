@@ -110,6 +110,23 @@ Off by default. With `CLAUDE_CODE=1` the sandbox image includes the published Cl
 - `CLAUDE_CODE_CHAT=1` also adds a chat view on it (`claude -p`), which sends only what you type and asks before Claude Code changes files or runs commands. It ignores the repository's own Claude Code settings, hooks and MCP servers. Anthropic's policy does not clearly allow this view; turn it on at your own risk. A restart of the app starts its conversations over.
 - The container has `CLAUDE_CODE_MEMORY_MB` (4096) of memory. At most `CLAUDE_CODE_MAX_RUNNING` (1) run at once; opening another stops the least recently used.
 
+## Other terminal agents
+
+Off by default. Name any of them in `TERMINAL_AGENTS` (for example `codex,vibe`) and rebuild the images; each gets its own terminal, container and saved login, like Claude Code, and projects shared with editors do not offer them. By turning one on you accept its vendor's terms for running it on your server:
+
+| Name | Agent | Sign in with | Terms |
+| --- | --- | --- | --- |
+| `codex` | OpenAI Codex CLI | ChatGPT (choose device code) or an API key | [OpenAI](https://openai.com/policies/terms-of-use/) |
+| `vibe` | Mistral Vibe | Mistral account or an API key | [Mistral](https://legal.mistral.ai/terms) |
+| `opencode` | OpenCode | your model provider's key | [MIT](https://github.com/sst/opencode/blob/dev/LICENSE), and each provider's terms |
+| `copilot` | GitHub Copilot CLI | a GitHub account with Copilot | [license](https://github.com/github/copilot-cli/blob/main/LICENSE.md) |
+
+Use an agent only interactively with your own account; do not share logins.
+
+## Asking before new websites
+
+A project setting (**Network**). Its containers then have no direct internet: an `egress` service in the Compose file is their only way out, and waits for your answer for a new site. It needs the current `sandbox/firewall.sh`: **copy it to the host again and run it** after upgrading. If the app is not reachable as `http://web:3000` from that service, set its `EGRESS_APP_URL`.
+
 ## Sandboxes
 
 Each project runs in its own container, on its own network and workspace volume.

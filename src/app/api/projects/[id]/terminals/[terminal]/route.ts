@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE } from "@/lib/auth/session";
 import { grantedProject } from "@/lib/preview/ticket";
 import { ownProject } from "@/lib/runs/own-project";
-import { clampSize, closeTerminal, resizeTerminal, isClaudeTerminal, terminalProject, watchTerminal, writeTerminal } from "@/lib/terminal/sessions";
+import { clampSize, closeTerminal, resizeTerminal, isAgentTerminal, terminalProject, watchTerminal, writeTerminal } from "@/lib/terminal/sessions";
 
 export const dynamic = "force-dynamic";
 
@@ -21,8 +21,8 @@ async function ownTerminal({ params }: Context) {
   const { id, terminal } = await params;
   const own = await ownProject(id, "editor");
   if (!own || terminalProject(terminal) !== own.project.id) return null;
-  // Claude Code's terminals are the owner's alone.
-  if (own.project.role !== "owner" && isClaudeTerminal(terminal)) return null;
+  // Agents' terminals are the owner's alone.
+  if (own.project.role !== "owner" && isAgentTerminal(terminal)) return null;
   return { ...own, terminal };
 }
 

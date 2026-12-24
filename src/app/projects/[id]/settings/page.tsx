@@ -10,7 +10,8 @@ import { discoverModels } from "@/lib/agents/discovery";
 import { BUILT_INS, MAX_CUSTOM_CHARS, SCOPES } from "@/lib/agents/instructions";
 import { findOwnProject } from "@/lib/agents/project";
 import { getAgentSlots } from "@/lib/agents/slots";
-import { claudeConfig } from "@/sandbox/config";
+import { listHosts } from "@/lib/network/policy";
+import { enabledAgents } from "@/sandbox/config";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getConnection } from "@/lib/deploy/coolify";
 import { listServers } from "@/lib/mcp";
@@ -23,6 +24,7 @@ import { DevEnvironment } from "./dev-setup";
 import { McpServers } from "./mcp";
 import { Memory } from "./memory";
 import { ModelPicker } from "./model-picker";
+import { Network } from "./network";
 import { ProjectType } from "./project-type";
 import { SettingsForm } from "./settings-form";
 import { Sharing } from "./sharing";
@@ -66,7 +68,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
     <Page title={`${project.repository} settings`} back={{ href: `/projects/${project.id}`, label: "Back to project" }}>
       <Tabs
         label="Project settings sections"
-        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sharing", "Sharing"]] : [
+        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#network", "Network"], ["#sharing", "Sharing"]] : [
           ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
           ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sharing", "Sharing"],
           [`/projects/${project.id}/schedules`, "Schedules →"],
@@ -171,7 +173,8 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       {!claude && <McpServers projectId={project.id} initial={await listServers(db, project.id)} />}
       <DevEnvironment projectId={project.id} initial={project.devSetup} />
       <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />
-      {(claude || claudeConfig().enabled) && <ProjectType projectId={project.id} kind={project.kind} />}
+      {(claude || enabledAgents().length > 0) && <ProjectType projectId={project.id} kind={project.kind} />}
+      <Network projectId={project.id} ask={project.networkAsk} initial={await listHosts(db, project.id)} />
       <Sharing projectId={project.id} ownerId={user.id} />
       <DeleteProject projectId={project.id} repository={project.repository} />
     </Page>

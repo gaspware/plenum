@@ -35,7 +35,10 @@ import { QuickOpen } from "./quick-open";
 import { ResizeHandle } from "./resize-handle";
 import { ShortcutsHelp } from "./shortcuts-help";
 import { TaskBar, useTasks } from "./tasks";
+import type { AgentId } from "@/lib/terminal/agents";
+
 import { ClaudeChat } from "./claude-chat";
+import { NetworkRequests } from "./network-requests";
 import { TerminalPanel, type TerminalHandle } from "./terminal";
 
 /** What a narrow screen shows, one at a time. */
@@ -56,7 +59,9 @@ type Props = {
   /** `provider/model`, for comparing two. */
   models: string[];
   initialVibe: boolean;
-  claudeEnabled: boolean;
+  terminalAgents: AgentId[];
+  /** The project asks before new websites, and this user answers. */
+  networkAsk: boolean;
   claudeChat: boolean;
   /** Claude Code's terminal takes the chat's place, and Plenum's agents are hidden. */
   terminalProject: boolean;
@@ -64,7 +69,7 @@ type Props = {
   owner: boolean;
 };
 
-export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, hasModels, models, initialVibe, claudeEnabled, claudeChat, terminalProject, owner }: Props) {
+export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, hasModels, models, initialVibe, terminalAgents, networkAsk, claudeChat, terminalProject, owner }: Props) {
   const { tasks, reload, add } = useTasks(projectId, initialTasks);
   // Undefined: a new task, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -221,7 +226,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
   } as CSSProperties;
 
   const terminal = ready ? (
-    <TerminalPanel key={scope} projectId={projectId} scope={scope} inputRef={terminalInput} claudeEnabled={claudeEnabled} claudeFirst={terminalProject} />
+    <TerminalPanel key={scope} projectId={projectId} scope={scope} inputRef={terminalInput} agents={terminalAgents} agentFirst={terminalProject} />
   ) : <NoCheckout />;
 
   return (
@@ -436,6 +441,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
         </>)}
       </div>
       {fileActions.elements}
+      {networkAsk && <NetworkRequests projectId={projectId} />}
       <CiNotice text={vibe ? "" : ci.notice} onDismiss={ci.dismiss} />
       {quickOpen && <QuickOpen paths={listing?.paths ?? []} onOpen={open} onClose={() => setQuickOpen(false)} />}
     </main>

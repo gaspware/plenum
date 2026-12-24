@@ -1,19 +1,22 @@
 /**
- * Claude Code runs in a container of its own beside a checkout's sandbox: the same image and files,
- * plus the user's saved login, which Plenum's agents never get near. Ids here are `claude:<checkout>`,
- * so idle stopping and terminals keep them apart from the sandboxes.
+ * A terminal agent (Claude Code, Codex, ...) runs in a container of its own beside a checkout's
+ * sandbox: the same image and files, plus the user's saved login for that agent only, which Plenum's
+ * agents never get near. Ids here are `<agent>:<checkout>`, so idle stopping and terminals keep them
+ * apart from the sandboxes.
  */
-import { claudeConfig, sandboxConfig, type ClaudeConfig, type SandboxConfig } from "./config";
+import { AGENT_IDS, AGENTS, isAgentId, type AgentId } from "@/lib/terminal/agents";
+
+import { claudeConfig, enabledAgents, sandboxConfig, type ClaudeConfig, type SandboxConfig } from "./config";
 import { Docker } from "./docker";
-import { claudeNames, hostConfig, KILL_MARKED, KILL_TERMINALS, lifecycle, removed, TERMINAL, volumeMount } from "./index";
+import { createNetwork } from "./egress";
+import { agentNames, hostConfig, KILL_MARKED, KILL_TERMINALS, lifecycle, removed, TERMINAL, volumeMount } from "./index";
 import * as sandboxUse from "./limit";
 import { withWriteLock } from "./lock";
 import { WORKSPACE } from "./paths";
 
-const PREFIX = "claude:";
 const CHAT_SCRIPT = "/usr/local/lib/plenum/claude-chat.mjs";
-export const CONFIG_DIR = "/home/node/.claude";
-const ENV = [`CLAUDE_CONFIG_DIR=${CONFIG_DIR}`, "DISABLE_AUTOUPDATER=1"];
+export const CONFIG_DIR = AGENTS.claude.dir;
+const ENV = AGENTS.claude.env;
 /**
  * In a project other people can edit, the files are theirs too: the repository's Claude settings, hooks
  * and MCP servers, and git's hooks and file monitor, would run with the owner's login.
@@ -31,15 +34,22 @@ export const SHARED_WRAPPER = `if [ "$PLENUM_SHARED" = 1 ]; then
   PATH="$bin:$PATH"
 fi
 `;
-/** Claude Code first, then an ordinary shell. */
-const CLAUDE_TERMINAL = SHARED_WRAPPER + TERMINAL.replace("bash -i\n", "claude\nbash -i\n");
+/** The agent first, then an ordinary shell. */
+const agentTerminal = (agent: AgentId) =>
+  (agent === "claude" ? SHARED_WRAPPER : "") + TERMINAL.replace("bash -i\n", `${AGENTS[agent].command}\nbash -i\n`);
 
-export const claudeKey = (checkout: string) => `${PREFIX}${checkout}`;
-const checkoutId = (key: string) => key.slice(PREFIX.length);
+export const agentKey = (checkout: string, agent: AgentId) => `${agent}:${checkout}`;
+export const claudeKey = (checkout: string) => agentKey(checkout, "claude");
+export function parseKey(key: string): { agent: AgentId; checkout: string } {
+  const [agent, checkout] = key.split(":");
+  if (!isAgentId(agent) || !checkout) throw new Error("Invalid agent container key");
+  return { agent, checkout };
+}
+const container = (key: string) => agentNames(parseKey(key).checkout, parseKey(key).agent).container;
 
-export function loginVolume(userId: string) {
+export function loginVolume(userId: string, agent: AgentId = "claude") {
   if (!/^[0-9a-z-]+$/i.test(userId)) throw new Error("Invalid user id");
-  return `plenum-claude-login-${userId.toLowerCase()}`;
+  return `plenum-${agent}-login-${userId.toLowerCase()}`;
 }
 
 export class ClaudeSandboxes {
@@ -56,32 +66,34 @@ export class ClaudeSandboxes {
 
   /** Starts the container. A stopped one is made afresh, so it runs the current image. */
   ensure(key: string): Promise<void> {
-    const checkout = checkoutId(key);
+    const { agent, checkout } = parseKey(key);
     return lifecycle(checkout, () => {
-      if (!this.claude.enabled) throw new Error("Claude Code is not turned on.");
+      if (!enabledAgents().includes(agent) && !(agent === "claude" && this.claude.enabled)) {
+        throw new Error(`${AGENTS[agent].name} is not turned on.`);
+      }
       if (removed.has(checkout)) throw new Error("The project was deleted.");
       sandboxUse.touch(key);
       return withWriteLock("claude-admission", async () => {
         const running = await this.running();
-        if (running.includes(key.toLowerCase())) return;
+        if (running.includes(key.toLowerCase())) {
+          // A redeploy made a new egress service, which has to be attached again.
+          const names = agentNames(checkout, agent);
+          await createNetwork(this.docker, names, checkout, { "plenum.claude": checkout, "plenum.user": this.userId }, agent);
+          return;
+        }
         for (const other of sandboxUse.toStop(running, this.claude.maxRunning)) await this.stop(other);
-        await this.create(checkout);
+        await this.create(checkout, agent);
       });
     });
   }
 
-  private async create(checkout: string) {
-    const names = claudeNames(checkout);
-    const login = loginVolume(this.userId);
+  private async create(checkout: string, agent: AgentId) {
+    const names = agentNames(checkout, agent);
+    const login = loginVolume(this.userId, agent);
     const Labels = { "plenum.claude": checkout, "plenum.user": this.userId };
     await this.docker.call("POST", "/volumes/create", { Name: names.workspaceVolume, Labels: { "plenum.project": checkout } });
     await this.docker.call("POST", "/volumes/create", { Name: login, Labels: { "plenum.claude-login": this.userId } });
-    await this.docker.call(
-      "POST",
-      "/networks/create",
-      { Name: names.network, Driver: "bridge", Options: { "com.docker.network.bridge.name": names.bridge }, Labels },
-      [409],
-    );
+    const Env = await createNetwork(this.docker, names, checkout, Labels, agent);
     await this.docker.call("DELETE", `/containers/${names.container}?force=true`, undefined, [404]);
     await this.docker.call("POST", `/containers/create?name=${names.container}`, {
       Image: this.sandbox.image,
@@ -89,9 +101,10 @@ export class ClaudeSandboxes {
       User: "node",
       WorkingDir: WORKSPACE,
       Labels,
+      Env,
       HostConfig: hostConfig(
         names.network,
-        [volumeMount(names.workspaceVolume, WORKSPACE), volumeMount(login, CONFIG_DIR)],
+        [volumeMount(names.workspaceVolume, WORKSPACE), volumeMount(login, AGENTS[agent].dir)],
         this.claude.memoryBytes,
         this.sandbox.nanoCpus,
       ),
@@ -102,42 +115,48 @@ export class ClaudeSandboxes {
   private async list(label: string, all = false) {
     const filters = encodeURIComponent(JSON.stringify({ label: [label], ...(all ? {} : { status: ["running"] }) }));
     const found = await this.docker.call<{ Names: string[] }[]>("GET", `/containers/json?all=${all}&filters=${filters}`);
-    return (found ?? []).flatMap(({ Names }) => Names.flatMap((n) => n.match(/^\/plenum-claude-(.+)$/)?.[1] ?? []));
+    const name = new RegExp(`^/plenum-(${AGENT_IDS.join("|")})-(.+)$`);
+    return (found ?? []).flatMap(({ Names }) =>
+      Names.flatMap((n) => {
+        const match = n.match(name);
+        return match ? [agentKey(match[2], match[1] as AgentId)] : [];
+      }));
   }
 
   async running(): Promise<string[]> {
-    return (await this.list("plenum.claude")).map(claudeKey);
+    return this.list("plenum.claude");
   }
 
   async stopIdle(): Promise<void> {
-    if (!this.claude.enabled) return;
+    if (!this.claude.enabled && !enabledAgents().length) return;
     await withWriteLock("claude-admission", async () => {
       for (const key of sandboxUse.idle(await this.running(), this.sandbox.idleMs)) await this.stop(key);
     });
   }
 
   async stop(key: string): Promise<void> {
-    const { container } = claudeNames(checkoutId(key));
-    await this.docker.call("POST", `/containers/${container}/stop?t=5`, undefined, [404]);
+    await this.docker.call("POST", `/containers/${container(key)}/stop?t=5`, undefined, [404]);
   }
 
-  /** Removes the user's containers, then the saved login. */
-  async signOut(userId: string): Promise<void> {
+  /** Removes the user's containers of one agent, then its saved login. */
+  async signOut(userId: string, agent: AgentId = "claude"): Promise<void> {
     await withWriteLock("claude-admission", async () => {
-      for (const checkout of await this.list(`plenum.user=${userId}`, true)) {
-        await this.docker.call("DELETE", `/containers/${claudeNames(checkout).container}?force=true`, undefined, [404]);
+      for (const key of await this.list(`plenum.user=${userId}`, true)) {
+        if (parseKey(key).agent !== agent) continue;
+        await this.docker.call("DELETE", `/containers/${container(key)}?force=true`, undefined, [404]);
       }
-      await this.docker.call("DELETE", `/volumes/${loginVolume(userId)}`, undefined, [404]);
+      await this.docker.call("DELETE", `/volumes/${loginVolume(userId, agent)}`, undefined, [404]);
     });
   }
 
   async terminal(key: string, id: string, size: { cols: number; rows: number }, env: string[] = []) {
     sandboxUse.touch(key);
-    const terminal = await this.docker.tty(claudeNames(checkoutId(key)).container, ["sh", "-c", CLAUDE_TERMINAL], [
+    const { agent } = parseKey(key);
+    const terminal = await this.docker.tty(container(key), ["sh", "-c", agentTerminal(agent)], [
       ...env,
       "TERM=xterm-256color",
       `PLENUM_TERMINAL=${id}`,
-      ...ENV,
+      ...AGENTS[agent].env,
     ]);
     await terminal.resize(size.cols, size.rows).catch(() => {});
     return terminal;
@@ -146,7 +165,7 @@ export class ClaudeSandboxes {
   /** Sends one chat message. The stream carries stream-json lines; see sandbox/claude-chat.mjs. */
   chat(key: string, session: string, message: string, env: string[] = []) {
     return this.docker.stream(
-      claudeNames(checkoutId(key)).container,
+      container(key),
       ["node", CHAT_SCRIPT, session, message],
       [...env, ...ENV, "PLENUM_CHAT=1"],
     );
@@ -155,7 +174,7 @@ export class ClaudeSandboxes {
   /** Allows or denies what a chat message asked for. `question` is the id from the stream. */
   async answer(key: string, question: string, allow: boolean) {
     await this.docker.exec(
-      claudeNames(checkoutId(key)).container,
+      container(key),
       { Cmd: ["sh", "-c", 'printf %s "$1" > "$0.answer"', question, allow ? "allow" : "deny"] },
       { maxOutputBytes: 1024, signal: AbortSignal.timeout(15_000) },
     );
@@ -164,7 +183,7 @@ export class ClaudeSandboxes {
   /** Ends the chat message being worked on. Closing its stream would not. */
   async stopChat(key: string) {
     await this.docker.exec(
-      claudeNames(checkoutId(key)).container,
+      container(key),
       { Cmd: ["sh", "-c", KILL_MARKED("PLENUM_CHAT"), "sh", "", ""] },
       { maxOutputBytes: 1024, signal: AbortSignal.timeout(15_000) },
     );
@@ -172,7 +191,7 @@ export class ClaudeSandboxes {
 
   async killTerminals(key: string, { only = "", keep = [] }: { only?: string; keep?: string[] }) {
     await this.docker.exec(
-      claudeNames(checkoutId(key)).container,
+      container(key),
       { Cmd: ["sh", "-c", KILL_TERMINALS, "sh", keep.join(" "), only] },
       { maxOutputBytes: 1024, signal: AbortSignal.timeout(15_000) },
     );

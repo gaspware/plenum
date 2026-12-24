@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { Duplex } from "node:stream";
 
 import type { Sandboxes } from "@/sandbox";
-import { claudeKey } from "@/sandbox/claude";
+import { isAgentId } from "@/lib/terminal/agents";
 import * as sandboxUse from "@/sandbox/limit";
 
 export const MAX_TERMINALS = 3;
@@ -60,10 +60,8 @@ export const clampSize = (cols: unknown, rows: unknown): TerminalSize => {
 export const listTerminals = (checkout: string) =>
   inCheckout(checkout).filter((s) => s.stream).sort((a, b) => a.createdAt - b.createdAt).map((s) => ({ id: s.id }));
 
-export const isClaudeTerminal = (id: string) => {
-  const checkout = sessions.get(id)?.checkout;
-  return checkout !== undefined && checkout === claudeKey(checkout.slice(claudeKey("").length));
-};
+/** A terminal in an agent's container, whose checkout is `<agent>:<id>`. */
+export const isAgentTerminal = (id: string) => isAgentId(sessions.get(id)?.checkout.split(":")[0]);
 
 /** The project a terminal belongs to, for the access check. */
 export const terminalProject = (id: string) => sessions.get(id)?.projectId;
