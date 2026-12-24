@@ -7,7 +7,7 @@ import { Sandboxes } from "@/sandbox";
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/rewind">) {
   // The conversation in the query also chooses the checkout.
   const conversation = new URL(request.url).searchParams.get("conversation");
-  const own = conversation ? await ownCheckout((await params).id, request) : null;
+  const own = conversation ? await ownCheckout((await params).id, request, "editor") : null;
   if (!own || !conversation) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   const { db, project } = own;

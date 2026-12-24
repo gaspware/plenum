@@ -1,0 +1,38 @@
+import { MessageText } from "@/app/projects/[id]/message";
+import type { StoredEvent } from "@/lib/runs/events";
+
+/** A conversation, read only. */
+export function Transcript({ events }: { events: StoredEvent[] }) {
+  return (
+    <div className="space-y-3 text-sm">
+      {events.map((event) => {
+        switch (event.type) {
+          case "user":
+            return (
+              <div key={event.id} className="bg-secondary rounded-lg p-3">
+                <MessageText text={event.text} />
+                {event.images?.map((image) => <p key={image.id} className="text-muted-foreground text-xs">Attached image: {image.name}</p>)}
+              </div>
+            );
+          case "text":
+            return (
+              <div key={event.id}>
+                <p className="text-muted-foreground text-xs">{event.agent} ({event.model})</p>
+                <MessageText text={event.text} />
+              </div>
+            );
+          case "tool":
+            return <p key={event.id} className="text-muted-foreground truncate font-mono text-xs">{event.agent}: {event.tool} {event.input}</p>;
+          case "notice":
+            return <p key={event.id} className="text-muted-foreground border-l-2 pl-3 whitespace-pre-wrap">{event.text}</p>;
+          case "status":
+            return event.status === "stopped" || event.status === "failed"
+              ? <p key={event.id} className="text-muted-foreground">Run {event.status}.</p>
+              : null;
+          default:
+            return null;
+        }
+      })}
+    </div>
+  );
+}

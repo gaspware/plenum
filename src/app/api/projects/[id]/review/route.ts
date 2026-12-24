@@ -15,8 +15,10 @@ type Own = NonNullable<Awaited<ReturnType<typeof ownCheckout>>>;
 /** Checkouts being reviewed, so that a second tab does not pay for the same review. */
 const reviewing = new Set<string>();
 
-async function handle(request: Request, { params }: Context, action: (own: Own) => Promise<Response>) {
-  const own = await ownCheckout((await params).id, request);
+async function handle(
+  request: Request, { params }: Context, action: (own: Own) => Promise<Response>, need: "editor" | "owner" = "editor",
+) {
+  const own = await ownCheckout((await params).id, request, need);
   if (!own) return new Response("Not found", { status: 404 });
   try {
     return await action(own);
@@ -33,22 +35,22 @@ const reviewer = async (db: Db, projectId: string, userId: string) =>
 
 /** The stored review, the model that does the next one, and the models to choose from. */
 export function GET(request: Request, context: Context) {
-  return handle(request, context, async ({ db, user, project }) => {
-    const { provider, model } = await reviewer(db, project.id, user.id);
-    const models = (await discoverModels(db, user.id))
+  return handle(request, context, async ({ db, project }) => {
+    const { provider, model } = await reviewer(db, project.id, project.userId);
+    const models = (await discoverModels(db, project.userId))
       .flatMap((p) => (p.result.ok ? p.result.models.map((m) => ({ provider: p.provider, model: m })) : []));
     return Response.json({ review: await getReview(db, project), reviewer: { provider, model }, models });
   });
 }
 
 export function POST(request: Request, context: Context) {
-  return handle(request, context, async ({ db, user, project }) => {
+  return handle(request, context, async ({ db, project }) => {
     if (isRunActive(project.workspace)) return new Response("Wait for the run to finish, or stop it.", { status: 409 });
     if (reviewing.has(project.workspace)) return new Response("A review is already running.", { status: 409 });
     reviewing.add(project.workspace);
     try {
       const { diff } = await diffChanges(new Sandboxes(), project);
-      return Response.json(await reviewChanges(db, { project, userId: user.id, diff, signal: request.signal }));
+      return Response.json(await reviewChanges(db, { project, userId: project.userId, diff, signal: request.signal }));
     } finally {
       reviewing.delete(project.workspace);
     }
@@ -57,15 +59,15 @@ export function POST(request: Request, context: Context) {
 
 /** Chooses the review model, which is the Reviewer agent's. */
 export function PUT(request: Request, context: Context) {
-  return handle(request, context, async ({ db, user, project }) => {
+  return handle(request, context, async ({ db, project }) => {
     const body = await request.json().catch(() => null);
     const provider = String(body?.provider ?? "");
     const model = typeof body?.model === "string" ? body.model.trim() : "";
     if (!isProvider(provider) || !model || model.length > 200) return new Response("Invalid model", { status: 400 });
-    const { slot, name } = await reviewer(db, project.id, user.id);
+    const { slot, name } = await reviewer(db, project.id, project.userId);
     await saveAgentSlot(db, project.id, { slot, name, provider, model });
     return new Response(null, { status: 204 });
-  });
+  }, "owner"); // It changes the Reviewer agent's settings.
 }
 
 export function PATCH(request: Request, context: Context) {

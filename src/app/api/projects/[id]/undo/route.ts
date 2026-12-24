@@ -14,7 +14,7 @@ const refused = (error: unknown) => {
 };
 
 export async function GET(request: Request, { params }: Context) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   // While a run is going, nothing can be undone.
   if (isRunActive(own.project.workspace)) return Response.json({ undone: [], waiting: [], busy: true });
@@ -22,7 +22,7 @@ export async function GET(request: Request, { params }: Context) {
 }
 
 export async function POST(request: Request, { params }: Context) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   if (typeof body?.runId !== "string") return new Response("Invalid run", { status: 400 });

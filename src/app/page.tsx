@@ -16,6 +16,7 @@ import { missingSignInConfig } from "@/lib/config";
 import { FORGE_NAMES, type ForgeId } from "@/lib/forges/config";
 import { listProjects } from "@/lib/projects/create";
 import { NEEDS, projectStatuses } from "@/lib/projects/status";
+import { listSharedProjects } from "@/lib/projects/sharing";
 
 import { ProjectList } from "./project-list";
 
@@ -64,6 +65,7 @@ async function SignedIn({ user }: { user: User }) {
   const [projects, providers, statuses] = await Promise.all([
     listProjects(db, user.id), discoverModels(db, user.id), projectStatuses(db, user.id),
   ]);
+  const shared = await listSharedProjects(db, user.id);
   const problems = providers.flatMap(({ provider, result }) =>
     !result.ok && result.reason !== "no-key" ? [`${PROVIDER_INFO[provider].label}: ${PROBLEMS[result.reason]}`] : [],
   );
@@ -99,6 +101,19 @@ async function SignedIn({ user }: { user: User }) {
                     <input type="hidden" name="externalId" value={request.externalId} />
                     <Button type="submit" size="sm">Approve</Button>
                   </form>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        {shared.length > 0 && (
+          <Card>
+            <h2 className="font-semibold">Shared with you</h2>
+            <ul className="mt-2 space-y-2 text-sm">
+              {shared.map((project) => (
+                <li key={project.id}>
+                  <a className="underline wrap-anywhere" href={`/projects/${project.id}`}>{project.repository}</a>{" "}
+                  <span className="text-muted-foreground">{project.role}</span>
                 </li>
               ))}
             </ul>

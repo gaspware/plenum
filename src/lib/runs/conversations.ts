@@ -1,5 +1,5 @@
 /** A project's conversations, and their Markdown export. */
-import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lte, notInArray, sql } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { conversations, runEvents } from "@/db/schema";
@@ -69,4 +69,15 @@ export async function exportMarkdown(db: Db, conversation: { id: string; title: 
   const sections = rows.flatMap((row) =>
     section({ ...(row.payload as object), type: row.type, id: row.id } as StoredEvent) ?? []);
   return [`# ${conversation.title.replace(/\s+/g, " ")}`, ...sections].join("\n\n") + "\n";
+}
+
+/** What a reader of a conversation sees, up to the event `upTo`. Tool output is left out. */
+export async function transcript(db: Db, conversationId: string, upTo?: number) {
+  const rows = await db.select().from(runEvents)
+    .where(and(
+      eq(runEvents.conversationId, conversationId), notInArray(runEvents.type, [...HIDDEN, "tool_result"]),
+      upTo === undefined ? undefined : lte(runEvents.id, upTo),
+    ))
+    .orderBy(asc(runEvents.id));
+  return rows.map((row) => ({ ...(row.payload as object), type: row.type, id: row.id }) as StoredEvent);
 }

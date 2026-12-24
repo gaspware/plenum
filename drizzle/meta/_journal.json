@@ -211,6 +211,13 @@
       "when": 1798106306642,
       "tag": "0029_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798108291142,
+      "tag": "0030_shared_projects",
+      "breakpoints": true
     }
   ]
 }

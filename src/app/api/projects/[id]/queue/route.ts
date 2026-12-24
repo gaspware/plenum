@@ -4,10 +4,10 @@ import { parseMessage } from "@/lib/runs/request";
 
 /** A message for a busy project: `steer` for the running run, `next` for one of its own. */
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/queue">) {
-  const own = await ownProject((await params).id);
+  const own = await ownProject((await params).id, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
-  const input = await parseMessage(own.db, own.project.id, own.user.id, body);
+  const input = await parseMessage(own.db, own.project.id, own.project.userId, body);
   if (input instanceof Response) return input;
   try {
     const conversationId = await enqueue(

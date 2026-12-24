@@ -14,7 +14,7 @@ const supported = (path: unknown): path is string =>
  * a sandbox whose image is too old.
  */
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/lsp">) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   const checkout = own.project.workspace;

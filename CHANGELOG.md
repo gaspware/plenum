@@ -5,6 +5,9 @@
 - Sign in with GitHub, GitLab, Gitea or email, and with passkeys. Two-factor codes with recovery codes. The owner invites people by email.
 - A setup guide for the owner: account, model key, code host and server checks.
 - The GitHub App is now optional, and GitHub accounts and access carry over.
+- Share a project with others on the server as viewers or editors.
+- API tokens, and an API to start, follow and stop tasks from scripts.
+- Share a conversation with a read-only link you can revoke.
 
 ## 1.0.0 (2026-12-23)
 

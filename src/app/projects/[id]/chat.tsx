@@ -38,6 +38,8 @@ const EXAMPLES = [
 ];
 
 type Props = {
+  /** Only the owner makes public links. */
+  owner: boolean;
   projectId: string;
   /** Undefined: a new task, created by its first message. The chat is remounted when it changes. */
   conversationId?: string;
@@ -57,7 +59,26 @@ type Props = {
   onOpenFile?: (path: string) => void;
 };
 
-export function Chat({ projectId, conversationId, scope, onStarted, hasModels, planTarget, onPlanChange, onShowPlan, onShowChanges, files, onOpenFile }: Props) {
+function ShareButton({ projectId, conversationId }: { projectId: string; conversationId: string }) {
+  const [result, setResult] = useState<string>();
+  async function share() {
+    const response = await fetch(`/api/projects/${projectId}/share?conversation=${conversationId}`, { method: "POST" }).catch(() => null);
+    setResult(response?.ok ? (await response.json()).url : "Could not make a link.");
+  }
+  return (
+    <>
+      {result && <span role="status" className="min-w-0 break-all select-all">{result}</span>}
+      <button
+        type="button" className="hover:text-foreground underline" onClick={() => void share()}
+        title="Makes a public, read-only link to the conversation as it is now. Revoke it in the project's settings."
+      >
+        Share
+      </button>
+    </>
+  );
+}
+
+export function Chat({ owner, projectId, conversationId, scope, onStarted, hasModels, planTarget, onPlanChange, onShowPlan, onShowChanges, files, onOpenFile }: Props) {
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [partial, setPartial] = useState<Partial>(null);
   const [queued, setQueued] = useState<QueuedItem[]>([]);
@@ -289,9 +310,10 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
         </div>
       )}
       {conversationId && (
-        <a className="text-muted-foreground hover:text-foreground self-end text-xs underline" href={`/api/projects/${projectId}/export?conversation=${conversationId}`}>
-          Export
-        </a>
+        <div className="text-muted-foreground flex justify-end gap-3 text-xs">
+          {owner && <ShareButton key={conversationId} projectId={projectId} conversationId={conversationId} />}
+          <a className="hover:text-foreground underline" href={`/api/projects/${projectId}/export?conversation=${conversationId}`}>Export</a>
+        </div>
       )}
       {thread && (
         <ThreadHeader
