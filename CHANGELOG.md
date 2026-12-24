@@ -23,6 +23,9 @@
 - A refreshed interface: new colours and controls, a bottom tab bar on phones, project cards, folded model providers and a cleaner workspace and chat.
 - Compare two models on one task and keep the better result.
 - With `CLAUDE_CODE=1`, a terminal project type (runs Claude Code): the terminal beside the files and editor, without Plenum's agents or a model key. Switchable in project settings.
+- Click to change: pick an element in the live preview and say what to change.
+- Proof of work: after a run changes files, the project's test command runs and the chat shows the result, screenshots and cost. Pull requests get a summary.
+- Voice input also in the Claude Code chat and the click-to-change box.
 
 ## 1.0.0 (2026-12-23)
 

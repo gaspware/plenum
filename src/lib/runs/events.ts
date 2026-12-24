@@ -31,8 +31,22 @@ export type RunEvent =
   | ({ type: "memory"; noteId: string; kind: Kind; text: string; previous?: { kind: Kind; text: string } } & Speaker)
   /** What a run changed. `files` is capped; `total` counts them all. */
   | { type: "changes"; runId: string; files: FileChange[]; total: number }
+  /** What shows that a finished run works: the test command, the screenshots and the cost. */
+  | ({ type: "proof" } & Proof)
   | { type: "undo"; runId: string; redo: boolean; count: number }
   | { type: "status"; status: "running" | "done" | "stopped" | "failed" };
+
+export type Proof = {
+  runId: string;
+  /** Missing when the project has no test command or the run changed nothing. */
+  tests?: { command: string; passed: boolean; seconds: number; output: string };
+  screenshots: { imageId: string; path: string; screen: "desktop" | "phone" }[];
+  files: number;
+  tokens: number;
+  costUsd: number;
+  /** Tokens from models without a price, which costUsd leaves out. */
+  unpricedTokens: number;
+};
 
 export type StoredEvent = RunEvent & { id: number };
 
