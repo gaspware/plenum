@@ -2,7 +2,7 @@
 import { jsonSchema, tool, type ToolSet } from "ai";
 
 import type { Slot } from "@/lib/agents/models";
-import { COMMANDS, type Mode } from "@/lib/commands";
+import { COMMANDS, type CommandSpec, type Mode } from "@/lib/commands";
 import { fileWindow, headTail } from "@/lib/agents/truncate";
 import type { ProjectEnv } from "@/lib/variables";
 import { fileVersion, type Sandboxes } from "@/sandbox";
@@ -91,6 +91,8 @@ export function toolSet(slot: Slot, mode: Mode, hasImages = false, buildingPlan 
   if (slot === "orchestrator") return orchestratorTools(mode, hasImages, buildingPlan);
   if (mode === "implement") return Object.fromEntries(TOOLS[slot].map((name) => [name, DEFINITIONS[name]]));
   if (!subagents(mode).includes(slot)) return {};
+  const command: CommandSpec = COMMANDS[mode];
+  if (slot === "reviewer" && command.runs) return Object.fromEntries(TOOLS.reviewer.map((name) => [name, DEFINITIONS[name]]));
   return Object.fromEntries(READ_TOOLS.map((name) => [name, DEFINITIONS[name]]));
 }
 

@@ -8,6 +8,10 @@ export type CommandSpec = {
   role: string;
   /** The sub-agents it may delegate to. They can only read. */
   helpers: ("scout" | "reviewer")[];
+  /** The reviewer may run commands and the app, to try things out. It still cannot edit. */
+  runs?: boolean;
+  /** Replaces a helper's role. */
+  helperRoles?: Partial<Record<"scout" | "reviewer", string>>;
   /** Whether it can save a plan. */
   savesPlan: boolean;
 };
@@ -33,6 +37,34 @@ export const COMMANDS = {
     role: LEAD +
       "The user has a question; nothing may be changed. Answer from what you already know if you can. Only if " +
       "it takes reading the code, send scout. Answer briefly.",
+    helpers: ["scout"],
+    savesPlan: false,
+  },
+  debug: {
+    description: "Reproduce a bug, find its cause and propose a fix",
+    role: LEAD +
+      "The user reports a bug; no file may be edited. Send reviewer to reproduce it and find the cause; scout " +
+      "only if it takes a wider search first. If it cannot be reproduced for lack of details, ask for them and " +
+      "stop. Once the cause is found, save the fix as a plan with save_plan: Markdown with the sections Goal (the " +
+      "bug and its cause), Steps (a numbered list), Files and Verify, without code blocks. Then say in a few " +
+      "sentences how it was reproduced, what causes it and what the fix is.",
+    helpers: ["scout", "reviewer"],
+    helperRoles: {
+      reviewer:
+        "Reproduce the bug in the task and find its cause. You may run commands, tests and the app, but do not " +
+        "edit, create or delete files in the repository and do not commit. Report the steps that reproduce it, " +
+        "the cause with paths and line numbers, and the smallest fix in words. Say so if you could not reproduce it.",
+    },
+    runs: true,
+    savesPlan: true,
+  },
+  suggest: {
+    description: "Look through the project and propose improvements",
+    role: LEAD +
+      "The user wants suggestions; nothing may be changed. Send scout to look through the areas asked about, or " +
+      "the whole project if none are named. Then answer with at most 8 improvements, most valuable first, " +
+      "numbered, each a short title and one or two sentences on why, with the files concerned. Only suggest what " +
+      "the reports support. End by saying that \"/plan suggestion N\" turns one into a plan.",
     helpers: ["scout"],
     savesPlan: false,
   },

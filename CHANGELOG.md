@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `/debug` reproduces a bug and proposes a fix as a plan; `/suggest` proposes improvements.
+- Skills: `SKILL.md` files from the repository (`.claude/skills`, `.agents/skills`) or your account settings, loaded only when an agent needs one.
+- Backup models per project for when a model is down or rate-limited.
+- Lower token use: old tool results are trimmed and unchanged files are not sent twice.
+
 ## 1.0.0 (2026-12-23)
 
 First release for others to install, under the AGPL-3.0 license.
