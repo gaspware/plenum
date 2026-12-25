@@ -16,6 +16,7 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { getConnection } from "@/lib/deploy/coolify";
 import { listServers } from "@/lib/mcp";
 import { listNotes } from "@/lib/memory";
+import { listConversations } from "@/lib/runs/conversations";
 import { listVariables } from "@/lib/variables";
 
 import { DeleteProject } from "./delete";
@@ -28,6 +29,7 @@ import { ModelPicker } from "./model-picker";
 import { Network } from "./network";
 import { ProjectType } from "./project-type";
 import { SettingsForm } from "./settings-form";
+import { SftpDeploy } from "./sftp";
 import { Sharing } from "./sharing";
 import { Variables } from "./variables";
 
@@ -69,10 +71,10 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
     <Page title={`${project.repository} settings`} back={{ href: `/projects/${project.id}`, label: "Back to project" }}>
       <Tabs
         label="Project settings sections"
-        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#network", "Network"], ["#sharing", "Sharing"]] : [
+        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#network", "Network"], ["#sharing", "Sharing"], [`/projects/${project.id}/reports`, "Reports →"]] : [
           ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
-          ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sharing", "Sharing"],
-          [`/projects/${project.id}/schedules`, "Schedules →"],
+          ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#sharing", "Sharing"],
+          [`/projects/${project.id}/schedules`, "Schedules →"], [`/projects/${project.id}/reports`, "Reports →"],
         ]}
       />
       {justSaved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Settings saved.</p>}
@@ -179,6 +181,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <Environment projectId={project.id} image={project.sandboxImage} services={project.services} />
       <DevEnvironment projectId={project.id} initial={project.devSetup} />
       <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />
+      <SftpDeploy projectId={project.id} tasks={await listConversations(db, project.id)} />
       {(claude || enabledAgents().length > 0) && <ProjectType projectId={project.id} kind={project.kind} />}
       <Network projectId={project.id} ask={project.networkAsk} initial={await listHosts(db, project.id)} />
       <Sharing projectId={project.id} ownerId={user.id} />

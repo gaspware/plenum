@@ -1,6 +1,6 @@
 "use client";
 
-import { Brain, CalendarClock, FileCode, type LucideIcon, Menu, Settings } from "lucide-react";
+import { Brain, Bug, CalendarClock, FileCode, type LucideIcon, Menu, Settings } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -37,6 +37,7 @@ import { ShortcutsHelp } from "./shortcuts-help";
 import { TaskBar, useTasks } from "./tasks";
 import type { AgentId } from "@/lib/terminal/agents";
 
+import { AssetsPanel } from "./assets";
 import { ClaudeChat } from "./claude-chat";
 import { NetworkRequests } from "./network-requests";
 import { OutputsPanel } from "./outputs";
@@ -45,7 +46,7 @@ import { TerminalPanel, type TerminalHandle } from "./terminal";
 /** What a narrow screen shows, one at a time. */
 const MOBILE = ["files", "editor", "preview", "terminal", "chat"] as const;
 /** The tabs of the editor area. */
-const VIEWS = ["editor", "preview", "plan", "changes", "outputs", "github", "ci"] as const;
+const VIEWS = ["editor", "preview", "plan", "changes", "outputs", "assets", "github", "ci"] as const;
 /** The same, in vibe mode. */
 const VIBE_MOBILE = ["chat", "preview", "publish"] as const;
 const VIBE_VIEWS = ["preview", "github", "plan"] as const;
@@ -276,6 +277,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
           <ThemeToggle label="Theme" />
           {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/schedules`} icon={CalendarClock}>Schedules</HeaderLink>}
           {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/settings#memory`} icon={Brain}>Memory</HeaderLink>}
+          {!vibe && owner && <HeaderLink href={`/projects/${projectId}/reports`} icon={Bug}>Reports</HeaderLink>}
           {owner && <HeaderLink href={`/projects/${projectId}/settings`} icon={Settings}>Settings</HeaderLink>}
         </div>
       </header>
@@ -392,6 +394,10 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "outputs" && "hidden")}>
               {ready ? <OutputsPanel key={scope} projectId={projectId} scope={scope} active={shown === "outputs"} /> : <NoCheckout />}
+            </div>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "assets" && "hidden")}>
+              {/* Only when open: its pictures and model viewer are heavy. */}
+              {shown !== "assets" ? null : ready ? <AssetsPanel key={scope} projectId={projectId} scope={scope} active paths={listing?.paths} /> : <NoCheckout />}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "github" && "hidden")}>
               {/* Also without a checkout: tasks start from issues here. */}

@@ -61,6 +61,22 @@ const DEFINITIONS = {
     },
     ["action", "target"],
   ),
+  generate_image: define(
+    "Make a picture with an image model and save it in the repository, as .png, .jpg or .webp. Each one costs money.",
+    {
+      path: string, prompt: string,
+      transparent: { type: "boolean", description: "A see-through background, for sprites and icons." },
+    },
+    ["path", "prompt"],
+  ),
+  generate_sound: define(
+    "Make a sound effect and save it in the repository, as .mp3. Each one costs money.",
+    {
+      path: string, prompt: string, loop: { type: "boolean" },
+      seconds: { type: "number", description: "Length, 0.5 to 30. 2 if left out." },
+    },
+    ["path", "prompt"],
+  ),
   web_search: define("Search the web. Returns titles, addresses and short extracts.", { query: string }, ["query"]),
   web_fetch: define(
     "Read a public web page or documentation as text. A long page is read on with \"start\".",

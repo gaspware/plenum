@@ -417,20 +417,22 @@ export class Sandboxes {
     );
   }
 
-  async readFile(projectId: string, file: string): Promise<Buffer> {
+  async readFile(projectId: string, file: string, maxBytes = MAX_FILE_BYTES): Promise<Buffer> {
     const result = await this.exec(
       projectId,
-      ["node", FSOP, "read", WORKSPACE, workspacePath(file), String(MAX_FILE_BYTES)],
-      { maxOutputBytes: MAX_FILE_BYTES },
+      ["node", FSOP, "read", WORKSPACE, workspacePath(file), String(maxBytes)],
+      { maxOutputBytes: maxBytes },
     );
     if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not read the file");
     return result.stdout;
   }
 
   /** With `expected`, writes only if the file still has that version. */
-  async writeFile(projectId: string, file: string, content: string | Buffer, expected?: string): Promise<void> {
+  async writeFile(
+    projectId: string, file: string, content: string | Buffer, expected?: string, maxBytes = MAX_FILE_BYTES,
+  ): Promise<void> {
     const data = Buffer.from(content);
-    if (data.length > MAX_FILE_BYTES) throw new Error("File is too large");
+    if (data.length > maxBytes) throw new Error("File is too large");
     const command = ["node", FSOP, "write", WORKSPACE, workspacePath(file), String(data.length)];
     await withWriteLock(projectId, async () => {
       if (expected !== undefined) {
