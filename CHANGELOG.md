@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Releases** (repository tab): suggests the version and notes, updates the changelog and version number, then tags and publishes.
+- **Deploy by SFTP** (project settings) uploads a folder to ordinary web hosting, after you review the file list and confirm the server's key.
 - An **Assets** tab shows a project's images, sounds and 3D models, and replaces them.
 - Agents and the Assets tab can make images (your OpenAI or Google key) and sound effects (an ElevenLabs key, added in **Settings**). They count toward budgets and member limits.
 - The preview can show phone, tablet and desktop sizes at once.

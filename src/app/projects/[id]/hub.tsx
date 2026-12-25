@@ -14,7 +14,7 @@ import { useForgeName } from "./forge";
 
 import { MessageText } from "./message";
 
-type Props = { projectId: string; scope: string };
+export type Props = { projectId: string; scope: string };
 
 const field = "bg-background w-full rounded-md border p-2 text-sm";
 const card = "rounded-lg border";
@@ -24,7 +24,7 @@ const COLORS = { passed: "text-green-700 dark:text-green-400", failed: "text-des
 const day = (date: string) => new Date(date).toLocaleDateString();
 
 /** Loads a view of the repository, and posts changes to it. */
-function useHub({ projectId, scope }: Props) {
+export function useHub({ projectId, scope }: Props) {
   const forge = useForgeName();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);

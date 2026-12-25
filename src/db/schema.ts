@@ -152,6 +152,22 @@ export const coolifyConnections = pgTable("coolify_connections", {
   token: text().notNull(),
 });
 
+/** Ordinary web hosting a project is uploaded to by SFTP. `secret` is encrypted with APP_ENCRYPTION_KEY. */
+export const sftpTargets = pgTable("sftp_targets", {
+  projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  host: text().notNull(),
+  port: integer().notNull(),
+  username: text().notNull(),
+  auth: text().$type<"password" | "key">().notNull(),
+  secret: text().notNull(),
+  /** The server's key as the user confirmed it; null until then, and nothing is sent. */
+  hostKey: text(),
+  folder: text().notNull(),
+  remoteDir: text().notNull(),
+  /** Paths left out, one per line. */
+  exclude: text().notNull().default(""),
+});
+
 /** Where a user's alerts also go: Slack, Discord or Telegram. See lib/chat. */
 export const chatChannels = pgTable(
   "chat_channels",
@@ -555,7 +571,7 @@ export const memberLimits = pgTable("member_limits", {
   maxTasks: integer(),
 });
 
-export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply"]);
+export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply", "release"]);
 
 /** Kept after its project is deleted, so the project is not a foreign key. */
 export const auditEvents = pgTable(

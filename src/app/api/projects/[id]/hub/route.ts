@@ -8,6 +8,8 @@ import { hubFor, withForge } from "@/lib/forges";
 import { FORGE_NAMES, isOtherForge } from "@/lib/forges/config";
 import type { HubApi } from "@/lib/forges/types";
 import type * as github_ from "@/lib/github-hub";
+import { planRelease, publishRelease } from "@/lib/release";
+import { releaseForge } from "@/lib/release/forges";
 import { findConversation } from "@/lib/runs/engine";
 import { ownProject } from "@/lib/runs/own-project";
 import { listAlerts } from "@/lib/security/alerts";
@@ -77,6 +79,9 @@ export function GET(request: Request, context: Context) {
       if (isOtherForge(own.project.forge)) return new Response("Invalid view", { status: 400 });
       return Response.json(await listAlerts(hub));
     }
+    if (view === "release") {
+      return Response.json(await planRelease(releaseForge(own.project.forge, hub), query.get("branch")?.slice(0, 255)));
+    }
     if (view === "branches") return Response.json(await hubs.listBranches(hub));
     if (view === "log") {
       const job = Number(query.get("job"));
@@ -116,6 +121,15 @@ export function POST(request: Request, context: Context) {
     const names = (list: unknown): list is string[] => Array.isArray(list) && list.every((n) => typeof n === "string");
     if (title.length > 256 || text.length > MAX_TEXT) return invalid();
 
+    if (action === "release") {
+      const { branch, head, version, tag, prerelease, updateFiles, confirmed } = body;
+      if (confirmed !== true || ![branch, head, version, tag].every((v) => typeof v === "string" && v.length <= 255)) return invalid();
+      const made = await publishRelease(releaseForge(own.project.forge, hub), {
+        branch, head, version, tag, notes: text, prerelease: prerelease === true, updateFiles: updateFiles === true,
+      });
+      await recordAudit(own.db, own.project, "release", tag);
+      return Response.json(made);
+    }
     if (action === "create-issue") {
       if (!title) return invalid();
       const created = await hubs.createIssue(hub, title, text);
