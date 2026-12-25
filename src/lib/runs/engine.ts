@@ -19,11 +19,16 @@ import { redact } from "@/lib/agents/redact";
 import { COMMANDS, type CommandSpec } from "@/lib/commands";
 import { stopPreview } from "@/lib/preview/process";
 import { listFiles } from "@/lib/files";
+import { ChangesError } from "@/lib/changes";
 import { LocalUnavailableError } from "@/lib/local/relay";
 import { openMcp } from "@/lib/mcp";
 import { notePrompt } from "@/lib/memory";
 import { accountRules } from "@/lib/account-rules";
 import { documentList, listDocuments } from "@/lib/claude-project";
+import {
+  ensureRepositories, inRepository, listProjectRepositories, repositoriesNote, repositoryPath, requireRepositories,
+  type Repository,
+} from "@/lib/repositories";
 import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
 import { MAX_IMAGES } from "@/lib/images/shared";
 import { loadSkills } from "@/lib/skills";
@@ -247,13 +252,18 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     if (runner && !runner.revokedAt && !connected().includes(runner.id)) {
       await emit(db, conversationId, { type: "notice", text: `Waiting for the computer "${runner.name}" to come online.` });
     }
-    await prepareCheckout(db, await checkoutOf(db, project, workspace), cloneDeps);
+    const repositories = await listProjectRepositories(db, projectId);
+    if (repositories.length) await requireRepositories(db, project, userId, repositories, cloneDeps);
+    const checkout = await checkoutOf(db, project, workspace);
+    await prepareCheckout(db, checkout, cloneDeps);
+    // Again, to fail the run with the reason when a repository could not be cloned.
+    if (repositories.length) await ensureRepositories(db, checkout, cloneDeps);
     signal.throwIfAborted();
     await sandbox.ensure(workspace);
     if (context.planId) await updatePlan(db, projectId, context.planId, { status: "building", doneSteps: [] });
     // Most commands cannot change files; one with a shell could.
     if (context.mode === "implement" || (COMMANDS[context.mode] as CommandSpec).runs) {
-      checkpoint = await takeCheckpoint(sandbox, workspace, runId).catch((error: Error) => {
+      checkpoint = await takeCheckpoint(sandbox, workspace, runId, repositories).catch((error: Error) => {
         console.error("No checkpoint for this run:", error.message);
         return undefined;
       });
@@ -276,7 +286,11 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     await appendHistory(db, conversationId, [{ role: "user", content }]);
     context.repoFile = await loadRepoFile(sandbox, workspace);
       context.officeNote = await loadOfficeNote(sandbox, workspace);
-    context.repoMap = await loadRepoMap(context);
+    context.repoMap = await loadRepoMap(context, repositories);
+    if (repositories.length) {
+      context.repositories = repositories.map(repositoryPath);
+      context.environment = [context.environment, repositoriesNote(project.repository, repositories)].filter(Boolean).join("\n\n");
+    }
     context.documents = await listDocuments(db, projectId);
     context.notes = [
       await accountRules(db, project.userId),
@@ -292,7 +306,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   } catch (error) {
     status = signal.aborted ? "stopped" : "failed";
     if (!signal.aborted) {
-      const known = [BudgetError, LocalUnavailableError, MissingKeyError, ProviderError].some((type) => error instanceof type);
+      const known = [BudgetError, ChangesError, LocalUnavailableError, MissingKeyError, ProviderError].some((type) => error instanceof type);
       const { scrub } = await projectEnv(db, projectId);
       const reason = redact(scrub(error instanceof Error ? error.message : String(error)));
       await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}` });
@@ -394,14 +408,22 @@ async function loadOfficeNote(sandbox: Workspace, workspace: string) {
   return officeNote({ vba, officeScripts }) || undefined;
 }
 
-async function loadRepoMap({ db, sandbox, projectId, workspace, signal }: RunContext) {
+async function loadRepoMap({ db, sandbox, projectId, workspace, signal }: RunContext, repositories: Repository[]) {
+  const command = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+  const list = async (box: Workspace, prefix: string) => {
+    const { exitCode, stdout } = await box.exec(workspace, command, { signal });
+    if (exitCode !== 0) return "";
+    return String(stdout).split("\0").filter(Boolean).map((path) => `${prefix}${path}\0`).join("");
+  };
   try {
-    const command = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"];
-    const { exitCode, stdout } = await sandbox.exec(workspace, command, { signal });
-    if (exitCode !== 0) return undefined;
+    let files = await list(sandbox, "");
+    for (const repository of repositories) {
+      files += await list(inRepository(sandbox, repository), `${repositoryPath(repository)}/`);
+    }
+    if (!files) return undefined;
     // Before the map is cut, which could otherwise split a secret.
     const { scrub } = await projectEnv(db, projectId);
-    return repoMap(scrub(String(stdout)));
+    return repoMap(scrub(files));
   } catch {
     // Agents can still explore on their own.
     return undefined;

@@ -8,6 +8,7 @@ import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { runs, type Checkpoint } from "@/db/schema";
 import { ChangesError, GIT, run, type ChangesSandbox } from "@/lib/changes";
+import { inRepository, repositoryPath } from "@/lib/repositories";
 import { markDropped } from "@/lib/scorecard";
 import { withWriteLock } from "@/sandbox/lock";
 
@@ -75,9 +76,18 @@ async function statuses(sandbox: ChangesSandbox, projectId: string, from: string
   return found;
 }
 
-export async function takeCheckpoint(sandbox: ChangesSandbox, projectId: string, runId: string): Promise<Checkpoint> {
-  const { commit, head, branch } = await withWriteLock(projectId, () => snapshot(sandbox, projectId, `${runId}/before`));
-  return { before: commit, head, branch };
+export async function takeCheckpoint(
+  sandbox: ChangesSandbox, projectId: string, runId: string, repositories: { dir: string }[] = [],
+): Promise<Checkpoint> {
+  return withWriteLock(projectId, async () => {
+    const { commit, head, branch } = await snapshot(sandbox, projectId, `${runId}/before`);
+    const checkpoint: Checkpoint = { before: commit, head, branch };
+    for (const repository of repositories) {
+      const taken = await snapshot(inRepository(sandbox, repository), projectId, `${runId}/before`);
+      (checkpoint.repos ??= {})[repository.dir] = { before: taken.commit, head: taken.head };
+    }
+    return checkpoint;
+  });
 }
 
 /** The files after a step of a run, to restart from there. */
@@ -85,21 +95,38 @@ export async function takeStep(sandbox: ChangesSandbox, projectId: string, runId
   return (await withWriteLock(projectId, () => snapshot(sandbox, projectId, `${runId}/step-${step}`))).commit;
 }
 
+async function changesSince(sandbox: ChangesSandbox, projectId: string, runId: string, before: string, prefix = "") {
+  const { commit: after } = await snapshot(sandbox, projectId, `${runId}/after`);
+  const status = await statuses(sandbox, projectId, before, after);
+  const files: FileChange[] = (await compare(sandbox, projectId, before, after, "--numstat"))
+    .map((line) => {
+      const [added, removed, ...path] = line.split("\t");
+      const count = (n: string) => (n === "-" ? null : Number(n));
+      const name = path.join("\t");
+      return { path: prefix + name, status: status.get(name) ?? "modified", added: count(added), removed: count(removed) };
+    });
+  return { after, files };
+}
+
 /** The finished run's checkpoint and what it changed. No files means there is nothing to undo. */
 export async function closeCheckpoint(
   sandbox: ChangesSandbox, projectId: string, runId: string, checkpoint: Checkpoint,
 ) {
   return withWriteLock(projectId, async () => {
-    const { commit: after } = await snapshot(sandbox, projectId, `${runId}/after`);
-    const status = await statuses(sandbox, projectId, checkpoint.before, after);
-    const files: FileChange[] = (await compare(sandbox, projectId, checkpoint.before, after, "--numstat"))
-      .map((line) => {
-        const [added, removed, ...path] = line.split("\t");
-        const count = (n: string) => (n === "-" ? null : Number(n));
-        const name = path.join("\t");
-        return { path: name, status: status.get(name) ?? "modified", added: count(added), removed: count(removed) };
-      });
-    return { checkpoint: { ...checkpoint, after }, files };
+    const main = await changesSince(sandbox, projectId, runId, checkpoint.before);
+    const files = main.files;
+    const repos: NonNullable<Checkpoint["repos"]> = {};
+    for (const [dir, point] of Object.entries(checkpoint.repos ?? {})) {
+      const found = await changesSince(
+        inRepository(sandbox, { dir }), projectId, runId, point.before, `${repositoryPath({ dir })}/`,
+      );
+      // Only those the run changed: a commit elsewhere must not end this run's undo.
+      if (found.files.length) repos[dir] = { ...point, after: found.after };
+      files.push(...found.files);
+    }
+    const closed: Checkpoint = { ...checkpoint, after: main.after };
+    if (checkpoint.repos) closed.repos = repos;
+    return { checkpoint: closed, files };
   });
 }
 
@@ -107,6 +134,7 @@ const inCheckout = (projectId: string, workspace = projectId) =>
   and(eq(runs.projectId, projectId), sql`coalesce(${runs.workspaceId}, ${runs.projectId}) = ${workspace}`);
 
 type Project = { id: string; workspace?: string; workingBranch: string };
+type Point = NonNullable<Checkpoint["repos"]>[string];
 
 export type UndoState = {
   /** The run whose changes can be undone now. */
@@ -127,8 +155,18 @@ async function stack(db: Db, sandbox: ChangesSandbox, project: Project) {
   await sandbox.ensure(id);
   const { stdout } = await run(sandbox, id, ["sh", "-c", "git rev-parse HEAD && git branch --show-current"]);
   const [head, branch] = stdout.toString().split("\n");
+  // A repository that was taken out of the project has no commit to compare, and nothing left to undo.
+  const heads = new Map<string, string | null>();
+  for (const dir of new Set(rows.flatMap((row) => Object.keys(row.checkpoint!.repos ?? {})))) {
+    heads.set(dir, await run(inRepository(sandbox, { dir }), id, ["git", "rev-parse", "HEAD"])
+      .then((result) => result.stdout.toString().trim(), () => null));
+  }
+  const present = (checkpoint: Checkpoint): Checkpoint => checkpoint.repos
+    ? { ...checkpoint, repos: Object.fromEntries(Object.entries(checkpoint.repos).filter(([dir]) => heads.get(dir) !== null)) }
+    : checkpoint;
   return rows.filter((row) => row.status !== "running" && row.checkpoint!.head === head && row.checkpoint!.branch === branch)
-    .map((row) => ({ ...row, checkpoint: row.checkpoint! }));
+    .map((row) => ({ ...row, checkpoint: present(row.checkpoint!) }))
+    .filter((row) => Object.entries(row.checkpoint.repos ?? {}).every(([dir, point]) => heads.get(dir) === point.head));
 }
 
 function targets<T extends { checkpoint: Checkpoint }>(rows: T[]) {
@@ -163,28 +201,43 @@ export async function applyUndo(
   const id = project.workspace ?? project.id;
   return withWriteLock(id, async () => {
     const checkpoint = row.checkpoint;
-    // Snapshotted first, so that redo also brings back edits made after the run.
-    const current = (await snapshot(sandbox, id, `${runId}/${redo ? "replaced" : "redo"}`)).commit;
-    // A run cut off by a restart has no `after`: everything since it started counts as its own.
-    const after = checkpoint.after ?? current;
-    const [from, to] = redo ? [checkpoint.before, checkpoint.redo!] : [after, checkpoint.before];
-    const ran = await statuses(sandbox, id, checkpoint.before, after);
-    const files = [...ran.keys()];
-    const since = await statuses(sandbox, id, from, current);
-    const pending = await statuses(sandbox, id, current, to);
-    const edited = files.filter((file) => since.has(file) && pending.has(file));
+    const parts = [
+      { dir: "", box: sandbox, point: checkpoint as Point, prefix: "" },
+      ...Object.entries(checkpoint.repos ?? {}).map(([dir, point]) => (
+        { dir, box: inRepository(sandbox, { dir }), point: point as Point, prefix: `${repositoryPath({ dir })}/` }
+      )),
+    ];
+    // Everything is compared before anything is written, so that a refusal changes nothing.
+    const plans = [];
+    const edited: string[] = [];
+    for (const { dir, box, point, prefix } of parts) {
+      // Snapshotted first, so that redo also brings back edits made after the run.
+      const current = (await snapshot(box, id, `${runId}/${redo ? "replaced" : "redo"}`)).commit;
+      // A run cut off by a restart has no `after`: everything since it started counts as its own.
+      const after = point.after ?? current;
+      const [from, to] = redo ? [point.before, point.redo!] : [after, point.before];
+      const ran = await statuses(box, id, point.before, after);
+      const files = [...ran.keys()];
+      const since = await statuses(box, id, from, current);
+      const pending = await statuses(box, id, current, to);
+      edited.push(...files.filter((file) => since.has(file) && pending.has(file)).map((file) => prefix + file));
+      plans.push({ dir, box, prefix, to, files, pending, stored: redo ? point : { ...point, after, redo: current } });
+    }
     if (edited.length && !force) return { edited };
 
     const list = (paths: string[]) => paths.map((p) => `${p}\0`).join("");
-    const gone = files.filter((file) => pending.get(file) === "deleted");
-    const back = files.filter((file) => pending.has(file) && pending.get(file) !== "deleted");
-    if (gone.length) await run(sandbox, id, ["sh", "-c", REMOVE], list(gone));
-    if (back.length) await run(sandbox, id, ["sh", "-c", CHECKOUT, "sh", to], list(back));
-    await db.update(runs)
-      .set({ checkpoint: redo ? { ...checkpoint, undone: false } : { ...checkpoint, after, redo: current, undone: true } })
-      .where(eq(runs.id, runId));
+    for (const { box, files, pending, to } of plans) {
+      const gone = files.filter((file) => pending.get(file) === "deleted");
+      const back = files.filter((file) => pending.has(file) && pending.get(file) !== "deleted");
+      if (gone.length) await run(box, id, ["sh", "-c", REMOVE], list(gone));
+      if (back.length) await run(box, id, ["sh", "-c", CHECKOUT, "sh", to], list(back));
+    }
+    const [main, ...others] = plans;
+    const next: Checkpoint = { ...checkpoint, ...main.stored, undone: !redo };
+    if (others.length) next.repos = Object.fromEntries(others.map(({ dir, stored }) => [dir, stored]));
+    await db.update(runs).set({ checkpoint: next }).where(eq(runs.id, runId));
     await markDropped(db, [runId], !redo);
-    return { files, conversationId: row.conversationId };
+    return { files: plans.flatMap((plan) => plan.files.map((file) => plan.prefix + file)), conversationId: row.conversationId };
   });
 }
 

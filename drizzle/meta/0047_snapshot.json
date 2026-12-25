@@ -1,5 +1,5 @@
 {
-  "id": "25774069-6104-413e-940f-0bf8d88c5386",
+  "id": "0b9a340f-ec7e-4b71-a88e-0c21bafd04ca",
   "prevId": "ea524093-368b-438f-a7a1-10b3159d25c2",
   "version": "7",
   "dialect": "postgresql",
@@ -2769,6 +2769,88 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.project_repositories": {
+      "name": "project_repositories",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repository": {
+          "name": "repository",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dir": {
+          "name": "dir",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "base_branch": {
+          "name": "base_branch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "project_repositories_project_id_projects_id_fk": {
+          "name": "project_repositories_project_id_projects_id_fk",
+          "tableFrom": "project_repositories",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "project_repositories_projectId_repository_unique": {
+          "name": "project_repositories_projectId_repository_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "project_id",
+            "repository"
+          ]
+        },
+        "project_repositories_projectId_dir_unique": {
+          "name": "project_repositories_projectId_dir_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "project_id",
+            "dir"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.project_variables": {
       "name": "project_variables",
       "schema": "",
@@ -2954,13 +3036,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "docker": {
-          "name": "docker",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "services": {
           "name": "services",

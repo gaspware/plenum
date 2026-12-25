@@ -259,6 +259,24 @@ export const projects = pgTable("projects", {
   createdAt: createdAt(),
 });
 
+/**
+ * Further repositories a project's tasks work on, each cloned to `_repos/<dir>` in every checkout
+ * on the checkout's branch. They live on the project's forge.
+ */
+export const projectRepositories = pgTable(
+  "project_repositories",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    repository: text().notNull(),
+    dir: text().notNull(),
+    /** The repository's default branch when it was added; pull requests go there. */
+    baseBranch: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.projectId, t.repository), unique().on(t.projectId, t.dir)],
+);
+
 /** Websites a project that asks first has tried to contact, and the answer. */
 export const networkHosts = pgTable(
   "network_hosts",
@@ -503,6 +521,8 @@ export type Checkpoint = {
   /** The workspace as it was just before the undo. */
   redo?: string;
   undone?: boolean;
+  /** The same for each further repository the run changed, by its folder. */
+  repos?: Record<string, { head: string; before: string; after?: string; redo?: string }>;
 };
 
 export const runs = pgTable("runs", {

@@ -7,9 +7,10 @@ import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
 import { problem } from "@/lib/ui/problem";
 import { overall, type Pull } from "@/lib/ui/hub";
 import { nextStep, STEPS, type Status } from "@/lib/ui/publish";
-import { scoped } from "@/lib/ui/scope";
+import { inRepo, scoped } from "@/lib/ui/scope";
 
 import { useForgeName } from "./forge";
+import { RepoPicker } from "./repo-picker";
 import { cn } from "@/lib/utils";
 
 type OpenIssue = { number: number; title: string; isPull: boolean };
@@ -20,7 +21,19 @@ type Props = { projectId: string; scope: string; active: boolean; ready: boolean
 const field = "bg-background w-full rounded-md border p-2 text-sm";
 
 /** Without a checkout (`ready` false), only starting from an issue is offered. */
-export function Publish({ projectId, scope, active, ready, vibe }: Props) {
+export function Publish(props: Props) {
+  const [repo, setRepo] = useState("");
+  return (
+    <div className="space-y-3">
+      <div className="mx-auto w-full max-w-2xl empty:hidden">
+        <RepoPicker projectId={props.projectId} value={repo} onChange={setRepo} />
+      </div>
+      <RepositoryPublish key={repo} {...props} repo={repo} />
+    </div>
+  );
+}
+
+function RepositoryPublish({ projectId, scope, active, ready, vibe, repo }: Props & { repo: string }) {
   const forge = useForgeName();
   const [status, setStatus] = useState<Status>();
   const [title, setTitle] = useState("");
@@ -34,7 +47,8 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
   const [issues, setIssues] = useState<OpenIssue[]>();
   const busy = doing !== "";
   const [pull, setPull] = useState<Pull>();
-  const openNumber = status?.pullRequest?.state === "open" ? status.pullRequest.number : undefined;
+  // Checks and merging are read for the main repository only; others are merged on the forge.
+  const openNumber = !repo && status?.pullRequest?.state === "open" ? status.pullRequest.number : undefined;
 
   // Checks and mergeability change on GitHub, so they are asked again while something is under way.
   const loadPull = useCallback(async (number: number) => {
@@ -56,13 +70,13 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
   const fail = useCallback((text: string) => setNotice({ text, failed: true }), []);
 
   const request = useCallback(async <T,>(path: "github" | "changes" | "quality", method: string, payload: object): Promise<T | null> => {
-    const response = await fetch(scoped(`/api/projects/${projectId}/${path}`, scope), {
+    const response = await fetch(inRepo(scoped(`/api/projects/${projectId}/${path}`, scope), repo), {
       method, headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
     }).catch(() => null);
     if (response?.ok) return response.status === 204 ? ({} as T) : response.json();
     fail(await problem(response, "Request failed"));
     return null;
-  }, [projectId, scope, fail]);
+  }, [projectId, scope, repo, fail]);
 
   const github = <T,>(payload: object) => request<T>("github", "POST", payload);
 
@@ -91,11 +105,11 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
 
   // Only a convenience: the number can always be typed.
   useEffect(() => {
-    if (!active || vibe) return;
+    if (!active || vibe || repo) return;
     void fetch(scoped(`/api/projects/${projectId}/github`, scope), {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "issues" }),
     }).then(async (response) => response.ok && setIssues(await response.json())).catch(() => {});
-  }, [active, vibe, projectId, scope]);
+  }, [active, vibe, repo, projectId, scope]);
 
   async function act(label: string, action: () => Promise<void>) {
     setDoing(label);
@@ -171,7 +185,7 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
       const latest = await load();
       const done = opensPullRequest ? "Done. The pull request is open." : "Pushed.";
       setNotice({ text: done });
-      if (latest?.pullRequest?.state === "open") await check(latest.pullRequest.number, done);
+      if (!repo && latest?.pullRequest?.state === "open") await check(latest.pullRequest.number, done);
     });
   }
 
@@ -417,7 +431,7 @@ export function Publish({ projectId, scope, active, ready, vibe }: Props) {
           Try again
         </Button>
       )}
-      {!vibe && (
+      {!vibe && !repo && (
         <details open={!ready} className="rounded-lg border p-3">
           <summary className="cursor-pointer text-sm font-semibold">Work on an issue or pull request</summary>
           <form onSubmit={startIssue} className="flex flex-wrap items-center gap-2 pt-2">
