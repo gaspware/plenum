@@ -1,0 +1,50 @@
+import { and, eq } from "drizzle-orm";
+
+import { projects, runs, workspaces } from "@/db/schema";
+import { imageProblem, isServiceId, SERVICES } from "@/lib/environment/catalog";
+import { ownProject } from "@/lib/runs/own-project";
+import { Sandboxes } from "@/sandbox";
+import { sandboxConfig } from "@/sandbox/config";
+import { Docker, DockerError } from "@/sandbox/docker";
+import { ensureImage } from "@/sandbox/environment";
+
+/** `{ image, services }`: what the project's containers are made of. */
+export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/environment">) {
+  const own = await ownProject((await params).id);
+  if (!own) return new Response("Not found", { status: 404 });
+  const { db, project } = own;
+  const body = await request.json().catch(() => null);
+  const image: unknown = body?.image;
+  const services: unknown = body?.services;
+  if (!(image === null || typeof image === "string") || !Array.isArray(services) || !services.every(isServiceId)) {
+    return new Response("Invalid request", { status: 400 });
+  }
+  const bad = image === null ? null : imageProblem(image, process.env.SANDBOX_REGISTRIES);
+  if (bad) return new Response(bad, { status: 400 });
+  const running = () => db.select({ id: runs.id }).from(runs)
+    .where(and(eq(runs.projectId, project.id), eq(runs.status, "running"))).limit(1);
+  const busy = () => new Response("Stop the running tasks first, or wait for them.", { status: 409 });
+  if ((await running()).length) return busy();
+  // Downloaded now, so that a mistake shows here and no task waits for it.
+  const docker = new Docker(sandboxConfig().dockerHost);
+  try {
+    for (const each of [...(image ? [image] : []), ...services.map((id) => SERVICES[id].image)]) {
+      await ensureImage(docker, each);
+    }
+  } catch (error) {
+    console.error("Could not download an image:", (error as Error).message);
+    return new Response(
+      error instanceof DockerError && error.status === 403
+        ? "The Docker socket proxy does not allow images yet. Redeploy with the current Compose file."
+        : "Could not download the image. Check its name, and that it is public.",
+      { status: 400 },
+    );
+  }
+  if ((await running()).length) return busy();
+  await db.update(projects).set({ sandboxImage: image, services: [...new Set(services)] }).where(eq(projects.id, project.id));
+  // Containers are made again with the new setting. Files and service data stay.
+  const others = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.projectId, project.id));
+  const sandboxes = new Sandboxes();
+  for (const id of new Set([project.id, ...others.map((w) => w.id)])) await sandboxes.reset(id);
+  return new Response(null, { status: 204 });
+}

@@ -1,10 +1,32 @@
+# PHP, built from the official image with the extensions applications usually need.
+FROM php:8.4-cli-bookworm@sha256:eec8e51a94704052a2f2bee0eac0338b2b7c232428c0a6cc5f7d3374165de4bf AS php
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends libfreetype6-dev libicu-dev libjpeg62-turbo-dev libpng-dev libpq-dev libwebp-dev libzip-dev \
+  && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
+  && docker-php-source extract \
+  && mkdir /usr/src/php/ext/redis \
+  && curl -fsSL -o /tmp/redis.tar.gz https://github.com/phpredis/phpredis/archive/refs/tags/6.2.0.tar.gz \
+  && echo "470333b27cbf9485d36b610b81300c06491a6575f22c6801a9cefc55285ed123  /tmp/redis.tar.gz" | sha256sum -c \
+  && tar -xzf /tmp/redis.tar.gz -C /usr/src/php/ext/redis --strip-components=1 \
+  && docker-php-ext-install -j"$(nproc)" bcmath exif gd intl mysqli pcntl pdo_mysql pdo_pgsql pgsql redis zip \
+  && rm -rf /usr/local/include/php /usr/local/php /usr/local/bin/phpdbg /usr/local/bin/php-cgi
+
 FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+# The second half of the list is what PHP loads, and clients for the services a project can add.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     build-essential ca-certificates chromium-headless-shell curl fonts-liberation git python3 python3-pip python3-venv ripgrep unzip \
+    libargon2-1 libcurl4 libfreetype6 libicu72 libjpeg62-turbo libonig5 libpng16-16 libpq5 libreadline8 libsodium23 libsqlite3-0 libwebp7 libxml2 libzip4 \
+    mariadb-client postgresql-client redis-tools \
   # The browser draws without a GPU, so Mesa's drivers and LLVM (about 160 MB) can go.
   && dpkg --purge --force-depends libgl1-mesa-dri libllvm15 libz3-4 \
   && rm -rf /var/lib/apt/lists/*
+COPY --from=php /usr/local/bin/php /usr/local/bin/
+COPY --from=php /usr/local/lib/php /usr/local/lib/php
+COPY --from=php /usr/local/etc/php /usr/local/etc/php
+COPY --from=composer:2.9@sha256:b09bccd91a78fe8a9ab4b33d707b862e8fe54fec17782e32683ad2a69c46867d /usr/bin/composer /usr/local/bin/composer
+# A project with its own image takes Plenum's tools from here, so ripgrep is among them.
+RUN cp /usr/bin/rg /usr/local/bin/rg
 COPY fsop.mjs browser.mjs claude-chat.mjs /usr/local/lib/plenum/
 # The editor's code intelligence for TypeScript and Python.
 RUN npm install --prefix /usr/local/lib/plenum/ts --no-audit --no-fund typescript@7.1.2 pyright@1.1.414 && npm cache clean --force

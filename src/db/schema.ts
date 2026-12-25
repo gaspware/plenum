@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
+import type { ServiceId } from "@/lib/environment/catalog";
 import type { InstructionSettings } from "../lib/agents/instructions";
 import type { Provider } from "../lib/agents/models";
 import type { Mode } from "@/lib/commands";
@@ -196,6 +197,10 @@ export const projects = pgTable("projects", {
   coolifyApp: text(),
   /** The last run of the devcontainer.json setup commands. */
   devSetup: jsonb().$type<DevSetup>(),
+  /** The sandbox's Docker image. Null for Plenum's own. */
+  sandboxImage: text(),
+  /** Databases and the like that run beside the sandbox. */
+  services: jsonb().$type<ServiceId[]>().notNull().default([]),
   /** Containers have no direct internet, and a new website waits for the owner's approval. */
   networkAsk: boolean().notNull().default(false),
   /** Pinned projects are listed first. */

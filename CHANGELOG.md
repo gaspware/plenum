@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- PHP 8.4 with Composer and the usual extensions is in the default sandbox image, so rebuild it.
+- A project can use an image of its own: a ready-made Go, Rust, Java, .NET or Ruby one, or any from a public registry (**Settings > Image and services**).
+- A project can run PostgreSQL, MariaDB and Redis beside its sandbox.
+- An **Outputs** tab downloads what a task built.
 - Excel VBA: exported `.bas`, `.cls` and `.frm` files open as text and are saved with Windows line endings and code page, ready to import. Highlighting in the editor, a warning when a repository holds a workbook, and folder imports leave workbooks out.
 - Office Scripts: agents type-check them with `office-check` (needs the rebuilt sandbox image).
 - **Import folder** brings a local folder into a project. Likely secret files are left out.

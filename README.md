@@ -135,6 +135,10 @@ Each project runs in its own container, on its own network and workspace volume.
 
 **This deployment is for a trusted Coolify host and trusted users.** The app manages containers through Plenum's own Docker proxy (`docker-proxy/proxy.mjs`), which is required: never mount the Docker socket into the app, because that is root on the host. The proxy reads every request and its body, and allows only unprivileged sandbox containers, without host directories or host namespaces.
 
+### Images and services
+
+A project's settings can swap the sandbox image and add PostgreSQL, MariaDB or Redis on the project's own network, with `app` as user, password and database. An image of its own must be Debian or Ubuntu based and contain git; it runs as user 1000 without the browser tool, and terminal agents stay in the default image. Images come from Docker Hub, GHCR, MCR, Quay, public ECR and GitLab's registry; add others with `SANDBOX_REGISTRIES`. Each service may use 512 MB.
+
 ### Host firewall (required)
 
 Docker alone does not stop a sandbox from reaching the host, cloud metadata, or private networks. Copy `sandbox/firewall.sh` to the Docker host as `/usr/local/sbin/plenum-firewall`, make it executable, and run it at every boot with `/etc/systemd/system/plenum-firewall.service`:

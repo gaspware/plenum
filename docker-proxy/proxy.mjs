@@ -30,10 +30,16 @@ const shape = (rules, required = []) => (value) =>
 
 const notRoot = (value) => string(value) && !/^(root|0*)(:|$)/i.test(value);
 
-const mount = shape({
-  // A volume by name. No VolumeOptions: their driver settings can name a host directory.
-  Type: (v) => v === "volume", Source: ours, Target: (v) => string(v) && v.startsWith("/"), ReadOnly: bool,
+/** Plenum's tools, copied by Docker from the sandbox image and shared by projects with an image of their own. */
+const TOOLS = /^plenum-tools-(lib|bin)-[0-9a-f]{12}$/;
+
+const volumeFields = shape({
+  // A volume by name. Of VolumeOptions only NoCopy: driver settings can name a host directory.
+  Type: (v) => v === "volume", Source: (v) => ours(v) || (string(v) && TOOLS.test(v)),
+  Target: (v) => string(v) && v.startsWith("/"), ReadOnly: bool, VolumeOptions: shape({ NoCopy: bool }),
 }, ["Type", "Source", "Target"]);
+// What is shared between projects, none of them may write.
+const mount = (value) => volumeFields(value) && (!TOOLS.test(value.Source) || value.ReadOnly === true);
 
 const hostConfig = shape({
   NetworkMode: ours,

@@ -102,3 +102,19 @@ describe("docker proxy", () => {
     await expect(new Docker(`tcp://127.0.0.1:${port}`).call("GET", "/info")).rejects.toThrow("does not allow");
   });
 });
+
+describe("a project's own image and services", () => {
+  const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const tools = { Type: "volume", Source: "plenum-tools-lib-0123456789ab", Target: "/usr/local/lib/plenum", ReadOnly: true };
+  const create = (mount: object) => admit("POST", `/containers/create?name=plenum-sandbox-${id}`, JSON.stringify({
+    Image: "golang:1", HostConfig: { CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges"], Memory: 1, PidsLimit: 1, Mounts: [mount] },
+  }));
+
+  it("mounts shared tools only read-only, and takes no volume driver settings", async () => {
+    expect(await create(tools)).not.toBeNull();
+    expect(await create({ ...tools, ReadOnly: false })).toBeNull();
+    const workspace = { Type: "volume", Source: `plenum-workspace-${id}`, Target: "/workspace" };
+    expect(await create({ ...workspace, VolumeOptions: { NoCopy: true } })).not.toBeNull();
+    expect(await create({ ...workspace, VolumeOptions: { DriverConfig: { Name: "local" } } })).toBeNull();
+  });
+});
