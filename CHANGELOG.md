@@ -4,6 +4,8 @@
 
 - Agents show charts, tables, notebooks and pages in the chat. `NOTEBOOKS=1` adds Jupyter, pandas and matplotlib.
 - `HARDWARE=1` adds Arduino and ESP32 build tools, and the Outputs tab can flash a board over USB from your browser.
+- **Packages** (repository tab, Releases): publish a built package to npm or PyPI after confirming it, with a token agents never see. Releases can attach built files.
+- **Pull request checks** (project settings, off by default): speed, accessibility and security results in the pull request description. Speed and accessibility need the rebuilt sandbox image.
 - `/playtest`: an agent plays a web, desktop or Godot game and reports crashes, slow spots and dead ends.
 - `GAMES=1` adds a window view for desktop programs and games to the Preview tab, and Godot (needs the rebuilt sandbox image).
 - **Releases** (repository tab): suggests the version and notes, updates the changelog and version number, then tags and publishes.

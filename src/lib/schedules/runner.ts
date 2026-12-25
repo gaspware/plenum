@@ -19,6 +19,7 @@ import { withForge } from "@/lib/forges";
 import { github, type GitHubClient } from "@/lib/github";
 import { githubApp, type PublishClient } from "@/lib/github-app";
 import { openPullRequest, pushBranch } from "@/lib/publish";
+import { checkPullRequest } from "@/lib/quality";
 import { atCapacity, holdCheckout, notifyIdle, onIdle, RunActiveError, startRun, taskSlots } from "@/lib/runs/engine";
 import type { Workspace } from "@/lib/runs/tools";
 import { nextRun } from "@/lib/schedule/time";
@@ -209,6 +210,10 @@ export async function commitAndOpen(
   );
   await recordAudit(db, checkout, "pull_request", `${pullRequest} by ${label}`);
   await opened(pullRequest);
+  // A check that fails does not undo the pull request.
+  const number = Number(pullRequest.split("/").at(-1));
+  await checkPullRequest(db, new Sandboxes(), checkout, number)
+    .catch((error: Error) => console.error("Quality checks:", error.message));
 }
 
 /** Records how the run ended, and frees its sandbox when nothing in it would be lost. */
