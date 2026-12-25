@@ -58,6 +58,8 @@ type Props = {
   /** What the repository's forge is called. */
   forge: string;
   linked?: string;
+  /** A file to open at first, from a search result. */
+  linkedFile?: string;
   hasModels: boolean;
   /** `provider/model`, for comparing two. */
   models: string[];
@@ -72,7 +74,7 @@ type Props = {
   owner: boolean;
 };
 
-export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, hasModels, models, initialVibe, terminalAgents, networkAsk, claudeChat, terminalProject, owner }: Props) {
+export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, linkedFile, hasModels, models, initialVibe, terminalAgents, networkAsk, claudeChat, terminalProject, owner }: Props) {
   const { tasks, reload, add } = useTasks(projectId, initialTasks);
   // Undefined: a new task, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -122,6 +124,13 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
     setView("editor");
     setMobile("editor");
   }
+
+  useEffect(() => {
+    // Vibe mode has no editor. After the stored tabs are read, so that they do not replace this one.
+    const timer = setTimeout(() => linkedFile && !initialVibe && open(linkedFile));
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function toggleVibe() {
     if (terminalProject) return;

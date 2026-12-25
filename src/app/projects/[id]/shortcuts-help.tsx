@@ -12,6 +12,7 @@ const ROWS = [
   ["Split the editor", SHORTCUTS.split.label],
   ["Format the file", SHORTCUTS.format.label],
   ["Search in files", SHORTCUTS.search.label],
+  ["Search all projects", SHORTCUTS.searchAll.label],
   ["Save the file", SHORTCUTS.save.label],
   ["Close the file", SHORTCUTS.closeTab.label],
   ["Send the message", "Ctrl/⌘+Enter"],

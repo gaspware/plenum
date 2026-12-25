@@ -65,6 +65,9 @@ export function ChatSearch({ projectId, onSelect }: { projectId: string; onSelec
               </li>
             ))}
           </ul>
+          <a className="text-muted-foreground block px-1 pt-2 text-xs underline" href={`/search?q=${encodeURIComponent(wanted)}`}>
+            Search all projects
+          </a>
         </div>
       )}
     </div>
