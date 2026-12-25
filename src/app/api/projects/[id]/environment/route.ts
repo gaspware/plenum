@@ -5,8 +5,9 @@ import { imageProblem, isServiceId, SERVICES } from "@/lib/environment/catalog";
 import { ownProject } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 import { sandboxConfig } from "@/sandbox/config";
-import { Docker, DockerError } from "@/sandbox/docker";
+import { DockerError } from "@/sandbox/docker";
 import { ensureImage } from "@/sandbox/environment";
+import { dockerFor, RunnerError } from "@/sandbox/placement";
 
 /** `{ image, services }`: what the project's containers are made of. */
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/environment">) {
@@ -26,13 +27,14 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   const busy = () => new Response("Stop the running tasks first, or wait for them.", { status: 409 });
   if ((await running()).length) return busy();
   // Downloaded now, so that a mistake shows here and no task waits for it.
-  const docker = new Docker(sandboxConfig().dockerHost);
   try {
+    const docker = await dockerFor(project.id, sandboxConfig());
     for (const each of [...(image ? [image] : []), ...services.map((id) => SERVICES[id].image)]) {
       await ensureImage(docker, each);
     }
   } catch (error) {
     console.error("Could not download an image:", (error as Error).message);
+    if (error instanceof RunnerError) return new Response(error.message, { status: 409 });
     return new Response(
       error instanceof DockerError && error.status === 403
         ? "The Docker socket proxy does not allow images yet. Redeploy with the current Compose file."
