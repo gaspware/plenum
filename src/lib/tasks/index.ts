@@ -14,12 +14,16 @@ export type Task = {
   /** Works in the project's first checkout, which other tasks can share. */
   shared: boolean;
   state: "running" | "waiting" | "idle";
+  /** Set while its result is being compared with another's. */
+  compareId?: string | null;
+  model?: string;
 };
 
 export async function listTasks(db: Db, project: Project): Promise<Task[]> {
   const rows = await db.select({
     id: conversations.id, title: conversations.title, workspaceId: conversations.workspaceId,
     pending: conversations.pendingMessage, branch: workspaces.branch,
+    compareId: conversations.compareId, model: conversations.model,
   }).from(conversations)
     .leftJoin(workspaces, eq(workspaces.id, conversations.workspaceId))
     .where(eq(conversations.projectId, project.id)).orderBy(desc(conversations.createdAt));
@@ -27,7 +31,9 @@ export async function listTasks(db: Db, project: Project): Promise<Task[]> {
     .where(and(eq(runs.projectId, project.id), eq(runs.status, "running")))).map((r) => r.id));
   const queued = new Set((await db.select({ id: queuedMessages.conversationId }).from(queuedMessages)
     .where(and(eq(queuedMessages.projectId, project.id), eq(queuedMessages.held, false)))).map((r) => r.id));
-  return rows.map(({ id, title, workspaceId, pending, branch }) => ({
+  return rows.map(({ id, title, workspaceId, pending, branch, compareId, model }) => ({
+    ...(compareId && { compareId }),
+    ...(model && { model: `${model.provider}/${model.model}` }),
     id,
     title,
     branch: branch ?? project.workingBranch,

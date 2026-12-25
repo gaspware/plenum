@@ -1,5 +1,6 @@
 "use client";
 
+import { Command as CommandIcon } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -19,7 +20,9 @@ export function CommandPalette() {
 
   return (
     <>
-      <Button type="button" variant="ghost" size="sm" title={SHORTCUTS.commands.label} onClick={show}>Commands</Button>
+      <Button type="button" variant="ghost" size="sm" title={`Commands (${SHORTCUTS.commands.label})`} onClick={show}>
+        <CommandIcon aria-hidden /><span className="lg:sr-only">Commands</span>
+      </Button>
       {/* In the body: narrow screens hide the header menu that holds the button. */}
       {commands && createPortal(
         <QuickOpen

@@ -2,7 +2,9 @@ import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { InstructionSettings } from "../lib/agents/instructions";
+import type { Provider } from "../lib/agents/models";
 import type { Mode } from "@/lib/commands";
+import type { DevSetup } from "../lib/devcontainer/rules";
 import type { Kind } from "@/lib/memory/rules";
 import type { PlanStatus } from "@/lib/plans/rules";
 import type { RunStatus as ScheduleStatus } from "../lib/schedules/rules";
@@ -17,9 +19,56 @@ export const agentSlot = pgEnum("agent_slot", ["orchestrator", "scout", "builder
 
 export const users = pgTable("users", {
   id: id(),
-  githubId: bigint({ mode: "number" }).notNull().unique(),
+  /** Null for someone who has not connected GitHub. */
+  githubId: bigint({ mode: "number" }).unique(),
+  /** The GitHub username once connected, otherwise a display name. */
   login: text().notNull(),
   role: userRole().notNull().default("member"),
+  /** Lowercase. Used to sign in with a password. */
+  email: text().unique(),
+  passwordHash: text(),
+  /** Encrypted. Asked for at sign-in once `totpEnabledAt` is set. */
+  totpSecret: text(),
+  totpEnabledAt: timestamp({ withTimezone: true }),
+  /** The last accepted time step, so a code works once. */
+  totpLastStep: integer(),
+  /** Hashes of the unused two-factor recovery codes. */
+  recoveryCodes: jsonb().$type<string[]>(),
+  /** The owner invited this person by email, which lets them in whatever the allowlists say. */
+  invited: boolean().notNull().default(false),
+  createdAt: createdAt(),
+});
+
+/** GitLab and Gitea accounts that sign in as a user. They outlive the tokens in `forgeAccounts`. */
+export const identities = pgTable(
+  "identities",
+  {
+    provider: text().notNull(),
+    externalId: bigint({ mode: "number" }).notNull(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    login: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.externalId] }), unique().on(t.userId, t.provider)],
+);
+
+export const passkeys = pgTable("passkeys", {
+  /** The credential id, base64url. */
+  id: text().primaryKey(),
+  userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+  publicKey: text().notNull(),
+  counter: bigint({ mode: "number" }).notNull().default(0),
+  transports: jsonb().$type<string[]>(),
+  name: text().notNull(),
+  lastUsedAt: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** One-time links the owner makes: a new email account, or a new password for `userId`. */
+export const invites = pgTable("invites", {
+  tokenHash: text().primaryKey(),
+  email: text().notNull(),
+  userId: uuid().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
   createdAt: createdAt(),
 });
 
@@ -40,8 +89,7 @@ export const githubTokens = pgTable("github_tokens", {
 });
 
 /**
- * A GitLab or Gitea account a user connected. Sign-in stays with GitHub. Token columns are encrypted
- * with APP_ENCRYPTION_KEY.
+ * A GitLab or Gitea account a user connected. Token columns are encrypted with APP_ENCRYPTION_KEY.
  */
 export const forgeAccounts = pgTable(
   "forge_accounts",
@@ -59,13 +107,19 @@ export const forgeAccounts = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.forge] }), unique().on(t.forge, t.externalId)],
 );
 
-/** GitHub users who are not on the allowlist, waiting for or given the owner's approval. */
-export const accessRequests = pgTable("access_requests", {
-  githubId: bigint({ mode: "number" }).primaryKey(),
-  login: text().notNull(),
-  approvedAt: timestamp({ withTimezone: true }),
-  createdAt: createdAt(),
-});
+/** People who are not on an allowlist, waiting for or given the owner's approval. */
+export const accessRequests = pgTable(
+  "access_requests",
+  {
+    provider: text().notNull().default("github"),
+    /** The person's id at the provider; the column predates the other providers. */
+    externalId: bigint("github_id", { mode: "number" }).notNull(),
+    login: text().notNull(),
+    approvedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.externalId] })],
+);
 
 /** No row means every kind of alert is on, by push only. See lib/alerts. */
 export const alertSettings = pgTable("alert_settings", {
@@ -88,12 +142,39 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
   createdAt: createdAt(),
 });
 
+/** A user's Coolify instance, for one-click deploys. The token is encrypted with APP_ENCRYPTION_KEY. */
+export const coolifyConnections = pgTable("coolify_connections", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  url: text().notNull(),
+  token: text().notNull(),
+});
+
+/** Where a user's alerts also go: Slack, Discord or Telegram. See lib/chat. */
+export const chatChannels = pgTable(
+  "chat_channels",
+  {
+    /** Part of the address the service calls back. */
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: text().notNull(),
+    /** JSON with the service's credentials, encrypted with APP_ENCRYPTION_KEY. */
+    config: text().notNull(),
+    /** Whether messages carry the agent's last words, so that they can be answered. */
+    includeMessage: boolean().notNull().default(true),
+  },
+  (t) => [unique().on(t.userId, t.kind)],
+);
+
+export type ProjectKind = "plenum" | "terminal";
+
 export const projects = pgTable("projects", {
   id: id(),
   userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
   repository: text().notNull(),
   /** Where the repository lives: github, gitlab or gitea. */
   forge: text().notNull().default("github"),
+  /** "terminal": worked on with a terminal agent (Claude Code) alone, without Plenum's agents. Can be changed; nothing else depends on it. */
+  kind: text().$type<ProjectKind>().notNull().default("plenum"),
   baseBranch: text().notNull(),
   workingBranch: text().notNull(),
   /** The project's own branch, which issue mentions return to. Null in projects older than the column. */
@@ -104,11 +185,34 @@ export const projects = pgTable("projects", {
   previewCommand: text(),
   previewPort: integer(),
   instructions: jsonb().$type<InstructionSettings>().notNull().default({}),
+  /** Tried in this order when an agent's model fails. */
+  backupModels: jsonb().$type<{ provider: Provider; model: string }[]>().notNull().default([]),
   autoRepair: boolean().notNull().default(true),
+  /** Review comments on Plenum's pull requests start runs that commit and push. */
+  autopilot: boolean().notNull().default(false),
+  /** The Coolify application the Deploy button deploys. */
+  coolifyApp: text(),
+  /** The last run of the devcontainer.json setup commands. */
+  devSetup: jsonb().$type<DevSetup>(),
+  /** Containers have no direct internet, and a new website waits for the owner's approval. */
+  networkAsk: boolean().notNull().default(false),
   /** Pinned projects are listed first. */
   pinned: boolean().notNull().default(false),
   createdAt: createdAt(),
 });
+
+/** Websites a project that asks first has tried to contact, and the answer. */
+export const networkHosts = pgTable(
+  "network_hosts",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    host: text().notNull(),
+    status: text().$type<"pending" | "allowed" | "denied">().notNull().default("pending"),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.projectId, t.host)],
+);
 
 export const agentSettings = pgTable(
   "agent_settings",
@@ -140,6 +244,8 @@ export const instructionSets = pgTable("instruction_sets", {
  */
 export type PendingPull = {
   installationId: number; repositoryId: number; number: number; branch?: string; replyTo?: number;
+  /** Set when the run pushes by itself; `human` when a mention asked for it, which restarts the round count. */
+  autopilot?: { human: boolean };
 };
 
 /**
@@ -167,6 +273,10 @@ export const conversations = pgTable("conversations", {
   title: text().notNull(),
   /** Null uses the project's first checkout. */
   workspaceId: uuid().references(() => workspaces.id, { onDelete: "cascade" }),
+  /** Every agent in this conversation runs on this model instead of its own, to compare models. */
+  model: jsonb().$type<{ provider: Provider; model: string }>(),
+  /** Shared by the conversations that run one task on different models. */
+  compareId: uuid(),
   /** A message waiting for the project to be free, from a GitHub mention. */
   pendingMessage: text(),
   pendingPull: jsonb().$type<PendingPull>(),
@@ -227,6 +337,8 @@ export const threads = pgTable("threads", {
   id: id(),
   conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
   slot: text().$type<"scout" | "builder" | "reviewer">().notNull(),
+  /** The custom agent's name. Null for a built-in helper. */
+  agent: text(),
   title: text().notNull(),
   messages: jsonb().$type<unknown[]>().notNull().default([]),
   createdAt: createdAt(),
@@ -354,6 +466,21 @@ export const runs = pgTable("runs", {
   uniqueIndex("runs_running_workspace_index").on(sql`coalesce(${t.workspaceId}, ${t.projectId})`).where(sql`${t.status} = 'running'`),
 ]);
 
+/**
+ * How each run turned out, for the model scorecard. No foreign keys, like `modelUsage`: what was
+ * deleted still counts.
+ */
+export const runScores = pgTable("run_scores", {
+  runId: uuid().primaryKey(),
+  status: runStatus().notNull(),
+  /** Whether the run changed files. */
+  changed: boolean().notNull(),
+  /** Its changes were undone or discarded. */
+  dropped: boolean().notNull().default(false),
+  /** Set once a comparison it was part of is decided. */
+  won: boolean(),
+});
+
 export type ReviewFinding = {
   id: number;
   path: string;
@@ -412,7 +539,7 @@ export const accountLimits = pgTable("account_limits", {
   monthlyTokens: bigint({ mode: "number" }),
 });
 
-export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule"]);
+export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply"]);
 
 /** Kept after its project is deleted, so the project is not a foreign key. */
 export const auditEvents = pgTable(
@@ -474,6 +601,18 @@ export const ciFailures = pgTable(
   (t) => [unique().on(t.projectId, t.sha)],
 );
 
+/** Which conversation a sent chat message was about, so a reply to it finds its way back. */
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    channelId: uuid().notNull().references(() => chatChannels.id, { onDelete: "cascade" }),
+    messageId: text().notNull(),
+    conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.channelId, t.messageId] })],
+);
+
 export const webhookDeliveries = pgTable("webhook_deliveries", {
   id: text().primaryKey(),
   createdAt: createdAt(),
@@ -533,6 +672,73 @@ export const savedPrompts = pgTable(
     userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
     name: text().notNull(),
     text: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.userId, t.name)],
+);
+
+/** The user's own skills, each a SKILL.md. A repository's skills stay in the repository. */
+export const skills = pgTable(
+  "skills",
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    description: text().notNull(),
+    body: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.userId, t.name)],
+);
+
+/** People the owner shared a project with. The owner has no row. */
+export const projectMembers = pgTable(
+  "project_members",
+  {
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    role: text().$type<"viewer" | "editor">().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.userId] }), index().on(t.userId)],
+);
+
+/** For scripts and other tools. Acts as its user; only the hash of the token is kept. */
+export const apiTokens = pgTable("api_tokens", {
+  id: id(),
+  userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text().notNull(),
+  tokenHash: text().notNull().unique(),
+  lastUsedAt: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** A read-only public link to a conversation as it was when shared. Deleting the row revokes it. */
+export const shareLinks = pgTable(
+  "share_links",
+  {
+    id: id(),
+    conversationId: uuid().notNull().references(() => conversations.id, { onDelete: "cascade" }),
+    tokenHash: text().notNull().unique(),
+    /** Events after this one are not shown. */
+    lastEventId: bigint({ mode: "number" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.conversationId)],
+);
+
+/** Helpers the user defines. The orchestrator can delegate to them beside the built-in ones. */
+export const customAgents = pgTable(
+  "custom_agents",
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    description: text().notNull(),
+    instructions: text().notNull(),
+    /** Null uses the model of the built-in helper it stands in for. */
+    model: jsonb().$type<{ provider: Provider; model: string }>(),
+    tools: jsonb().$type<string[]>().notNull(),
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.userId, t.name)],

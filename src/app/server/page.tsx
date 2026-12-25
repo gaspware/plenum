@@ -4,11 +4,15 @@ import { AppHeader } from "@/components/app-header";
 import { Alert, Card, OWNER_PAGES, Page, Tabs } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
-import { approvedPeople } from "@/lib/auth/access";
+import { approvedPeople, invitedPeople } from "@/lib/auth/access";
 import { getOwner } from "@/lib/auth/current-user";
 import { allowedLogins } from "@/lib/config";
+import { FORGE_NAMES, type ForgeId } from "@/lib/forges/config";
 import { freeSpace, listCheckouts, type Checkout } from "@/lib/server/disk";
 import { runChecks } from "@/lib/server/health";
+import { availableUpdate, VERSION } from "@/lib/updates";
+
+import { Invite } from "./invite";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Server" };
@@ -61,7 +65,7 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
   if (!user) redirect("/");
   const { check, freed } = await searchParams;
   const db = getDb();
-  const [checks, checkouts, disk, people] = await Promise.all([
+  const [checks, checkouts, disk, people, invited, update] = await Promise.all([
     check !== undefined ? runChecks(db) : null,
     listCheckouts(db).catch((error: Error) => {
       console.error("Could not read disk usage:", error.message);
@@ -69,6 +73,8 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
     }),
     freeSpace(),
     approvedPeople(db, allowedLogins()),
+    invitedPeople(db),
+    availableUpdate(),
   ]);
 
   return (
@@ -76,6 +82,19 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
       <AppHeader current="/settings" login={user.login} />
       <Page title="Server" intro="The health of this installation and its disk. Only you, the owner, can see this page.">
         <Tabs label="Settings pages" current="/server" links={OWNER_PAGES} />
+        {update ? (
+          <Card className="border-warning space-y-3 text-sm">
+            <h2 id="update" className="font-semibold">Plenum {update.version} is available</h2>
+            <p className="text-muted-foreground">You run {VERSION}. Back up first, then redeploy with the new version.</p>
+            {update.notes && <pre className="max-h-80 overflow-auto font-sans whitespace-pre-wrap">{update.notes}</pre>}
+            <div className="flex flex-wrap items-center gap-3">
+              <form method="post" action="/api/backups">
+                <Button type="submit" size="sm" name="action" value="create">Back up now</Button>
+              </form>
+              <a className="underline" href={update.url} target="_blank" rel="noreferrer">Release notes</a>
+            </div>
+          </Card>
+        ) : <p className="text-muted-foreground text-sm">Plenum {VERSION}</p>}
         <Card className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-semibold">Health</h2>
@@ -97,20 +116,31 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
             </ul>
           )}
         </Card>
+        <Invite />
         <Card className="space-y-2">
-          <h2 className="font-semibold">People you approved</h2>
+          <h2 className="font-semibold">People you let in</h2>
           <p className="text-muted-foreground text-sm">
-            Removing someone signs them out and stops their scheduled runs and CI repairs. Logins in{" "}
-            <code>ALLOWED_GITHUB_LOGINS</code> are removed there instead.
+            Removing someone signs them out and stops their scheduled runs and CI repairs. Logins in an{" "}
+            <code>ALLOWED_…_LOGINS</code> variable are removed there instead.
           </p>
-          {!people.length && <p className="text-muted-foreground text-sm">Nobody.</p>}
+          {!people.length && !invited.length && <p className="text-muted-foreground text-sm">Nobody.</p>}
           <ul className="space-y-2">
             {people.map((person) => (
-              <li key={person.githubId}>
+              <li key={`${person.provider}:${person.externalId}`}>
                 <form method="post" action="/api/access" className="flex items-center justify-between gap-4 text-sm">
-                  <span className="min-w-0 break-words">{person.login}</span>
-                  <input type="hidden" name="githubId" value={person.githubId} />
+                  <span className="min-w-0 break-words">{person.login} <span className="text-muted-foreground">{FORGE_NAMES[person.provider as ForgeId]}</span></span>
+                  <input type="hidden" name="provider" value={person.provider} />
+                  <input type="hidden" name="externalId" value={person.externalId} />
                   <Button type="submit" size="sm" variant="destructive" name="action" value="revoke">Remove</Button>
+                </form>
+              </li>
+            ))}
+            {invited.map((person) => (
+              <li key={person.id}>
+                <form method="post" action="/api/access" className="flex items-center justify-between gap-4 text-sm">
+                  <span className="min-w-0 break-words">{person.email ?? person.login} <span className="text-muted-foreground">invited</span></span>
+                  <input type="hidden" name="userId" value={person.id} />
+                  <Button type="submit" size="sm" variant="destructive">Remove</Button>
                 </form>
               </li>
             ))}

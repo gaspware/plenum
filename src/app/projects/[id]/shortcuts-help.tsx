@@ -1,5 +1,6 @@
 "use client";
 
+import { Keyboard } from "lucide-react";
 import { useRef } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,9 @@ export function ShortcutsHelp() {
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <>
-      <Button type="button" variant="ghost" size="sm" className="max-sm:hidden" onClick={() => dialog.current?.showModal()}>Shortcuts</Button>
+      <Button type="button" variant="ghost" size="sm" className="max-sm:hidden" title="Keyboard shortcuts" onClick={() => dialog.current?.showModal()}>
+        <Keyboard aria-hidden /><span className="lg:sr-only">Shortcuts</span>
+      </Button>
       <dialog
         ref={dialog} aria-labelledby="shortcuts-title"
         className="bg-popover text-popover-foreground m-auto w-[min(24rem,92vw)] rounded-lg border p-4 backdrop:bg-black/40"

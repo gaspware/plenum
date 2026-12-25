@@ -15,11 +15,17 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   const db = getDb();
   const project = user && (await findOwnProject(db, (await params).id, user.id));
   if (!project) return new Response("Not found", { status: 404 });
-  const settings = parseSettings(await request.formData());
+  const form = await request.formData();
+  if (project.kind === "terminal") {
+    const testCommand = String(form.get("testCommand") ?? "").trim().slice(0, 1000) || null;
+    await db.update(projects).set({ testCommand }).where(eq(projects.id, project.id));
+    return NextResponse.redirect(appUrl(`/projects/${project.id}/settings?saved`), 303);
+  }
+  const settings = parseSettings(form);
   if (!settings) return new Response("Invalid settings", { status: 400 });
   for (const slot of settings.slots) await saveAgentSlot(db, project.id, slot);
   await saveLimits(db, project.id, settings.limits);
-  const { testCommand, instructions, autoRepair } = settings;
-  await db.update(projects).set({ testCommand, instructions, autoRepair }).where(eq(projects.id, project.id));
+  const { testCommand, instructions, autoRepair, autopilot, backupModels } = settings;
+  await db.update(projects).set({ testCommand, instructions, autoRepair, autopilot, backupModels }).where(eq(projects.id, project.id));
   return NextResponse.redirect(appUrl(`/projects/${project.id}/settings?saved`), 303);
 }

@@ -87,7 +87,7 @@ export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted, onRen
   }
 
   return (
-    <div className="relative border-b">
+    <div className="bg-card relative border-b">
       <div className="flex items-center gap-2 px-2 py-1.5">
         <Button type="button" size="sm" variant={selected ? "outline" : "default"} onClick={() => onSelect(undefined)}>
           <Plus aria-hidden />
@@ -101,7 +101,7 @@ export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted, onRen
               aria-current={t.id === selected || undefined} onClick={() => onSelect(t.id)}
               className={cn(
                 "flex max-w-56 shrink-0 items-center gap-2 rounded-md border border-transparent px-2 py-1 text-sm",
-                "hover:bg-muted aria-current:border-border aria-current:bg-muted aria-current:font-medium",
+                "hover:bg-muted aria-current:border-primary/30 aria-current:bg-primary/10 aria-current:font-medium",
               )}
             >
               <span aria-hidden className={cn("size-2 shrink-0 rounded-full", STATE[t.state].dot)} />

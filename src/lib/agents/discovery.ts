@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 
 import type { Db } from "@/db";
 
@@ -127,7 +126,7 @@ export async function providerModels(
 ): Promise<Discovery> {
   // Listed by the page on the user's PC, never fetched or cached here.
   if (isLocalProvider(provider)) return typed.length ? { ok: true, models: typed } : { ok: false, reason: "no-key" };
-  const id = `${provider}:${createHash("sha256").update(JSON.stringify([apiKey, baseUrl])).digest("hex")}`;
+  const id = JSON.stringify([provider, apiKey, baseUrl]); // In memory only, so not hashed.
   const hit = cache.get(id);
   let result = !refresh && hit && hit.expires > Date.now() ? hit.result : undefined;
   if (!result) {

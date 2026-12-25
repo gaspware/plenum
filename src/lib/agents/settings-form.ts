@@ -1,12 +1,26 @@
 import type { Limits } from "./budget";
 import { parseInstructions, type InstructionSettings } from "./instructions";
-import { EFFORTS, isProvider, modelOptions, SLOTS } from "./models";
+import { EFFORTS, isProvider, modelOptions, SLOTS, type Target } from "./models";
 import type { AgentSlot } from "./slots";
+
+export const MAX_BACKUPS = 5;
+
+/** One `provider/model` per line. The model's own name may contain slashes. Null if a line is not that. */
+export function parseBackups(value: string): Target[] | null {
+  const lines = value.split("\n").map((line) => line.trim()).filter(Boolean);
+  const targets = lines.map((line) => {
+    const [provider, ...rest] = line.split("/");
+    const model = rest.join("/");
+    return isProvider(provider) && model && model.length <= 200 ? { provider, model } : null;
+  });
+  return lines.length <= MAX_BACKUPS && targets.every((t) => t !== null) ? targets : null;
+}
 
 /** The project settings form, validated. Null if anything is out of range. */
 export function parseSettings(
   form: FormData,
-): { slots: AgentSlot[]; limits: Limits; testCommand: string | null; instructions: InstructionSettings; autoRepair: boolean } | null {
+): { slots: AgentSlot[]; limits: Limits; testCommand: string | null; instructions: InstructionSettings; autoRepair: boolean; autopilot: boolean;
+    backupModels: Target[] } | null {
   let valid = true;
   const text = (name: string) => {
     const value = String(form.get(name) ?? "").trim();
@@ -49,6 +63,11 @@ export function parseSettings(
   const testCommand = String(form.get("testCommand") ?? "").trim() || null;
   valid &&= (testCommand?.length ?? 0) <= 1000;
   const instructions = parseInstructions(form);
-  const autoRepair = form.get("autoRepair") === "on";
-  return valid && instructions ? { slots, limits, testCommand, instructions, autoRepair } : null;
+  const backupModels = parseBackups(String(form.get("backupModels") ?? ""));
+  valid &&= backupModels !== null;
+  const autopilot = form.get("autopilot") === "on";
+  // Autopilot covers failing checks too.
+  const autoRepair = autopilot || form.get("autoRepair") === "on";
+  return valid && instructions && backupModels
+    ? { slots, limits, testCommand, instructions, autoRepair, autopilot, backupModels } : null;
 }

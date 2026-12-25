@@ -12,13 +12,16 @@ import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { repoMap } from "@/lib/agents/repo-map";
+import { listCustomAgents } from "@/lib/custom-agents";
 import { redact } from "@/lib/agents/redact";
+import { COMMANDS, type CommandSpec } from "@/lib/commands";
 import { listFiles } from "@/lib/files";
 import { LocalUnavailableError } from "@/lib/local/relay";
 import { openMcp } from "@/lib/mcp";
 import { notePrompt } from "@/lib/memory";
 import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
 import { MAX_IMAGES } from "@/lib/images/shared";
+import { loadSkills } from "@/lib/skills";
 import { findMentions, MAX_MENTIONS } from "@/lib/ui/file-mentions";
 import { projectEnv } from "@/lib/variables";
 import { recordAudit } from "@/lib/audit";
@@ -31,8 +34,10 @@ import { markBusy } from "@/sandbox/limit";
 import { newTeam, runLead, type RunContext } from "./agent";
 import { closeCheckpoint, takeCheckpoint } from "./checkpoints";
 import { emit } from "./events";
+import { recordProof } from "./proof";
 import { waitNotice } from "./waiting";
 import { hasWaiting, holdQueued, takeSteering } from "./followups";
+import { scoreRun } from "@/lib/scorecard";
 import { appendHistory, compactHistory, loadHistory } from "./history";
 import type { Mode, Workspace } from "./tools";
 
@@ -125,6 +130,13 @@ export async function findConversation(db: Db, projectId: string, id?: string) {
   return row;
 }
 
+export class TerminalProjectError extends Error {
+  constructor() {
+    super("This is a terminal project. Plenum's agents do not run in it.");
+    this.name = "TerminalProjectError";
+  }
+}
+
 /** Stores the message and runs the agents in the background. `done` settles when the run ends. */
 export async function startRun(
   deps: RunDeps,
@@ -145,6 +157,8 @@ export async function startRun(
 ) {
   const { db, sandbox = new Sandboxes(), client } = deps;
   const { projectId, userId, mode = "implement" } = input;
+  const [target] = await db.select({ kind: projects.kind }).from(projects).where(eq(projects.id, projectId));
+  if (target?.kind === "terminal") throw new TerminalProjectError();
   const message = redact((await projectEnv(db, projectId)).scrub(input.message));
   const existing = input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined;
   const workspaceId = existing ? existing.workspaceId
@@ -165,7 +179,7 @@ export async function startRun(
       db, sandbox, client, projectId, workspace, userId, mode, settings: project.instructions,
       runId: run.id, conversationId: conversation.id, signal: controller.signal, saves: { count: 0 },
       steer: () => steer(context), steered: [], delivered: 0, team: newTeam(), planId: input.planId,
-      unattended: deps.unattended ?? deps.quiet,
+      unattended: deps.unattended ?? deps.quiet, model: conversation.model ?? undefined,
     };
     const attached = [
       ...(await findImages(db, conversation.id, input.imageIds ?? [])),
@@ -200,16 +214,21 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     signal.throwIfAborted();
     await sandbox.ensure(workspace);
     if (context.planId) await updatePlan(db, projectId, context.planId, { status: "building", doneSteps: [] });
-    // Commands cannot change files.
-    if (context.mode === "implement") {
+    // Most commands cannot change files; one with a shell could.
+    if (context.mode === "implement" || (COMMANDS[context.mode] as CommandSpec).runs) {
       checkpoint = await takeCheckpoint(sandbox, workspace, runId).catch((error: Error) => {
         console.error("No checkpoint for this run:", error.message);
         return undefined;
       });
       // Stored now, so that a run cut off by a restart can still be undone.
-      if (checkpoint) await db.update(runs).set({ checkpoint }).where(eq(runs.id, runId));
+      if (checkpoint) {
+        await db.update(runs).set({ checkpoint }).where(eq(runs.id, runId));
+        context.steps = { count: 0 };
+      }
     }
-    const summarizer = { projectId, userId, runId, slot: "orchestrator" as const, abortSignal: signal, onWait: waitNotice(context) };
+    const summarizer = { projectId, userId, runId, slot: "orchestrator" as const, abortSignal: signal, onWait: waitNotice(context),
+      target: context.model, pinned: Boolean(context.model),
+    };
     if (await compactHistory(db, conversationId, summarizer, context.client)) {
       await emit(db, conversationId, { type: "notice", text: "Older messages were summarized to save tokens." });
     }
@@ -221,6 +240,8 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     context.repoFile = await loadRepoFile(sandbox, workspace);
     context.repoMap = await loadRepoMap(context);
     context.notes = await notePrompt(db, projectId);
+    context.skills = await loadSkills(db, sandbox, workspace, userId);
+    context.customAgents = await listCustomAgents(db, userId);
     context.mcp = await openMcp(db, projectId);
     await runLead(context, await loadHistory(db, conversationId));
     signal.throwIfAborted();
@@ -239,7 +260,10 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   // Kept for the next run if this one ended before the orchestrator read them.
   const unread = context.steered.slice(context.delivered);
   if (unread.length) await appendHistory(db, conversationId, unread);
-  if (checkpoint) await recordChanges(context, checkpoint);
+  const files = checkpoint ? await recordChanges(context, checkpoint) : 0;
+  await scoreRun(db, runId, status, files > 0);
+  // Still running, so Stop also ends the tests.
+  if (status === "done" && !context.team.savedPlan) await recordProof(context, files);
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
   // A plan waits for approval, so nothing should run over it.
@@ -286,10 +310,12 @@ async function recordChanges({ db, sandbox, workspace, runId, conversationId }: 
   try {
     const { checkpoint, files } = await closeCheckpoint(sandbox, workspace, runId, before);
     await db.update(runs).set({ checkpoint: files.length ? checkpoint : null }).where(eq(runs.id, runId));
-    if (!files.length) return;
+    if (!files.length) return 0;
     await emit(db, conversationId, { type: "changes", runId, files: files.slice(0, MAX_LISTED_FILES), total: files.length });
+    return files.length;
   } catch (error) {
     console.error("Could not record the run's changes:", (error as Error).message);
+    return 0;
   }
 }
 

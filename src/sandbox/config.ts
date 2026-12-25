@@ -1,3 +1,5 @@
+import { AGENT_IDS, type AgentId } from "@/lib/terminal/agents";
+
 function positive(value: string | undefined, fallback: number) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : fallback;
@@ -15,6 +17,12 @@ export function sandboxConfig(env: Record<string, string | undefined> = process.
     // The socket proxy drops a silent connection after 10 minutes.
     commandTimeoutSeconds: Math.min(positive(env.SANDBOX_COMMAND_TIMEOUT_SECONDS, 600), 600),
   };
+}
+
+/** The terminal agents this server offers: CLAUDE_CODE=1, and the others named in TERMINAL_AGENTS. */
+export function enabledAgents(env: Record<string, string | undefined> = process.env): AgentId[] {
+  const named = (env.TERMINAL_AGENTS ?? "").toLowerCase().split(/[\s,]+/);
+  return AGENT_IDS.filter((id) => (id === "claude" ? env.CLAUDE_CODE === "1" : named.includes(id)));
 }
 
 /** Claude Code is off unless the operator builds it into the sandbox image with CLAUDE_CODE=1. */

@@ -11,7 +11,7 @@ const failed = (error: unknown) => {
 };
 
 export async function GET(request: Request, { params }: Context) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   try {
     const testCommand = await openTestCommand(own.db, new Sandboxes(), own.project);

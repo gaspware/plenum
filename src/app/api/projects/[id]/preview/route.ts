@@ -14,7 +14,7 @@ const failed = (error: unknown) => {
 };
 
 export async function GET(request: Request, { params }: Context) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const config = previewConfig();
   if ("problem" in config) return Response.json({ problem: config.problem });
@@ -31,7 +31,7 @@ export async function GET(request: Request, { params }: Context) {
 }
 
 export async function POST(request: Request, { params }: Context) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   try {

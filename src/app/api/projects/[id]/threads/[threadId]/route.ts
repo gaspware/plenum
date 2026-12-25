@@ -7,7 +7,7 @@ import { projectEnv } from "@/lib/variables";
 /** Stops a working thread, or passes it a message for its next step. */
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/threads/[threadId]">) {
   const { id, threadId } = await params;
-  const own = await ownProject(id);
+  const own = await ownProject(id, "editor");
   const body = await request.json().catch(() => null);
   const conversationId = typeof body?.conversationId === "string" ? body.conversationId : "";
   if (!own || !(await findConversation(own.db, own.project.id, conversationId))) {

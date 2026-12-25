@@ -4,12 +4,14 @@ import { getDb } from "@/db";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { appUrl } from "@/lib/config";
+import { runSetup } from "@/lib/devcontainer";
 import { withForge } from "@/lib/forges";
 import { isOtherForge, type ForgeId } from "@/lib/forges/config";
 import { addHook } from "@/lib/forges/hooks";
 import { github, GitHubAuthError } from "@/lib/github";
 import { githubApp, GitHubConfigError } from "@/lib/github-app";
 import { createProject, ProjectError } from "@/lib/projects/create";
+import { newProjectKind } from "@/lib/projects/kind";
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 
@@ -26,10 +28,12 @@ export async function POST(request: Request) {
     // Ignored when an existing branch is picked.
     newBranch: text(form, "branch") ? "" : text(form, "newBranch"),
     from: text(form, "from"),
+    kind: newProjectKind(form.get("kind")),
   };
   try {
     const project = await createProject(withForge({ db: getDb(), github, app: githubApp }, forge, user.id), user.id, input);
     addHook(getDb(), project);
+    void runSetup(getDb(), project.id);
   } catch (error) {
     let code: string;
     if (error instanceof ProjectError) code = error.code;

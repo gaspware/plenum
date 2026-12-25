@@ -6,7 +6,7 @@ import { ArrowLeft, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { StoredEvent, ThreadStatus } from "@/lib/runs/events";
 
-export type Thread = { id: string; title: string; slot: string; status: ThreadStatus };
+export type Thread = { id: string; title: string; slot: string; agent?: string; status: ThreadStatus };
 
 const STATES: Record<ThreadStatus, string> = {
   working: "working", needs_you: "needs you", done: "done", failed: "failed", stopped: "stopped",
@@ -18,7 +18,7 @@ export function threadsOf(events: StoredEvent[], running: boolean) {
   for (const e of events) {
     if (e.type !== "thread") continue;
     const status = e.status === "working" && !running ? "stopped" : e.status;
-    found.set(e.threadId, { id: e.threadId, title: e.title, slot: e.slot, status });
+    found.set(e.threadId, { id: e.threadId, title: e.title, slot: e.slot, agent: e.agent, status });
   }
   return found;
 }
@@ -34,7 +34,7 @@ export function ThreadRow({ thread, onOpen }: { thread: Thread; onOpen: (id: str
       type="button" onClick={() => onOpen(thread.id)}
       className="hover:bg-muted flex min-h-11 w-full items-center gap-2 rounded-md border px-3 py-1.5 text-left text-sm lg:min-h-8"
     >
-      <span className="shrink-0 font-medium capitalize">{thread.slot}</span>
+      <span className="shrink-0 font-medium capitalize">{thread.agent ?? thread.slot}</span>
       <span className="truncate">{thread.title}</span>
       <span className={`ml-auto shrink-0 text-xs ${color(thread.status)} ${thread.status === "working" ? "animate-pulse" : ""}`}>
         {STATES[thread.status]}

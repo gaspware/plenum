@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.1.0 (2026-12-25)
+
+- A model scorecard on **Usage** shows which models' changes you keep, and what each kept change cost.
+- **Replay** steps through what the agents did in a task, and can restart from any step with the files as they were.
+- Reset a forgotten password: by email when SMTP is set, or with `node reset-password.mjs` on the server.
+- Deploy a project to Coolify from its settings, with status, deployment logs and the app log.
+- Alerts can also go to Telegram, Slack or Discord, and replying there sends your answer to the agent (`approve` builds a waiting plan).
+- The setup commands and environment in `devcontainer.json` run in each new checkout.
+- Sign in with GitHub, GitLab, Gitea or email, and with passkeys. Two-factor codes with recovery codes. The owner invites people by email.
+- A setup guide for the owner: account, model key, code host and server checks.
+- The GitHub App is now optional, and GitHub accounts and access carry over.
+- The owner is told when a newer release is published, with its notes and a backup button. `UPDATE_CHECK=off` turns the check off.
+- A new repository can start from a template: static site, React, Next.js, Express or FastAPI.
+- GitHub projects list Dependabot alerts under **Security**, and can fix one in a task that opens a pull request. Needs the Dependabot alerts (read) permission on the GitHub App.
+- `/debug` reproduces a bug and proposes a fix as a plan; `/suggest` proposes improvements.
+- Skills: `SKILL.md` files from the repository (`.claude/skills`, `.agents/skills`) or your account settings, loaded only when an agent needs one.
+- Backup models per project for when a model is down or rate-limited.
+- Lower token use: old tool results are trimmed and unchanged files are not sent twice.
+- Share a project with others on the server as viewers or editors.
+- API tokens, and an API to start, follow and stop tasks from scripts.
+- Share a conversation with a read-only link you can revoke.
+- Custom agents: your own helpers, each with instructions, a model and tools.
+- Branch a conversation from any message, and keep the original.
+- A refreshed interface: new colours and controls, a bottom tab bar on phones, project cards, folded model providers and a cleaner workspace and chat.
+- Compare two models on one task and keep the better result.
+- With `CLAUDE_CODE=1`, a terminal project type (runs Claude Code): the terminal beside the files and editor, without Plenum's agents or a model key. Switchable in project settings.
+- Click to change: pick an element in the live preview and say what to change.
+- Proof of work: after a run changes files, the project's test command runs and the chat shows the result, screenshots and cost. Pull requests get a summary.
+- Voice input also in the Claude Code chat and the click-to-change box.
+- Pull request autopilot: review comments on Plenum's pull requests are fixed and pushed. Off by default per project.
+- More terminal agents with `TERMINAL_AGENTS`: Codex, Mistral Vibe, OpenCode and GitHub Copilot CLI.
+- **Ask before new websites**, per project: the sandbox reaches only what you allow.
+- Fixed: the workspace failed to open over plain http on any address but `localhost`.
+
+Upgrading from 1.0.0: back up first and deploy with the new compose file. To use **Ask before new websites**, copy the new `sandbox/firewall.sh` to the host and run it again.
+
 ## 1.0.0 (2026-12-23)
 
 First release for others to install, under the AGPL-3.0 license.

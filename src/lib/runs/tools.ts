@@ -2,7 +2,7 @@
 import { jsonSchema, tool, type ToolSet } from "ai";
 
 import type { Slot } from "@/lib/agents/models";
-import { COMMANDS, type Mode } from "@/lib/commands";
+import { COMMANDS, type CommandSpec, type Mode } from "@/lib/commands";
 import { fileWindow, headTail } from "@/lib/agents/truncate";
 import type { ProjectEnv } from "@/lib/variables";
 import { fileVersion, type Sandboxes } from "@/sandbox";
@@ -60,17 +60,20 @@ export const TOOLS: Record<Slot, ToolName[]> = {
 
 export type { Mode };
 
+export const pickTools = (names: readonly string[]): ToolSet =>
+  Object.fromEntries(Object.entries(DEFINITIONS).filter(([name]) => names.includes(name)));
+
 /** All a sub-agent gets under a command. Builder is not available at all. */
 const READ_TOOLS: ToolName[] = ["list", "read", "search", "git_status"];
 export const subagents = (mode: Mode): SubagentSlot[] =>
   mode === "implement" ? ["scout", "builder", "reviewer"] : COMMANDS[mode].helpers;
 
-function orchestratorTools(mode: Mode, hasImages: boolean, buildingPlan: boolean): ToolSet {
+function orchestratorTools(mode: Mode, hasImages: boolean, buildingPlan: boolean, custom: string[]): ToolSet {
   const delegate = define(
     "Start a helper on a task in its own thread. It sees only the task, so include all it needs. Its report arrives " +
       "later as a message.",
     {
-      agent: { type: "string", enum: subagents(mode) },
+      agent: { type: "string", enum: [...subagents(mode), ...(mode === "implement" ? custom : [])] },
       title: { type: "string", description: "A few words naming the piece of work." },
       task: string,
       thread: { type: "string", description: "An earlier thread's id, to follow up with the same helper." },
@@ -87,10 +90,14 @@ function orchestratorTools(mode: Mode, hasImages: boolean, buildingPlan: boolean
 }
 
 /** The tools an agent is offered, and the only ones the server runs for it. */
-export function toolSet(slot: Slot, mode: Mode, hasImages = false, buildingPlan = false): ToolSet {
-  if (slot === "orchestrator") return orchestratorTools(mode, hasImages, buildingPlan);
+export function toolSet(
+  slot: Slot, mode: Mode, hasImages = false, buildingPlan = false, custom: string[] = [],
+): ToolSet {
+  if (slot === "orchestrator") return orchestratorTools(mode, hasImages, buildingPlan, custom);
   if (mode === "implement") return Object.fromEntries(TOOLS[slot].map((name) => [name, DEFINITIONS[name]]));
   if (!subagents(mode).includes(slot)) return {};
+  const command: CommandSpec = COMMANDS[mode];
+  if (slot === "reviewer" && command.runs) return Object.fromEntries(TOOLS.reviewer.map((name) => [name, DEFINITIONS[name]]));
   return Object.fromEntries(READ_TOOLS.map((name) => [name, DEFINITIONS[name]]));
 }
 

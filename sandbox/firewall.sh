@@ -5,6 +5,10 @@ set -eu
 
 iptables -N PLENUM-SANDBOX 2>/dev/null || true
 iptables -F PLENUM-SANDBOX
+# Between containers on one sandbox network: a sandbox and the egress proxy, where a project asks first.
+# A host without the module must still get the rules below.
+iptables -A PLENUM-SANDBOX -m physdev --physdev-is-bridged -j RETURN ||
+  echo "No physdev match: projects that ask before new websites may not reach the egress service." >&2
 # Private, carrier-grade NAT, link-local (cloud metadata), and reserved ranges.
 for range in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 \
   192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4; do

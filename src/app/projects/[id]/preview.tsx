@@ -1,14 +1,17 @@
 "use client";
 
-import { ExternalLink, Monitor, RotateCw, ScrollText, Smartphone, Square, Tablet, ArrowLeft, ArrowRight } from "lucide-react";
+import { ExternalLink, Monitor, RotateCw, ScrollText, Smartphone, Square, SquareMousePointer, Tablet, ArrowLeft, ArrowRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ASK_AI } from "@/lib/files/signals";
+import { changeRequest, readPicked, type Picked } from "@/lib/preview/pick";
 import type { PreviewState } from "@/lib/preview/process";
 import { problem } from "@/lib/ui/problem";
 import { useStored, writeStored } from "@/lib/ui/stored";
 import { cn } from "@/lib/utils";
 import { scoped } from "@/lib/ui/scope";
+import { VoiceButton } from "./voice";
 
 type Status = { problem?: string; origin?: string; state?: PreviewState; log?: string; command?: string; port?: number };
 
@@ -20,7 +23,9 @@ const DEVICES = [
 
 const input = "bg-background min-w-0 rounded-md border px-2 py-1 text-sm";
 
-export function Preview({ projectId, scope, active }: { projectId: string; scope: string; active: boolean }) {
+type Props = { projectId: string; scope: string; active: boolean; canAsk: boolean };
+
+export function Preview({ projectId, scope, active, canAsk }: Props) {
   const url = scoped(`/api/projects/${projectId}/preview`, scope);
   const [status, setStatus] = useState<Status>();
   const [error, setError] = useState("");
@@ -33,6 +38,11 @@ export function Preview({ projectId, scope, active }: { projectId: string; scope
   const [typed, setTyped] = useState<string>();
   /** A new number loads the frame again, at `from`. */
   const [frame, setFrame] = useState({ key: 0, from: "/" });
+  /** `picking` waits for a click in the preview; then `picked` waits for the user's words. */
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<{ element: Picked; path: string }>();
+  const [wanted, setWanted] = useState("");
+  const [sent, setSent] = useState(false);
   const iframe = useRef<HTMLIFrameElement>(null);
   const device = useStored<string>("plenum:preview:device", "desktop");
   const state = status?.state;
@@ -58,10 +68,17 @@ export function Preview({ projectId, scope, active }: { projectId: string; scope
     function receive(event: MessageEvent) {
       if (event.source !== iframe.current?.contentWindow || event.origin !== status?.origin) return;
       if (event.data?.plenum === "location" && typeof event.data.path === "string") setPath(event.data.path);
+      if (!picking) return;
+      if (event.data?.plenum === "pick-cancelled") setPicking(false);
+      const element = event.data?.plenum === "picked" && readPicked(event.data.element);
+      if (element) {
+        setPicked({ element, path });
+        setPicking(false);
+      }
     }
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [status?.origin]);
+  }, [status?.origin, picking, path]);
 
   async function act(body: object) {
     setBusy(true);
@@ -84,9 +101,23 @@ export function Preview({ projectId, scope, active }: { projectId: string; scope
     event?.preventDefault();
     void act({ action: "start", command: commandValue, port: Number(portValue) });
   };
-  const send = (plenum: "back" | "forward" | "reload") =>
+  const send = (plenum: "back" | "forward" | "reload" | "pick" | "pick-cancel") =>
     status?.origin && iframe.current?.contentWindow?.postMessage({ plenum }, status.origin);
   const reload = () => setFrame((f) => ({ key: f.key + 1, from: path }));
+  function pick() {
+    send(picking ? "pick-cancel" : "pick");
+    setPicking(!picking);
+    setPicked(undefined);
+    setSent(false);
+  }
+  function ask(event: FormEvent) {
+    event.preventDefault();
+    if (!picked || !wanted.trim()) return;
+    window.dispatchEvent(new CustomEvent(ASK_AI, { detail: changeRequest(wanted, picked.path, picked.element) }));
+    setPicked(undefined);
+    setWanted("");
+    setSent(true);
+  }
   function go(event: FormEvent) {
     event.preventDefault();
     const next = `/${(typed ?? path).replace(/^\/+/, "")}`;
@@ -126,6 +157,9 @@ export function Preview({ projectId, scope, active }: { projectId: string; scope
             <input aria-label="Path" spellCheck={false} className={cn(input, "flex-1 font-mono")} value={typed ?? path}
               onChange={(e) => setTyped(e.target.value)} onBlur={() => setTyped(undefined)} />
           </form>
+          {canAsk && (
+            <Button type="button" variant={picking ? "secondary" : "ghost"} size="icon" className="size-8" aria-label="Click to change" title="Click to change: pick something in the app and say what to change" aria-pressed={picking} disabled={!live} onClick={pick}><SquareMousePointer /></Button>
+          )}
           <div role="group" aria-label="Preview width" className="hidden sm:flex">
             {DEVICES.map(({ name, label, Icon }) => (
               <Button key={name} type="button" variant={device === name ? "secondary" : "ghost"} size="icon" className="size-8"
@@ -161,10 +195,26 @@ export function Preview({ projectId, scope, active }: { projectId: string; scope
           <button type="button" className="underline" onClick={() => setEditing(!editing)}>Change command or port</button>
         </p>
       )}
+      {live && picking && <p role="status" className="text-muted-foreground text-sm">Click what you want to change. Escape cancels.</p>}
+      {live && sent && <p role="status" className="text-muted-foreground text-sm">Sent. Follow it in the chat.</p>}
+      {live && picked && (
+        <form onSubmit={ask} className="bg-card space-y-1 rounded-md border p-2 text-sm">
+          <p className="text-muted-foreground truncate font-mono text-xs" title={picked.element.selector}>
+            {picked.element.selector}{picked.element.text && ` “${picked.element.text}”`}
+          </p>
+          <div className="flex items-center gap-1">
+            <input autoFocus aria-label="What should change?" placeholder="What should change?" className={cn(input, "flex-1")} value={wanted}
+              onChange={(e) => setWanted(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setPicked(undefined)} />
+            <VoiceButton onText={(text) => setWanted(wanted.trim() ? `${wanted.trimEnd()} ${text}` : text)} onError={setError} />
+            <Button type="submit" size="sm" disabled={!wanted.trim()}>Send</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setPicked(undefined)}>Cancel</Button>
+          </div>
+        </form>
+      )}
       {live && (
         <div className="bg-muted/40 flex min-h-0 flex-1 justify-center overflow-auto rounded-md border">
           <iframe
-            key={frame.key} ref={iframe} title="App preview" style={{ width }} className="h-full max-w-full shrink-0 bg-white"
+            key={frame.key} ref={iframe} title="App preview" onLoad={() => setPicking(false)} style={{ width }} className="h-full max-w-full shrink-0 bg-white"
             src={scoped(`/api/projects/${projectId}/preview/open?path=${encodeURIComponent(frame.from)}`, scope)}
             // Another origin, so same-origin here means the app's own. No top navigation.
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"

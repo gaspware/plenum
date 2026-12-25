@@ -2,14 +2,17 @@ import { recordAudit } from "@/lib/audit";
 import { getUserToken, ReauthRequiredError } from "@/lib/auth/tokens";
 import { ChangesError, commitAuthor } from "@/lib/changes";
 import { withForge } from "@/lib/forges";
+import { isOtherForge } from "@/lib/forges/config";
 import { github } from "@/lib/github";
 import { githubApp, GitHubConfigError, GitHubRequestError } from "@/lib/github-app";
 import { branchStatus, describeWork, openPullRequest, pushBranch, startFresh, updateBranch } from "@/lib/publish";
 import { writeText } from "@/lib/publish-text";
 import { dropCheckpoints } from "@/lib/runs/checkpoints";
 import { startFromIssue } from "@/lib/issues/start";
-import { isRunActive, RunActiveError } from "@/lib/runs/engine";
+import { isRunActive, TerminalProjectError, RunActiveError } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
+import { listAlerts } from "@/lib/security/alerts";
+import { startFix } from "@/lib/security/fix";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import { Sandboxes } from "@/sandbox";
 
@@ -23,10 +26,10 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   const title = typeof body?.title === "string" ? body.title.trim() : "";
   const description = typeof body?.body === "string" ? body.body : "";
 
-  if (!["status", "update", "push", "pull-request", "fresh", "suggest", "start", "issues"].includes(action)) {
+  if (!["status", "update", "push", "pull-request", "fresh", "suggest", "start", "issues", "fix-alert"].includes(action)) {
     return new Response("Invalid action", { status: 400 });
   }
-  if (["push", "pull-request", "fresh"].includes(action) && !confirmed) {
+  if (["push", "pull-request", "fresh", "fix-alert"].includes(action) && !confirmed) {
     return new Response("Confirmation required", { status: 400 });
   }
   if (action === "pull-request" && (!title || title.length > 256 || description.length > 60_000)) {
@@ -51,6 +54,14 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     if (action === "issues") {
       const token = await getUserToken(db, user.id, forge.github);
       return Response.json(await forge.app.listIssues!(token, project.repository));
+    }
+    if (action === "fix-alert") {
+      if (isOtherForge(project.forge)) return new Response("Invalid action", { status: 400 });
+      const token = await getUserToken(db, user.id, forge.github);
+      // Read again: what the agents are told never comes from the browser.
+      const alert = (await listAlerts({ token, repository: project.repository })).find((a) => a.id === body.alert);
+      if (!alert) return new Response("That alert is no longer open.", { status: 409 });
+      return Response.json(await startFix(deps, project, alert), { status: 202 });
     }
     if (action === "status") return Response.json(await branchStatus(deps, project, body.fetch !== false));
     if (action === "suggest") {
@@ -81,7 +92,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   } catch (error) {
     if (error instanceof ReauthRequiredError) return new Response(error.message, { status: 401 });
     if (error instanceof GitHubConfigError) return new Response(error.message, { status: 500 });
-    if (error instanceof RunActiveError || error instanceof GitHubRequestError) {
+    if (error instanceof RunActiveError || error instanceof TerminalProjectError || error instanceof GitHubRequestError) {
       return new Response(error.message, { status: 409 });
     }
     if (error instanceof MissingKeyError || error instanceof ProviderError) {

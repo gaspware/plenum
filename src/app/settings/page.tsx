@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
@@ -9,13 +10,22 @@ import { PROBLEMS, PROVIDER_INFO } from "@/lib/agents/providers";
 import { getCredential } from "@/lib/agents/keys";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { isLocalProvider } from "@/lib/local/shared";
+import { listApiTokens } from "@/lib/api-tokens";
+import { appUrl } from "@/lib/config";
 
-import { claudeConfig } from "@/sandbox/config";
+import { cn } from "@/lib/utils";
+import { AGENTS } from "@/lib/terminal/agents";
+import { enabledAgents } from "@/sandbox/config";
 
+import { ApiTokens } from "./api-tokens";
 import { Alerts } from "./alerts";
+import { Chat } from "./chat";
+import { Coolify } from "./coolify";
 import { Forges } from "./forges";
 import { LocalModels } from "./local-models";
 import { Prompts } from "./prompts";
+import { CustomAgents } from "./agents";
+import { Skills } from "./skills";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
@@ -25,7 +35,7 @@ const SOURCES = { yours: "Your key", instance: "Server key" };
 export default async function AccountSettings({ searchParams }: PageProps<"/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const { check, saved, removed, error, alerts, claude, prompt, connected, failed } = await searchParams;
+  const { check, saved, removed, error, alerts, claude, prompt, skill, agent, connected, failed, chat, coolify } = await searchParams;
   const providers = await discoverModels(getDb(), user.id, { refresh: check !== undefined });
   const total = countModels(providers);
   const endpoint = await getCredential(getDb(), user.id, "openai-compatible");
@@ -50,81 +60,118 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             {total} {total === 1 ? "model" : "models"} available. <a className="underline" href="/settings?check">Check again</a>
           </p>
         )}
-        {providers.filter((p) => !isLocalProvider(p.provider)).map(({ provider, source, result }) => (
-          <Card key={provider} className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-semibold">{PROVIDER_INFO[provider].label}</h2>
-              {source && <span className="bg-secondary rounded-full px-2 py-0.5 text-xs">{SOURCES[source]}</span>}
-              {PROVIDER_INFO[provider].keyUrl && (
-                <a
-                  href={PROVIDER_INFO[provider].keyUrl} target="_blank" rel="noreferrer"
-                  className="text-muted-foreground ml-auto text-sm underline"
-                >
-                  Get a key
-                </a>
+        <Tabs
+          label="Sections"
+          links={[["#models", "Models"], ["#account", "Account"], ["#connections", "Connections"], ["#agents", "Prompts and agents"], ["#alerts", "Alerts"]]}
+        />
+        <div id="models" className="scroll-mt-20 space-y-3">
+          {providers.filter((p) => !isLocalProvider(p.provider)).map(({ provider, source, result }) => (
+            <Card key={provider} className="p-0 sm:p-0">
+            {/* Folded until there is something to see, so six providers fit on a screen. */}
+            <details className="group" open={!result.ok && result.reason !== "no-key"}>
+              <summary className="flex list-none items-center gap-2 px-4 py-3 sm:px-5 [&::-webkit-details-marker]:hidden">
+                <h2 className="font-semibold">{PROVIDER_INFO[provider].label}</h2>
+                {source && <span className="bg-secondary rounded-full px-2 py-0.5 text-xs">{SOURCES[source]}</span>}
+                <span className={cn("ml-auto text-sm", result.ok ? "text-foreground" : result.reason === "no-key" ? "text-muted-foreground" : "text-destructive")}>
+                  {result.ok ? `${result.models.length} ${result.models.length === 1 ? "model" : "models"}` : result.reason === "no-key" ? "Add key" : "Problem"}
+                </span>
+                <ChevronDown aria-hidden className="text-muted-foreground size-4 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="space-y-3 border-t px-4 py-4 sm:px-5">
+                {PROVIDER_INFO[provider].keyUrl && (
+                  <a
+                    href={PROVIDER_INFO[provider].keyUrl} target="_blank" rel="noreferrer"
+                    className="text-primary block w-fit text-sm underline"
+                  >
+                    Get a key
+                  </a>
+                )}
+              {result.ok ? (
+                <details className="text-sm">
+                  <summary className="cursor-pointer">Connected, {result.models.length} models</summary>
+                  <ul className="mt-2 max-h-48 overflow-y-auto font-mono text-xs">
+                    {result.models.map((model) => <li key={model}>{model}</li>)}
+                  </ul>
+                </details>
+              ) : (
+                <p className={result.reason === "no-key" ? "text-muted-foreground text-sm" : "text-destructive text-sm"}>
+                  {PROBLEMS[result.reason]}
+                </p>
               )}
-            </div>
-            {result.ok ? (
-              <details className="text-sm">
-                <summary className="cursor-pointer">Connected, {result.models.length} models</summary>
-                <ul className="mt-2 max-h-48 overflow-y-auto font-mono text-xs">
-                  {result.models.map((model) => <li key={model}>{model}</li>)}
-                </ul>
-              </details>
-            ) : (
-              <p className={result.reason === "no-key" ? "text-muted-foreground text-sm" : "text-destructive text-sm"}>
-                {PROBLEMS[result.reason]}
-              </p>
-            )}
-            <form method="post" action="/api/settings/keys" className="flex flex-wrap items-end gap-2">
-              <input type="hidden" name="provider" value={provider} />
-              {provider === "openai-compatible" && (
-                <>
-                  <label className="w-full text-sm">
-                    Base URL
-                    <input
-                      type="url" name="baseUrl" defaultValue={endpoint?.baseUrl}
-                      placeholder="https://api.example.com/v1" className={field}
-                    />
-                  </label>
-                  <label className="w-full text-sm">
-                    Model names (only if the API cannot list them, one per line)
-                    <textarea name="models" rows={2} defaultValue={endpoint?.models?.join("\n")} className={field} />
-                  </label>
-                </>
-              )}
-              <label className="min-w-48 grow text-sm">
-                {provider === "openai-compatible" ? "API key (optional, blank keeps the saved one)"
-                  : source === "yours" ? "Replace your key" : "API key"}
-                <input type="password" name="key" autoComplete="off" className={field} />
-              </label>
-              <Button type="submit">Save</Button>
-              {source === "yours" && (
-                <Button type="submit" variant="outline" name="remove" value="1">Remove</Button>
-              )}
-            </form>
-          </Card>
-        ))}
-        <LocalModels />
+              <form method="post" action="/api/settings/keys" className="flex flex-wrap items-end gap-2">
+                <input type="hidden" name="provider" value={provider} />
+                {provider === "openai-compatible" && (
+                  <>
+                    <label className="w-full text-sm">
+                      Base URL
+                      <input
+                        type="url" name="baseUrl" defaultValue={endpoint?.baseUrl}
+                        placeholder="https://api.example.com/v1" className={field}
+                      />
+                    </label>
+                    <label className="w-full text-sm">
+                      Model names (only if the API cannot list them, one per line)
+                      <textarea name="models" rows={2} defaultValue={endpoint?.models?.join("\n")} className={field} />
+                    </label>
+                  </>
+                )}
+                <label className="min-w-48 grow text-sm">
+                  {provider === "openai-compatible" ? "API key (optional, blank keeps the saved one)"
+                    : source === "yours" ? "Replace your key" : "API key"}
+                  <input type="password" name="key" autoComplete="off" className={field} />
+                </label>
+                <Button type="submit">Save</Button>
+                {source === "yours" && (
+                  <Button type="submit" variant="outline" name="remove" value="1">Remove</Button>
+                )}
+              </form>
+              </div>
+            </details>
+            </Card>
+          ))}
+          <LocalModels />
+        </div>
         {/* Plain links, so the providers are asked again. */}
         {total === 0 && <Button asChild variant="outline" size="sm"><a href="/settings?check">Check again</a></Button>}
-        {claudeConfig().enabled && (
+        {enabledAgents().length > 0 && (
           <Card className="space-y-3">
-            <h2 className="font-semibold">Claude Code</h2>
+            <h2 className="font-semibold">Terminal agents</h2>
             {claude === "signed-out" && <p role="status" className="text-sm">The saved login was deleted.</p>}
             {claude === "failed" && <p role="alert" className="text-destructive text-sm">Could not delete the login. Try again.</p>}
             <p className="text-muted-foreground text-sm">
-              You sign in inside a task, under Claude Code next to the terminal. The login stays on this server until you delete it
-              here, which also closes your running Claude Code sessions.
+              You sign in inside a task, next to the terminal. Each login stays on this server until you delete it here, which
+              also closes that agent&apos;s running sessions.
             </p>
-            <form method="post" action="/api/settings/claude">
-              <Button type="submit" variant="outline">Sign out of Claude Code</Button>
-            </form>
+            <div className="flex flex-wrap gap-2">
+              {enabledAgents().map((agent) => (
+                <form key={agent} method="post" action="/api/settings/claude">
+                  <input type="hidden" name="agent" value={agent} />
+                  <Button type="submit" variant="outline">Sign out of {AGENTS[agent].name}</Button>
+                </form>
+              ))}
+            </div>
           </Card>
         )}
-        <Forges userId={user.id} connected={connected} failed={failed} />
-        <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />
-        <Alerts userId={user.id} result={typeof alerts === "string" ? alerts : undefined} />
+        <div id="account" className="scroll-mt-20 space-y-6">
+          <Card className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">Sign-in and security</h2>
+            <Button asChild size="sm" variant="outline"><a href="/settings/security">Passwords, passkeys, two-factor</a></Button>
+          </Card>
+          <ApiTokens initial={await listApiTokens(getDb(), user.id)} origin={appUrl("").toString().replace(/\/$/, "")} />
+        </div>
+        <div id="connections" className="scroll-mt-20 space-y-6 empty:hidden">
+          <Forges userId={user.id} connected={connected} failed={failed} />
+          <Coolify userId={user.id} result={typeof coolify === "string" ? coolify : undefined} />
+        </div>
+        <div id="agents" className="scroll-mt-20 space-y-6">
+          <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />
+          <Skills userId={user.id} result={typeof skill === "string" ? skill : undefined} />
+          <CustomAgents userId={user.id} result={typeof agent === "string" ? agent : undefined} />
+        </div>
+        <div id="alerts" className="scroll-mt-20 space-y-6">
+          <Alerts userId={user.id} result={typeof alerts === "string" ? alerts : undefined} />
+          <Chat userId={user.id} result={typeof chat === "string" ? chat : undefined} />
+        </div>
       </Page>
     </>
   );

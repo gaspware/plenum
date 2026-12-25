@@ -1,10 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 
 import { getDb } from "@/db";
-import { findOwnProject } from "@/lib/agents/project";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { findConversation } from "@/lib/runs/engine";
 import { checkoutOf } from "@/lib/workspaces";
+import { findProject } from "@/lib/projects/sharing";
 
 import { EditorWindow } from "./editor-window";
 
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: PageProps<"/projects/[id]/editor">) {
   const user = await getCurrentUser();
-  const project = user && (await findOwnProject(getDb(), (await params).id, user.id));
+  const project = user && (await findProject(getDb(), (await params).id, user.id, "editor"));
   return { title: project && `Editor · ${project.repository}` };
 }
 
@@ -21,7 +21,7 @@ export default async function EditorPage({ params, searchParams }: PageProps<"/p
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const db = getDb();
-  const project = await findOwnProject(db, (await params).id, user.id);
+  const project = await findProject(db, (await params).id, user.id, "editor");
   if (!project) notFound();
   const { conversation } = await searchParams;
   const scope = typeof conversation === "string" ? conversation : "";

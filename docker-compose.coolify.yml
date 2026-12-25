@@ -2,6 +2,8 @@
 # and adds the Traefik labels and network itself. Keep the services in step with docker-compose.yml.
 services:
   web:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     build: .
     restart: unless-stopped
     volumes:
@@ -18,6 +20,8 @@ services:
       GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
       GITHUB_APP_WEBHOOK_SECRET: ${SERVICE_HEX_64_WEBHOOK}
       ALLOWED_GITHUB_LOGINS: ${ALLOWED_GITHUB_LOGINS:-}
+      ALLOWED_GITLAB_LOGINS: ${ALLOWED_GITLAB_LOGINS:-}
+      ALLOWED_GITEA_LOGINS: ${ALLOWED_GITEA_LOGINS:-}
       NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
       GITLAB_URL: ${GITLAB_URL:-}
       GITLAB_CLIENT_ID: ${GITLAB_CLIENT_ID:-}
@@ -36,6 +40,7 @@ services:
       MODEL_ALLOWED_HOSTS: ${MODEL_ALLOWED_HOSTS:-}
       # Live app preview: a second domain of this service, on port 3001.
       PREVIEW_URL: ${PREVIEW_URL:-}
+      UPDATE_CHECK: ${UPDATE_CHECK:-}
       SMTP_URL: ${SMTP_URL:-}
       SMTP_FROM: ${SMTP_FROM:-}
       DOCKER_HOST: tcp://socket-proxy:2375
@@ -49,6 +54,8 @@ services:
       CLAUDE_CODE_CHAT: ${CLAUDE_CODE_CHAT:-}
       CLAUDE_CODE_MEMORY_MB: ${CLAUDE_CODE_MEMORY_MB:-}
       CLAUDE_CODE_MAX_RUNNING: ${CLAUDE_CODE_MAX_RUNNING:-}
+      # Other terminal agents: any of codex, vibe, opencode, copilot. See README.
+      TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -56,13 +63,32 @@ services:
         condition: service_started
     networks: [default, database, docker]
 
+  # The only way out for projects that ask before new websites. Plenum attaches it to their networks.
+  egress:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    build: .
+    command: ["node", "egress/proxy.mjs"]
+    restart: unless-stopped
+    labels:
+      plenum.egress: "1"
+    healthcheck:
+      disable: true
+    depends_on:
+      web:
+        condition: service_started
+    networks: [default]
+
   # Builds the image that project sandboxes run. It stays idle, so that Docker cleanup
   # (which Coolify runs on a schedule) never removes the image as unused.
   sandbox-image:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     build:
       context: ./sandbox
       args:
         CLAUDE_CODE: ${CLAUDE_CODE:-}
+        TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
     image: plenum-sandbox:latest
     init: true
     restart: unless-stopped

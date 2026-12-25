@@ -2,11 +2,11 @@
 
 import { Square } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
-import { ASK_AI, FILES_CHANGED } from "@/lib/files/signals";
+import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
 import type { Message, Partial, QueuedItem, StoredEvent } from "@/lib/runs/events";
 import type { Rewound } from "@/lib/runs/rewind";
 import { toolLabel } from "@/lib/ui/chat";
@@ -18,10 +18,12 @@ import { parseCommand, withCommand, type Mode } from "@/lib/commands";
 
 import { AttachButton, AttachmentTray, Thumbnail, useAttachments, useVision } from "./attachments";
 import { AlertPrompt } from "./alert-prompt";
+import { CompareStart } from "./compare";
 import { MemoryCard, useNotes } from "./memory-card";
 import { MentionButton, useMentions, type ProjectFiles } from "./mentions";
 import { MessageText, type FileLinks } from "./message";
 import { Plans } from "./plans";
+import { ProofCard } from "./proof-card";
 import { Queue } from "./queue";
 import { useSavedPrompts } from "./saved-prompts";
 import { VoiceButton } from "./voice";
@@ -38,6 +40,8 @@ const EXAMPLES = [
 ];
 
 type Props = {
+  /** Only the owner makes public links. */
+  owner: boolean;
   projectId: string;
   /** Undefined: a new task, created by its first message. The chat is remounted when it changes. */
   conversationId?: string;
@@ -46,6 +50,8 @@ type Props = {
   /** A message of this chat went to a conversation, maybe a new one. */
   onStarted: (id: string, title: string) => void;
   hasModels: boolean;
+  /** `provider/model`, for comparing two. */
+  models: string[];
   /** Where the editor area's Plan tab wants the plan. */
   planTarget: HTMLElement | null;
   onPlanChange: (open: boolean) => void;
@@ -57,7 +63,30 @@ type Props = {
   onOpenFile?: (path: string) => void;
 };
 
-export function Chat({ projectId, conversationId, scope, onStarted, hasModels, planTarget, onPlanChange, onShowPlan, onShowChanges, files, onOpenFile }: Props) {
+function ShareButton({ projectId, conversationId }: { projectId: string; conversationId: string }) {
+  const [result, setResult] = useState<string>();
+  async function share() {
+    const response = await fetch(`/api/projects/${projectId}/share?conversation=${conversationId}`, { method: "POST" }).catch(() => null);
+    if (!response?.ok) return setResult("Could not make a link.");
+    const { url } = (await response.json()) as { url: string };
+    // Without a clipboard, as over plain http, the link is shown to copy by hand.
+    const copied = await navigator.clipboard?.writeText(url).then(() => true, () => false);
+    setResult(copied ? "Link copied. Anyone with it can read this conversation." : url);
+  }
+  return (
+    <>
+      {result && <span role="status" className="min-w-0 break-all select-all">{result}</span>}
+      <button
+        type="button" className="hover:text-foreground underline" onClick={() => void share()}
+        title="Makes a public, read-only link to the conversation as it is now. Revoke it in the project's settings."
+      >
+        Share
+      </button>
+    </>
+  );
+}
+
+export function Chat({ owner, projectId, conversationId, scope, onStarted, hasModels, models, planTarget, onPlanChange, onShowPlan, onShowChanges, files, onOpenFile }: Props) {
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [partial, setPartial] = useState<Partial>(null);
   const [queued, setQueued] = useState<QueuedItem[]>([]);
@@ -258,6 +287,43 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
     input.current?.focus();
   }
 
+  const [branching, setBranching] = useState(false);
+
+  /** A new task that continues from this message, with the original kept. */
+  async function branchFrom(eventId: number, step = false) {
+    setError("");
+    setBranching(true);
+    const response = await fetch(`/api/projects/${projectId}/branch`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId, eventId, step }),
+    }).catch(() => null);
+    setBranching(false);
+    if (!response?.ok) return setError(await problem(response, "Could not branch the conversation"));
+    const { conversationId: id, title, draft: text } =
+      (await response.json()) as { conversationId: string; title: string; draft: string };
+    if (text) writeStored(`plenum:draft:${projectId}:${id}`, text);
+    window.dispatchEvent(new CustomEvent(OPEN_CONVERSATION, { detail: { id, title } }));
+  }
+
+  /** How many steps of the replay are shown; null shows the whole chat. */
+  const [replay, setReplayAt] = useState<{ of: string | undefined; at: number } | null>(null);
+  const setReplay = (at: number | null) => setReplayAt(at === null ? null : { of: conversationId, at });
+  const stops = visible.filter((e) => ["user", "text", "tool", "screenshot"].includes(e.type));
+  const replaying = replay !== null && replay.of === conversationId && !running && !thread && stops.length > 0;
+  const at = replaying ? Math.min(Math.max(replay.at, 1), stops.length) : 0;
+  const after = replaying ? stops[at] : undefined;
+  const shown = after ? visible.filter((e) => e.id < after.id) : visible;
+
+  const branchButton = (eventId: number) => !running && !replaying && (
+    <div className="-mt-2 text-right opacity-60 hover:opacity-100 focus-within:opacity-100">
+      <Button
+        type="button" size="sm" variant="ghost" disabled={branching} className="text-muted-foreground h-6 px-2 text-xs"
+        title="Try another approach from here, in a new task" onClick={() => void branchFrom(eventId)}
+      >
+        Branch
+      </Button>
+    </div>
+  );
+
   async function queueAction(item: QueuedItem, method: "POST" | "DELETE") {
     setError("");
     const response = await fetch(`/api/projects/${projectId}/queue/${item.id}`, { method }).catch(() => null);
@@ -289,9 +355,15 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
         </div>
       )}
       {conversationId && (
-        <a className="text-muted-foreground hover:text-foreground self-end text-xs underline" href={`/api/projects/${projectId}/export?conversation=${conversationId}`}>
-          Export
-        </a>
+        <div className="text-muted-foreground flex items-center justify-end gap-3 text-xs">
+          {owner && <ShareButton key={conversationId} projectId={projectId} conversationId={conversationId} />}
+          {!thread && !running && (
+            <button type="button" className="hover:text-foreground underline" onClick={() => setReplay(replaying ? null : 1)}>
+              {replaying ? "Close replay" : "Replay"}
+            </button>
+          )}
+          <a className="hover:text-foreground underline" href={`/api/projects/${projectId}/export?conversation=${conversationId}`}>Export</a>
+        </div>
       )}
       {thread && (
         <ThreadHeader
@@ -327,14 +399,14 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
             ))}
           </li>
         )}
-        {visible.map((e, i) => {
+        {shown.map((e, i) => {
           // A call and the result right after it read as one step.
-          const previous = visible[i - 1];
+          const previous = shown[i - 1];
           if (e.type === "tool_result" && previous?.type === "tool" && previous.agent === e.agent) return null;
-          const next = visible[i + 1];
+          const next = shown[i + 1];
           if (e.type === "thread") {
             // One line per thread, where it started, showing how it stands now.
-            if (visible.findIndex((v) => v.type === "thread" && v.threadId === e.threadId) !== i) return null;
+            if (shown.findIndex((v) => v.type === "thread" && v.threadId === e.threadId) !== i) return null;
             return <li key={e.id}><ThreadRow thread={threads.get(e.threadId)!} onOpen={setOpenThread} /></li>;
           }
           if (e.type === "plan") {
@@ -346,7 +418,9 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
           }
           if (e.type === "tool") {
             const result = next?.type === "tool_result" && next.agent === e.agent ? next : undefined;
-            return <Step key={e.id} call={e} result={result} />;
+            // The step a replay stands on is open.
+            const current = replaying && stops[at - 1].id === e.id;
+            return <Step key={`${e.id}${current}`} call={e} result={result} open={current} />;
           }
           if (e.type === "changes") {
             return (
@@ -372,10 +446,11 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
               </li>
             );
           }
+          if (e.type === "proof") return <ProofCard key={e.id} projectId={projectId} event={e} />;
           if (e.type === "memory") return <MemoryCard key={e.id} projectId={projectId} event={e} {...memory} />;
           if (e.type === "user" && e.images) {
             return (
-              <li key={e.id} className="bg-muted space-y-2 rounded-md p-3">
+              <li key={e.id} className="bg-primary/10 ml-6 space-y-2 rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm">
                 {e.steered && <Steered />}
                 <div className="flex flex-wrap gap-2">
                   {e.images.map((image) => (
@@ -386,29 +461,49 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
                   ))}
                 </div>
                 <MessageText text={e.text} files={links} />
+                {!thread && branchButton(e.id)}
               </li>
             );
           }
-          if (e.type === "user" && e.mode && e.mode !== "implement") {
-            return <Entry key={e.id} event={{ ...e, text: withCommand(e.mode, e.text) }} files={links} />;
-          }
-          return <Entry key={e.id} event={e} files={links} />;
+          const entry = e.type === "user" && e.mode && e.mode !== "implement"
+            ? <Entry key={e.id} event={{ ...e, text: withCommand(e.mode, e.text) }} files={links} />
+            : <Entry key={e.id} event={e} files={links} />;
+          if (thread || running || (e.type !== "user" && e.type !== "text")) return entry;
+          return <Fragment key={e.id}>{entry}<li>{branchButton(e.id)}</li></Fragment>;
         })}
-        {!thread && !running && lastUser && !queued.length && (
+        {!thread && !running && !replaying && lastUser && !queued.length && (
           <li className="text-right">
-            <Button type="button" size="sm" variant="ghost" disabled={rewinding} onClick={() => void editLast()}>
+            <Button type="button" size="sm" variant="ghost" className="text-muted-foreground h-6 px-2 text-xs" disabled={rewinding} onClick={() => void editLast()}>
               {rewinding ? "Taking back…" : "Edit last message"}
             </Button>
           </li>
         )}
         {partial && !thread && (
-          <li>
+          <li className="text-sm">
             <Who agent={partial.agent} model={partial.model} />
             <MessageText text={partial.text} />
           </li>
         )}
         {running && <Working />}
       </ol>
+      {replaying && (
+        <div role="group" aria-label="Replay" className="bg-card flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm">
+          <Button type="button" size="sm" variant="outline" disabled={at <= 1} onClick={() => setReplay(at - 1)}>Back</Button>
+          <Button type="button" size="sm" variant="outline" disabled={at >= stops.length} onClick={() => setReplay(at + 1)}>Next</Button>
+          <input
+            type="range" aria-label="Step" min={1} max={stops.length} value={at}
+            className="min-w-24 flex-1" onChange={(e) => setReplay(Number(e.target.value))}
+          />
+          <span className="text-muted-foreground tabular-nums">{at} of {stops.length}</span>
+          <Button
+            type="button" size="sm" disabled={branching}
+            title="Start a new task with the chat and files as they were here"
+            onClick={() => void branchFrom(stops[at - 1].id, true)}
+          >
+            {branching ? "Restarting…" : "Restart from here"}
+          </Button>
+        </div>
+      )}
       {away && (
         <Button
           type="button" variant="secondary" size="sm" className="self-center"
@@ -445,11 +540,23 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
         document.body,
       )}
       {error && <p role="alert" className="text-destructive">{error}</p>}
+      {!conversationId && models.length > 1 && (
+        <CompareStart
+          projectId={projectId} models={models} draft={draft}
+          onStarted={(id) => {
+            setDraft("");
+            window.dispatchEvent(new CustomEvent(OPEN_CONVERSATION, { detail: { id, title: draft.slice(0, 80) } }));
+          }}
+        />
+      )}
       <Queue
         items={queued} running={running} onEdit={(item) => void editQueued(item)}
         onSend={(item) => void queueAction(item, "POST")} onRemove={(item) => void queueAction(item, "DELETE")}
       />
-      <form onSubmit={send} className="flex flex-wrap items-center justify-end gap-2">
+      <form
+        onSubmit={send}
+        className="bg-card border-input focus-within:border-ring focus-within:ring-ring/25 flex flex-wrap items-center justify-end gap-1 rounded-xl border p-1.5 shadow-sm transition-shadow focus-within:ring-[3px]"
+      >
         <AttachmentTray
           projectId={projectId} images={attachments.images} vision={vision} problem={attachments.problem}
           busy={attachments.busy} onRemove={attachments.remove}
@@ -471,7 +578,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
               if (e.shiftKey && running) void submit("next");
               else e.currentTarget.form?.requestSubmit();
             }}
-            className="block w-full rounded-md border p-2"
+            className="block w-full resize-none border-0 bg-transparent! p-2 text-sm shadow-none! outline-none"
           />
         </div>
         <MentionButton onClick={mentions.start} />
@@ -509,7 +616,7 @@ export function Chat({ projectId, conversationId, scope, onStarted, hasModels, p
 }
 
 const Who = ({ agent, model }: { agent: string; model: string }) => (
-  <p className="text-muted-foreground text-xs">{agent} · {model}</p>
+  <p className="text-muted-foreground mb-1 text-xs"><span className="text-foreground font-medium">{agent}</span> · {model}</p>
 );
 
 const Steered = () => <p className="text-muted-foreground mb-1 text-xs">Added during the run</p>;
@@ -518,11 +625,11 @@ type Call = Extract<StoredEvent, { type: "tool" }>;
 type Result = Extract<StoredEvent, { type: "tool_result" }>;
 
 /** One tool call, closed until asked for. */
-function Step({ call, result }: { call: Call; result?: Result }) {
+function Step({ call, result, open }: { call: Call; result?: Result; open?: boolean }) {
   const failed = result && !result.ok;
   return (
     <li className="text-xs">
-      <details>
+      <details open={open}>
         <summary className={`cursor-pointer truncate ${failed ? "text-destructive" : "text-muted-foreground"}`}>
           {call.agent}: {toolLabel(call.tool, call.input)}{failed && " (failed)"}
         </summary>
@@ -555,14 +662,14 @@ function Entry({ event, files }: { event: StoredEvent; files?: FileLinks }) {
   switch (event.type) {
     case "user":
       return (
-        <li className="bg-muted rounded-md p-3">
+        <li className="bg-primary/10 ml-auto w-fit max-w-[calc(100%-1.5rem)] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm">
           {event.steered && <Steered />}
           <MessageText text={event.text} files={files} />
         </li>
       );
     case "text":
       return (
-        <li>
+        <li className="text-sm">
           <Who agent={event.agent} model={event.model} />
           <MessageText text={event.text} />
         </li>
@@ -593,6 +700,7 @@ function Entry({ event, files }: { event: StoredEvent; files?: FileLinks }) {
     case "changes":
     case "memory":
     case "screenshot":
+    case "proof":
     // Tool calls are Steps. PlanApproval offers the plan, which is already listed as an answer.
     case "tool":
     case "plan":

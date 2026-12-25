@@ -9,6 +9,7 @@ import { countModels, discoverModels } from "@/lib/agents/discovery";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { withForge } from "@/lib/forges";
+import { githubSignIn } from "@/lib/config";
 import { listForgeAccounts } from "@/lib/forges/accounts";
 import { FORGE_NAMES, forgeConfig, isOtherForge, type ForgeId } from "@/lib/forges/config";
 import { github, GitHubAuthError } from "@/lib/github";
@@ -16,6 +17,7 @@ import { githubApp, GitHubConfigError, type Owner, type Repository } from "@/lib
 import { listRepositories } from "@/lib/projects/create";
 
 import { listOwners } from "@/lib/projects/new-repository";
+import { enabledAgents } from "@/sandbox/config";
 
 import { NewRepository } from "./new-repository";
 import { Repositories } from "./repositories";
@@ -50,7 +52,7 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
   const { error } = query;
   const connected = (await listForgeAccounts(getDb(), user.id)).map((a) => a.forge).filter(isOtherForge)
     .filter((forge) => forgeConfig(forge));
-  const forge: ForgeId = connected.find((id) => id === query.forge) ?? "github";
+  const forge: ForgeId = connected.find((id) => id === query.forge) ?? (user.githubId === null ? connected[0] : undefined) ?? "github";
   const other = isOtherForge(forge);
   const texts = other ? forgeErrors(FORGE_NAMES[forge]) : errors;
   let message = typeof error === "string" ? texts[error] : undefined;
@@ -70,14 +72,18 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
   } catch (e) {
     if (e instanceof GitHubConfigError) message = e.message;
   }
+  // An email account with no code host yet: say what to do, not which GitHub variables are missing.
+  const noHost = forge === "github" && user.githubId === null;
+  if (noHost) message = undefined;
+  const claude = enabledAgents().length > 0;
   const noModels = countModels(await discoverModels(getDb(), user.id)) === 0;
   const existing = (
     <>
-      {repositories.length > 0 && <Repositories key={forge} repositories={repositories} forge={forge} />}
+      {repositories.length > 0 && <Repositories key={forge} repositories={repositories} forge={forge} claude={claude} />}
       {!message && repositories.length === 0 && other && (
         <Card className="text-sm">No repository on {FORGE_NAMES[forge]} that you can push to.</Card>
       )}
-      {!message && repositories.length === 0 && !other && (
+      {!message && !noHost && repositories.length === 0 && !other && (
         <Card className="space-y-3 text-sm">
           <h2 className="text-base font-semibold">No repositories yet</h2>
           <p>Plenum only sees repositories where your GitHub App is installed.</p>
@@ -110,6 +116,20 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
             <Link className="underline" href="/settings">add a model key</Link>.
           </Alert>
         )}
+        {noHost && (
+          <Card className="space-y-3 text-sm">
+            <h2 className="text-base font-semibold">Connect a code host first</h2>
+            <p>Projects live in a GitHub, GitLab or Gitea repository.</p>
+            {githubSignIn()
+              ? <Button asChild><a href="/api/auth/login">Connect GitHub</a></Button>
+              : <p>Set up GitHub, GitLab or Gitea on the server (see docs/install.md), then restart Plenum.</p>}
+            {(forgeConfig("gitlab") || forgeConfig("gitea")) && (
+              <p className="text-muted-foreground">
+                GitLab and Gitea are connected in <Link className="underline" href="/settings#connections">Settings</Link>.
+              </p>
+            )}
+          </Card>
+        )}
         {message && (
           <Alert>
             {message}{" "}
@@ -130,7 +150,7 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
           />
         )}
         {owners.length > 0
-          ? <Source key={forge} existing={existing} create={<NewRepository owners={owners} forge={forge} />} />
+          ? <Source key={forge} existing={existing} create={<NewRepository owners={owners} forge={forge} claude={claude} />} />
           : existing}
       </Page>
     </>

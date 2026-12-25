@@ -85,7 +85,9 @@ function UnifiedDiff({ diff, comments, review }: { diff: string; comments: Comme
   );
 }
 
-export function Changes({ projectId, scope, active }: { projectId: string; scope: string; active: boolean }) {
+export function Changes(
+  { projectId, scope, active, reviewable }: { projectId: string; scope: string; active: boolean; reviewable: boolean },
+) {
   const split = useStored("plenum:diff-split", false);
   const [changes, setChanges] = useState<Diff>();
   const [message, setMessage] = useState("");
@@ -193,7 +195,7 @@ export function Changes({ projectId, scope, active }: { projectId: string; scope
       {changes && !changes.diff && <p className="text-muted-foreground text-sm">No uncommitted changes. Edits by you or the agents show up here.</p>}
       {changes?.diff && (
         <>
-          <ReviewBar review={review} hash={changes.hash} inline={inline} onJump={jump} />
+          {reviewable && <ReviewBar review={review} hash={changes.hash} inline={inline} onJump={jump} />}
           <div className="overflow-x-auto rounded-md border p-2">
             {split ? (
               <SplitDiff diff={changes.diff} comments={comments} review={review} />

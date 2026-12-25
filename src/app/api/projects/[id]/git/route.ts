@@ -5,7 +5,7 @@ import { SandboxLimitError } from "@/sandbox/limit";
 
 /** The changed files; with `original`, that file as last committed. */
 export async function GET(request: Request, { params }: RouteContext<"/api/projects/[id]/git">) {
-  const own = await ownCheckout((await params).id, request);
+  const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   const original = new URL(request.url).searchParams.get("original");
   const sandbox = new Sandboxes();

@@ -59,7 +59,7 @@ On Coolify, follow [Deploy on Coolify](../README.md#deploy-on-coolify) instead o
    ```
 
 6. Install the [host firewall](../README.md#host-firewall-required). Without it a sandbox can reach your server and private network.
-7. Open your domain and sign in. The first allowed login is the owner.
+7. Open your domain. The setup guide creates the owner: sign in with an allowed login, or make an email account with the setup code from `docker compose logs web`.
 8. Add a model key in **Settings**, create a project, then open **Settings > Server > Run checks**.
 9. Keep a copy of `APP_ENCRYPTION_KEY` off the server, and set up [off-server backups](../README.md#backups).
 
@@ -67,7 +67,7 @@ A model key in `.env` (`ANTHROPIC_API_KEY` and so on) is shared: everyone who ca
 
 ### GitLab and Gitea (optional)
 
-People still sign in with GitHub. They can then connect a GitLab or Gitea account under **Settings > Connected accounts** and make projects from its repositories.
+People can sign in with GitLab or Gitea, or connect an account under **Settings > Connected accounts**, and make projects from its repositories. `ALLOWED_GITLAB_LOGINS` and `ALLOWED_GITEA_LOGINS` name who may sign in without the owner's approval. Sign-in uses the same redirect URI as connecting.
 
 1. Register an OAuth application.
    - GitLab: **Preferences > Applications** (or for the whole instance, **Admin > Applications**). Redirect URI `APP_URL/api/forges/gitlab/callback`, confidential, scopes `api` and `write_repository`.
@@ -88,6 +88,15 @@ Differences from GitHub:
 Instead of building, releases from 1.0.0 can run the images in GitHub's registry. Set `PLENUM_VERSION=1.0.0`
 and `COMPOSE_FILE=docker-compose.yml:docker-compose.images.yml:compose.override.yml` in `.env`, and in
 step 5 run `docker compose up -d --no-build --wait`. They do not include Claude Code.
+
+### Sign-in
+
+- The GitHub App is only needed for GitHub. Without it, leave the `GITHUB_APP_*` lines empty.
+- Invite people by email under **Settings > Server**. The same form makes a password reset link.
+- Locked out? On the server, run `docker compose exec web node reset-password.mjs` (add an email for someone other than the owner). It prints a one-time link that works for an hour. On Coolify, run `node reset-password.mjs` in the `web` container's terminal.
+- With `SMTP_URL` and `SMTP_FROM` set, **Forgot password?** on the sign-in page emails the link. Many VPS hosts block ports 25, 465 and 587. Most mail services (Brevo, Mailgun, Postmark, SMTP2GO) also listen on 2525, for example `smtp://user:password@smtp-relay.brevo.com:2525`.
+- **Settings > Sign-in and security** adds passkeys and two-factor codes. Passkeys are tied to the domain in `APP_URL`.
+- The owner of an email account has no reset link, so add a passkey or a connected account as a second way in.
 
 ## Upgrade
 

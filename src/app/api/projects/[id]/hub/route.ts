@@ -10,6 +10,7 @@ import type { HubApi } from "@/lib/forges/types";
 import type * as github_ from "@/lib/github-hub";
 import { findConversation } from "@/lib/runs/engine";
 import { ownProject } from "@/lib/runs/own-project";
+import { listAlerts } from "@/lib/security/alerts";
 import { overall } from "@/lib/ui/hub";
 import { checkoutOf } from "@/lib/workspaces";
 
@@ -72,6 +73,10 @@ export function GET(request: Request, context: Context) {
       return Response.json(await hubs.listIssues(hub, state, (query.get("q") ?? "").slice(0, 200)));
     }
     if (view === "issue") return Response.json(await hubs.getIssue(hub, number));
+    if (view === "alerts") {
+      if (isOtherForge(own.project.forge)) return new Response("Invalid view", { status: 400 });
+      return Response.json(await listAlerts(hub));
+    }
     if (view === "branches") return Response.json(await hubs.listBranches(hub));
     if (view === "log") {
       const job = Number(query.get("job"));

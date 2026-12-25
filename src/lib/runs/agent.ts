@@ -5,7 +5,8 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { projects, threads } from "@/db/schema";
 import { countSubagentCall } from "@/lib/agents/budget";
-import { COMMANDS } from "@/lib/commands";
+import { agentList, baseSlot, writes, type CustomAgent } from "@/lib/custom-agents/rules";
+import { COMMANDS, type CommandSpec } from "@/lib/commands";
 import { callAgent, MissingKeyError } from "@/lib/agents/call";
 import { getCredential } from "@/lib/agents/keys";
 import type { ModelClient } from "@/lib/agents/client";
@@ -16,21 +17,29 @@ import { redact, redactDeep } from "@/lib/agents/redact";
 import { imageReference, saveImages, type Attachment } from "@/lib/images";
 import { projectEnv } from "@/lib/variables";
 import { getAgentSlots } from "@/lib/agents/slots";
+import { stillShown, trimResults, UNCHANGED } from "@/lib/agents/trim";
 import { capSummary, headTail } from "@/lib/agents/truncate";
 import { visionOf } from "@/lib/agents/vision";
 import { browse, type Screenshot } from "@/lib/browser";
 import type { McpRun } from "@/lib/mcp";
 import { REMEMBER, remember } from "@/lib/memory";
 import { createPlan, tickSteps, updatePlan } from "@/lib/plans";
+import { readSkill, skillList, SKILL_TOOL } from "@/lib/skills";
+import type { Skill } from "@/lib/skills/rules";
 import { CODE_LEFT_OUT, planProblem, planSteps, withoutCode } from "@/lib/plans/rules";
 
+import { takeStep } from "./checkpoints";
 import { emit, setPartial, type Speaker, type ThreadStatus } from "./events";
 import { waitNotice } from "./waiting";
 import { appendHistory } from "./history";
 import { closeThread, copyCheckout, openThread, type LiveThread } from "./threads";
-import { runTool, subagents, text, toolSet, type Mode, type SubagentSlot, type Workspace } from "./tools";
+import { pickTools, runTool, subagents, text, toolSet, type Mode, type SubagentSlot, type Workspace } from "./tools";
+
+const LEAVES_FILES = new Set(["list", "read", "search", "git_status", "git_diff", "remember", "save_plan", "skill"]);
 
 export type RunContext = {
+  /** Set when the run has a checkpoint: numbers the snapshots taken after its steps. */
+  steps?: { count: number };
   unattended?: boolean;
   db: Db;
   sandbox: Workspace;
@@ -50,7 +59,15 @@ export type RunContext = {
   notes?: string;
   /** The files as the run started. */
   repoMap?: string;
+  /** The skills there were when the run started. */
+  skills?: Skill[];
   saves: { count: number };
+  /** Every agent runs on this model, to compare models. */
+  model?: Target;
+  /** The user's own helpers. */
+  customAgents?: CustomAgent[];
+  /** Set for a thread that one of them works in. */
+  custom?: CustomAgent;
   /** Attached to the message that started this run. */
   images?: Attachment[];
   /** Collects what the user has added to the run since the last call. */
@@ -121,8 +138,12 @@ export async function runLead(context: RunContext, messages: ModelMessage[]) {
 export async function runAgent(context: RunContext, slot: Slot, messages: ModelMessage[]): Promise<string> {
   const { db, projectId, userId, runId, conversationId, signal, mode } = context;
   const root = slot === "orchestrator";
-  const role = mode === "implement" ? INSTRUCTIONS[slot]
-    : root ? COMMANDS[mode].role : READ_ONLY_ROLES[slot] ?? INSTRUCTIONS[slot];
+  const { custom } = context;
+  const helpers = root && mode === "implement" ? context.customAgents ?? [] : [];
+  const role = custom ? custom.instructions + BLOCKED
+    : mode === "implement" ? INSTRUCTIONS[slot]
+    : root ? COMMANDS[mode].role
+    : (COMMANDS[mode] as CommandSpec).helperRoles?.[slot as "scout" | "reviewer"] ?? READ_ONLY_ROLES[slot] ?? INSTRUCTIONS[slot];
   let instructions = assembleInstructions(role, slot, context.settings, context.repoFile, context.notes);
   // The reviewer starts from the diff.
   if (context.repoMap && slot !== "reviewer") instructions += `\n\n${mapInstructions(context.repoMap)}`;
@@ -130,10 +151,19 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
   // Scout only reads, and what it reads is the least trusted. Plan mode changes nothing.
   const memory: ToolSet = mode === "implement" && slot !== "scout" ? { remember: REMEMBER } : {};
   // Images can arrive mid-run, which changes what delegate accepts.
+  const skills = context.skills ?? [];
+  // The orchestrator only names them in its tasks; the helpers load them.
+  const loader: ToolSet = !root && skills.length ? { skill: SKILL_TOOL } : {};
+  if (skills.length) instructions += `\n\n${skillList(skills, root)}`;
   const toolsNow = () => ({
-    ...toolSet(slot, mode, Boolean(context.images), Boolean(context.planId)), ...memory, ...external,
+    ...(custom ? pickTools(custom.tools)
+      : toolSet(slot, mode, Boolean(context.images), Boolean(context.planId), helpers.map((h) => h.name))),
+    ...memory, ...loader, ...external,
   });
+  /** Which call returned each read, to answer a repeat with a note instead of the same text. */
+  const reads = new Map<string, string>();
   let tools = toolsNow();
+  if (helpers.length) instructions += `\n\n${agentList(helpers)}`;
   // It only delegates, so it needs to know what its sub-agents can reach. Names are enough for that.
   const reachable = slot === "orchestrator" ? context.mcp?.names(mode) : undefined;
   if (reachable?.length) instructions += `\nSub-agents can also use these external tools: ${reachable.join(", ")}.`;
@@ -190,17 +220,18 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     }
     tools = toolsNow();
     const agent = (await getAgentSlots(db, projectId, userId)).find((s) => s.slot === slot)!;
-    const speaker: Speaker = {
-      agent: agent.name, slot, model: `${agent.provider}/${agent.model}`, threadId: context.thread?.id,
-    };
+    const target = context.model ?? custom?.model ?? undefined;
+    const { provider, model } = target ?? agent;
+    const name = custom?.name ?? agent.name;
+    const speaker: Speaker = { agent: name, slot, model: `${provider}/${model}`, threadId: context.thread?.id };
     let streamed = "";
     let retried: Promise<void> | undefined;
     let response;
     try {
       response = await callAgent(db, {
-        projectId, userId, runId, slot,
+        projectId, userId, runId, slot, target, pinned: Boolean(context.model),
         instructions,
-        messages,
+        messages: trimResults(messages),
         tools,
         // Every step resends the ones before it.
         cache: true,
@@ -218,7 +249,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         },
         onRetry: (failed, to) => {
           const model = `${to.provider}/${to.model}`;
-          const notice = `${failed.message}. ${agent.name} is retrying on ${model}.`;
+          const notice = `${failed.message}. ${name} is retrying on ${model}.`;
           speaker.model = model;
           streamed = "";
           setPartial(conversationId, null);
@@ -253,7 +284,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         if (toolName === "delegate" && root) output = await delegate(context, input);
         else if (toolName === "save_plan" && tools.save_plan) output = await savePlan(context, input);
         else if (toolName === "remember" && tools.remember) {
-          saved = await remember(db, projectId, agent.name, input, context.saves);
+          saved = await remember(db, projectId, name, input, context.saves);
           output = "Saved.";
         } else if (toolName === "browser" && tools.browser) {
           const result = await browse(
@@ -267,12 +298,13 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
             ]);
             captured = { ...result.shot, imageId: image.id };
             // A model that does not say it takes images gets the text instead.
-            if (await sees(db, userId, { provider: agent.provider, model: agent.model })) {
+            if (await sees(db, userId, { provider, model })) {
               taken = image;
               output = `${result.summary}\nThe screenshot follows.`;
             } else output = `${result.summary}\nThe user sees the screenshot. You cannot, so here is the page as text:\n${result.view}`;
           }
-        } else if (external[toolName]) output = await context.mcp!.call(toolName, input, mode, signal);
+        } else if (toolName === "skill" && tools.skill) output = readSkill(skills, text(input, "name"));
+        else if (external[toolName]) output = await context.mcp!.call(toolName, input, mode, signal);
         else if (tools[toolName]) {
           output = await runTool(context.sandbox, context.workspace, toolName, input, signal, secrets);
         } else throw new Error(`You do not have the tool "${toolName}"`);
@@ -285,7 +317,17 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         output = error instanceof Error ? error.message : String(error);
       }
       output = redact(secrets.scrub(output));
-      await emit(db, conversationId, { type: "tool_result", ...speaker, ok, output: headTail(output, 2_000) });
+      if (ok && toolName === "read") {
+        const key = JSON.stringify(input);
+        const earlier = reads.get(key);
+        if (earlier && stillShown(trimResults(messages), earlier, output)) output = UNCHANGED;
+        else reads.set(key, toolCallId);
+      }
+      // Helpers may work in a copy of their own; the lead's `delegate` step covers what they bring back.
+      const snapshot = context.steps && !context.thread && !LEAVES_FILES.has(toolName)
+        ? await takeStep(context.sandbox, context.workspace, context.runId, ++context.steps.count).catch(() => undefined)
+        : undefined;
+      await emit(db, conversationId, { type: "tool_result", ...speaker, ok, output: headTail(output, 2_000), snapshot });
       if (captured) {
         const { imageId, path, screen, width, height } = captured;
         await emit(db, conversationId, { type: "screenshot", ...speaker, imageId, path, screen, width, height });
@@ -405,8 +447,10 @@ async function sees(db: Db, userId: string, target: Target) {
 /** Starts a helper's thread and returns at once. Its report reaches the orchestrator when it ends. */
 async function delegate(context: RunContext, input: unknown) {
   const { db, projectId, conversationId, team, mode } = context;
-  const slot = text(input, "agent") as SubagentSlot;
-  if (!subagents(mode).includes(slot)) throw new Error(`No sub-agent "${slot}" for /${mode}`);
+  const asking = text(input, "agent");
+  const custom = mode === "implement" ? context.customAgents?.find((a) => a.name === asking) : undefined;
+  const slot: SubagentSlot = custom ? baseSlot(custom) : asking as SubagentSlot;
+  if (!custom && !subagents(mode).includes(slot)) throw new Error(`No sub-agent "${slot}" for /${mode}`);
   const task = text(input, "task");
   const asked = input as { thread?: unknown; images?: unknown; steps?: unknown };
   let earlier: typeof threads.$inferSelect | undefined;
@@ -415,26 +459,31 @@ async function delegate(context: RunContext, input: unknown) {
       [earlier] = await db.select().from(threads)
         .where(and(eq(threads.id, asked.thread), eq(threads.conversationId, conversationId)));
     }
-    if (!earlier || earlier.slot !== slot) throw new Error(`There is no ${slot} thread "${asked.thread}".`);
+    if (!earlier || earlier.slot !== slot || earlier.agent !== (custom?.name ?? null)) {
+      throw new Error(`There is no ${asking} thread "${asked.thread}".`);
+    }
     if (team.running.has(earlier.id)) throw new Error("That thread is still working. Wait for its report.");
   }
   if (team.running.size >= MAX_THREADS) throw new Error("Two threads are already working. Wait for a report.");
   await countSubagentCall(db, context.runId);
   const { scrub } = await projectEnv(db, projectId);
   const title = redact(scrub(earlier?.title ?? text(input, "title", task))).slice(0, 80);
-  const thread = earlier ?? (await db.insert(threads).values({ conversationId, slot, title }).returning())[0];
+  const thread = earlier ??
+    (await db.insert(threads).values({ conversationId, slot, title, agent: custom?.name }).returning())[0];
   const images = asked.images === true ? context.images : undefined;
   const content = images ? [{ type: "text" as const, text: task }, ...images.map(imageReference)] : task;
   const kept = earlier && JSON.stringify(earlier.messages).length < MAX_THREAD_HISTORY
     ? earlier.messages as ModelMessage[] : [];
   const messages: ModelMessage[] = [...kept, { role: "user", content }];
   const steps = Array.isArray(asked.steps) ? asked.steps.filter((n): n is number => Number.isInteger(n)) : [];
-  const copy = slot === "builder" && team.writer
+  const writer = custom ? writes(custom) : slot === "builder";
+  const copy = writer && team.writer
     ? await copyCheckout(context.sandbox, context.workspace, thread.id) : undefined;
-  if (slot === "builder" && !copy) team.writer = thread.id;
+  if (writer && !copy) team.writer = thread.id;
   const live = openThread(thread.id, conversationId);
   const child: RunContext = {
     ...context,
+    custom,
     sandbox: copy?.sandbox ?? context.sandbox,
     signal: AbortSignal.any([context.signal, live.controller.signal]),
     thread: {
@@ -443,7 +492,7 @@ async function delegate(context: RunContext, input: unknown) {
     },
   };
   const announce = (status: ThreadStatus) =>
-    emit(db, conversationId, { type: "thread", threadId: thread.id, title, slot, status });
+    emit(db, conversationId, { type: "thread", threadId: thread.id, title, slot, agent: custom?.name, status });
   await announce("working");
 
   const work = async () => {
@@ -470,7 +519,7 @@ async function delegate(context: RunContext, input: unknown) {
     }
     if (status === "done" && context.planId && steps.length) await tickSteps(db, projectId, context.planId, steps);
     await announce(status);
-    team.reports.push(`[Report from thread ${thread.id}, ${slot} "${title}", ${status}]\n${redact(scrub(report))}`);
+    team.reports.push(`[Report from thread ${thread.id}, ${asking} "${title}", ${status}]\n${redact(scrub(report))}`);
   };
   team.running.set(thread.id, work()
     .catch((error: unknown) => void (team.fatal ??= error))

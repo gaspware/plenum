@@ -24,7 +24,7 @@ export function SettingsForm({ action, children }: { action: string; children: R
       onInvalidCapture={(e) => (e.target as Element).closest("details")?.setAttribute("open", "")}
     >
       {children}
-      <div className="bg-background sticky bottom-0 flex items-center gap-3 border-t py-3">
+      <div data-savebar className="bg-background sticky bottom-0 z-10 flex items-center gap-3 border-t py-3">
         <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
         {dirty && !saving && <span role="status" className="text-muted-foreground text-sm">Unsaved changes</span>}
       </div>

@@ -1,79 +1,60 @@
 import { eq } from "drizzle-orm";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
-import { Logo } from "@/components/logo";
 import { Alert, Card, Page } from "@/components/page";
+import { Centered, SignIn } from "@/components/sign-in";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { githubTokens } from "@/db/schema";
 import { countModels, discoverModels } from "@/lib/agents/discovery";
 import { PROBLEMS, PROVIDER_INFO } from "@/lib/agents/providers";
-import { pendingRequests, type User } from "@/lib/auth/access";
+import { findOwner, pendingRequests, type User } from "@/lib/auth/access";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { missingSignInConfig } from "@/lib/config";
+import { FORGE_NAMES, type ForgeId } from "@/lib/forges/config";
 import { listProjects } from "@/lib/projects/create";
 import { NEEDS, projectStatuses } from "@/lib/projects/status";
+import { listSharedProjects } from "@/lib/projects/sharing";
+import { availableUpdate } from "@/lib/updates";
 
 import { ProjectList } from "./project-list";
 
 export const dynamic = "force-dynamic";
 
-const errors: Record<string, string> = {
-  refused: "This GitHub account is not allowed to sign in. The owner can approve it.",
-  failed: "GitHub sign-in failed. Try again.",
-  app: "GitHub refused the sign-in. Try again. If it keeps failing, check GITHUB_APP_CLIENT_ID and " +
-    "GITHUB_APP_CLIENT_SECRET, and that the GitHub App has expiring user tokens enabled.",
-};
-
 const VARIABLES: Record<ReturnType<typeof missingSignInConfig>[number], string> = {
   DATABASE_URL: "Postgres connection string.",
   APP_URL: "The public address of this site, such as https://plenum.example.com.",
   APP_ENCRYPTION_KEY: "At least 32 random characters. Generate with: openssl rand -hex 32",
-  GITHUB_APP_CLIENT_ID: "Client ID from your GitHub App's settings.",
-  GITHUB_APP_CLIENT_SECRET: "A client secret generated in your GitHub App's settings.",
-  ALLOWED_GITHUB_LOGINS: "GitHub usernames that may sign in, separated by commas.",
 };
 
 export default async function Home({ searchParams }: PageProps<"/">) {
+  const missing = missingSignInConfig();
+  if (missing.length > 0) return <Unconfigured missing={missing} />;
   const user = await getCurrentUser();
   if (user) return <SignedIn user={user} />;
+  if (!(await findOwner(getDb()))) redirect("/setup");
   const { error } = await searchParams;
-  return <SignIn error={typeof error === "string" ? errors[error] : undefined} />;
+  return <SignIn error={typeof error === "string" ? error : undefined} />;
 }
 
-function SignIn({ error }: { error?: string }) {
-  const missing = missingSignInConfig();
+function Unconfigured({ missing }: { missing: ReturnType<typeof missingSignInConfig> }) {
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 p-6">
-      <div className="space-y-1 text-center">
-        <Logo className="mx-auto mb-3 h-12" />
-        <h1 className="text-3xl font-semibold">Plenum</h1>
-        <p className="text-muted-foreground">A self-hosted coding agent by Gaspware.</p>
-      </div>
-      {missing.length > 0 ? (
-        <Card className="space-y-3">
-          <h2 className="font-semibold">Finish setting up the server</h2>
-          <p className="text-sm">Set these environment variables, then restart Plenum.</p>
-          <dl className="space-y-3 text-sm">
-            {missing.map((name) => (
-              <div key={name}>
-                <dt className="font-mono break-all">{name}</dt>
-                <dd className="text-muted-foreground">{VARIABLES[name]}</dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
-      ) : (
-        <>
-          {error && <Alert>{error}</Alert>}
-          <Button asChild size="lg">
-            {/* A plain link: the route sets a cookie, so it must not be prefetched. */}
-            <a href="/api/auth/login">Sign in with GitHub</a>
-          </Button>
-        </>
-      )}
-    </main>
+    <Centered title="Plenum" intro="A self-hosted coding agent by Gaspware.">
+      <Card className="space-y-3">
+        <h2 className="font-semibold">Finish setting up the server</h2>
+        <p className="text-sm">Set these environment variables, then restart Plenum.</p>
+        <dl className="space-y-3 text-sm">
+          {missing.map((name) => (
+            <div key={name}>
+              <dt className="font-mono break-all">{name}</dt>
+              <dd className="text-muted-foreground">{VARIABLES[name]}</dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
+    </Centered>
   );
 }
 
@@ -82,9 +63,11 @@ async function SignedIn({ user }: { user: User }) {
   const [token] = await db.select({ expires: githubTokens.refreshExpiresAt }).from(githubTokens)
     .where(eq(githubTokens.userId, user.id));
   const requests = user.role === "owner" ? await pendingRequests(db) : [];
-  const [projects, providers, statuses] = await Promise.all([
+  const [projects, providers, statuses, update] = await Promise.all([
     listProjects(db, user.id), discoverModels(db, user.id), projectStatuses(db, user.id),
+    user.role === "owner" ? availableUpdate() : null,
   ]);
+  const shared = await listSharedProjects(db, user.id);
   const problems = providers.flatMap(({ provider, result }) =>
     !result.ok && result.reason !== "no-key" ? [`${PROVIDER_INFO[provider].label}: ${PROBLEMS[result.reason]}`] : [],
   );
@@ -96,10 +79,15 @@ async function SignedIn({ user }: { user: User }) {
         title="Projects"
         action={projects.length > 0 && <Button asChild size="sm"><Link href="/projects/new">New project</Link></Button>}
       >
-        {(!token || token.expires < new Date()) && (
+        {user.githubId !== null && (!token || token.expires < new Date()) && (
           <Alert>
             Your GitHub authorization has expired. <a className="underline" href="/api/auth/login">Sign in again</a>.
           </Alert>
+        )}
+        {update && (
+          <p role="status" className="rounded-lg border p-3 text-sm">
+            Plenum {update.version} is available. <Link className="underline" href="/server#update">See what changed</Link>
+          </p>
         )}
         {!hasModels && (
           <Alert>
@@ -113,12 +101,26 @@ async function SignedIn({ user }: { user: User }) {
             <h2 className="font-semibold">Waiting for approval</h2>
             <ul className="mt-2 space-y-2">
               {requests.map((request) => (
-                <li key={request.githubId}>
+                <li key={`${request.provider}:${request.externalId}`}>
                   <form method="post" action="/api/access" className="flex items-center justify-between gap-4">
-                    <span>{request.login}</span>
-                    <input type="hidden" name="githubId" value={request.githubId} />
+                    <span>{request.login} <span className="text-muted-foreground text-sm">{FORGE_NAMES[request.provider as ForgeId]}</span></span>
+                    <input type="hidden" name="provider" value={request.provider} />
+                    <input type="hidden" name="externalId" value={request.externalId} />
                     <Button type="submit" size="sm">Approve</Button>
                   </form>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        {shared.length > 0 && (
+          <Card>
+            <h2 className="font-semibold">Shared with you</h2>
+            <ul className="mt-2 space-y-2 text-sm">
+              {shared.map((project) => (
+                <li key={project.id}>
+                  <a className="underline wrap-anywhere" href={`/projects/${project.id}`}>{project.repository}</a>{" "}
+                  <span className="text-muted-foreground">{project.role}</span>
                 </li>
               ))}
             </ul>
@@ -131,7 +133,10 @@ async function SignedIn({ user }: { user: User }) {
               <li>
                 {hasModels ? "Model key added." : <Link className="underline" href="/settings">Add a model key.</Link>}
               </li>
-              <li>Install your GitHub App on the repositories Plenum may use. Organizations need a public app.</li>
+              <li>
+                Connect a code host. For GitHub, install your app on the repositories Plenum may use.
+                {user.role === "owner" && <> <Link className="underline" href="/setup">Open the setup guide.</Link></>}
+              </li>
               <li>Create a project from one of them.</li>
             </ol>
             <Button asChild><Link href="/projects/new">Create your first project</Link></Button>

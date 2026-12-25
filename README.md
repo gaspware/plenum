@@ -39,11 +39,13 @@ For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm tes
 | Variable | Value |
 | --- | --- |
 | `ALLOWED_GITHUB_LOGINS` | Comma-separated GitHub logins |
+| `ALLOWED_GITLAB_LOGINS`, `ALLOWED_GITEA_LOGINS` | Optional: the same for GitLab and Gitea |
 | `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | From the [GitHub App](#github-app-sign-in) |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY` | Optional instance-wide keys. Users can save their own in Settings |
 | `OPENROUTER_BASE_URL` | Optional, for another OpenRouter-compatible endpoint |
 | `MODEL_ALLOWED_HOSTS` | Optional. Private `host:port` pairs that OpenAI-compatible APIs and MCP servers set in Settings may use. Public addresses always work |
-| `SMTP_URL`, `SMTP_FROM` | Optional, for email alerts, such as `smtps://user:password@smtp.example.com:465` and `plenum@example.com`. Browser alerts need no setup |
+| `SMTP_URL`, `SMTP_FROM` | Optional, for email alerts and password reset, such as `smtps://user:password@smtp.example.com:465` and `plenum@example.com`. Browser alerts need no setup |
+| `UPDATE_CHECK` | Optional. `off` stops the owner's check for new releases on GitHub |
 | `PREVIEW_URL` | Optional. Turns on the [live app preview](#live-app-preview) |
 
 Coolify generates the rest and shows them under **Environment Variables**:
@@ -86,26 +88,45 @@ Create a GitHub App (Settings → Developer settings → GitHub Apps) named Plen
 - Webhook URL: `APP_URL` + `/api/github/webhook`, with a secret
 - Keep "Expire user authorization tokens" enabled
 - Repository permissions: Contents, Pull requests and Issues (read and write); Metadata, Checks, Commit statuses and Actions (read). No Workflows access.
+- Optional: Dependabot alerts (read), to list dependency alerts and fix them from the repository tab.
 - Optional: Repository creation (read and write), to create repositories from the New project page. Each existing installation has to accept it.
-- Events: check suite, check run, workflow run, status, issue comment, pull request review comment
+- Events: check suite, check run, workflow run, status, issue comment, pull request review, pull request review comment
 - Generate a private key, and install the app on the repositories Plenum should work on
 
-Sign-in stays closed until the allowlist is set. The first allowlisted user to sign in becomes the owner, who can approve other accounts, and remove them again under **Settings > Server**.
+People sign in with GitHub, GitLab, Gitea, an email password or a passkey, with optional two-factor codes. The first account becomes the owner: an allowlisted provider sign-in, or an email account made at `/setup` with the code from the server log. The owner can invite people by email, approve other accounts, and remove them again under **Settings > Server**.
 
 ### CI repair and mentions
 
 - **CI repair:** a failed check, workflow run or status on a commit that Plenum's agent pushed starts a repair run, up to the project's attempt limit. Failures on other commits start nothing. It needs the Checks, Commit statuses and Actions read permissions.
 - **Mentions:** `@<app-slug>` in an issue, pull request or review comment starts a run only if the author can sign in to Plenum and has write access to the repository. Mentions in quotes and code are ignored. On a pull request, the run works on its branch, which becomes the project's working branch; pull requests from forks and uncommitted changes are declined. A mention on an issue switches back to the project's own branch.
+- **Autopilot** (project setting, off by default): review comments and change requests on pull requests Plenum pushed start a run that commits and pushes, and failing checks are repaired. No mention is needed, but the reviewer needs write access; bots are ignored. It shares the CI repair attempt limit and never merges. On Gitea only the review's own text arrives, not its inline comments. A Gitea webhook added earlier needs the pull request review event.
 
 ## Claude Code
 
-Off by default. With `CLAUDE_CODE=1` the sandbox image includes the published Claude Code package, unmodified, and each task gets a **Claude Code** terminal beside the shell. By turning it on you accept Anthropic's [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) and the [conditions for offering Claude Code](https://code.claude.com/docs/en/legal-and-compliance). Rebuild the images after changing it.
+Off by default. With `CLAUDE_CODE=1` the sandbox image includes the published Claude Code package, unmodified, and each task gets a **Run Claude Code** terminal beside the shell. By turning it on you accept Anthropic's [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) and the [conditions for offering Claude Code](https://code.claude.com/docs/en/legal-and-compliance). Rebuild the images after changing it. A project can also be a **terminal project** that runs Claude Code (chosen when it is created, or in its settings): the terminal, files and editor, without Plenum's agents.
 
 - Each user signs in with their own account. The login is kept in a volume per user, outside database backups, and deleted from **Settings**.
-- It runs in a container of its own, so Plenum's agents cannot read the login. Code from the repository that Claude Code runs can, so use it on repositories you trust.
+- It runs in a container of its own, so Plenum's agents cannot read the login. Code from the repository that Claude Code runs can, so use it on repositories you trust. In a project shared with editors, the terminal too ignores the repository's Claude Code settings, hooks and MCP servers, and git hooks.
 - Plenum's budgets, usage page and approvals do not apply to it.
 - `CLAUDE_CODE_CHAT=1` also adds a chat view on it (`claude -p`), which sends only what you type and asks before Claude Code changes files or runs commands. It ignores the repository's own Claude Code settings, hooks and MCP servers. Anthropic's policy does not clearly allow this view; turn it on at your own risk. A restart of the app starts its conversations over.
 - The container has `CLAUDE_CODE_MEMORY_MB` (4096) of memory. At most `CLAUDE_CODE_MAX_RUNNING` (1) run at once; opening another stops the least recently used.
+
+## Other terminal agents
+
+Off by default. Name any of them in `TERMINAL_AGENTS` (for example `codex,vibe`) and rebuild the images; each gets its own terminal, container and saved login, like Claude Code, and projects shared with editors do not offer them. By turning one on you accept its vendor's terms for running it on your server:
+
+| Name | Agent | Sign in with | Terms |
+| --- | --- | --- | --- |
+| `codex` | OpenAI Codex CLI | ChatGPT (choose device code) or an API key | [OpenAI](https://openai.com/policies/terms-of-use/) |
+| `vibe` | Mistral Vibe | Mistral account or an API key | [Mistral](https://legal.mistral.ai/terms) |
+| `opencode` | OpenCode | your model provider's key | [MIT](https://github.com/sst/opencode/blob/dev/LICENSE), and each provider's terms |
+| `copilot` | GitHub Copilot CLI | a GitHub account with Copilot | [license](https://github.com/github/copilot-cli/blob/main/LICENSE.md) |
+
+Use an agent only interactively with your own account; do not share logins.
+
+## Asking before new websites
+
+A project setting (**Network**). Its containers then have no direct internet: an `egress` service in the Compose file is their only way out, and waits for your answer for a new site. It needs the current `sandbox/firewall.sh`: **copy it to the host again and run it** after upgrading. If the app is not reachable as `http://web:3000` from that service, set its `EGRESS_APP_URL`.
 
 ## Sandboxes
 
@@ -180,6 +201,12 @@ docker start <web-container>
 ```
 
 Everyone signs in again afterwards. In Coolify, keep **Delete unused volumes** off.
+
+## How Plenum is built
+
+Plenum is an AI coding tool, and it's built with AI coding tools. Most of the code was written with Claude, with help from Cursor and local models, and most commits are made through Claude. Gaspware decides what gets built, tests it and is responsible for every release.
+
+Changes go through pull requests, and automated tests are run before a release. Found something wrong? Please [open an issue](https://github.com/gaspware/plenum/issues), or [report security problems privately](https://github.com/gaspware/plenum/security/advisories/new).
 
 ## License
 

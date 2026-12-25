@@ -44,6 +44,7 @@ jobs:
       - name: Sandbox isolation
         run: |
           sudo sandbox/firewall.sh
-          SANDBOX_IT=1 DOCKER_HOST=tcp://127.0.0.1:2375 npx vitest run src/sandbox/isolation.test.ts src/sandbox/clone.test.ts src/sandbox/terminal.test.ts src/sandbox/search.test.ts src/sandbox/lsp.test.ts src/sandbox/claude.docker.test.ts
+          # The test files run side by side: with the default limit, one stops another's sandbox.
+          SANDBOX_IT=1 SANDBOX_MAX_RUNNING=20 DATABASE_URL= DOCKER_HOST=tcp://127.0.0.1:2375 npx vitest run src/sandbox/isolation.test.ts src/sandbox/clone.test.ts src/sandbox/terminal.test.ts src/sandbox/search.test.ts src/sandbox/lsp.test.ts src/sandbox/claude.docker.test.ts
       - if: failure()
         run: docker compose logs --tail 100

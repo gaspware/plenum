@@ -6,10 +6,16 @@ import { findForgeAccount } from "@/lib/forges/accounts";
 import { FORGE_NAMES, type ForgeId, type OtherForge } from "@/lib/forges/config";
 import { GitHubAuthError } from "@/lib/github";
 import { GitHubRequestError, type NewRepository, type Owner, type RepositoryCreator } from "@/lib/github-app";
+import { Sandboxes } from "@/sandbox";
 
+import type { ProjectKind } from "@/db/schema";
 import { createProject, type ProjectDeps } from "./create";
+import { TEMPLATES } from "./templates";
 
-export type NewRepositoryDeps = ProjectDeps & { app: ProjectDeps["app"] & RepositoryCreator };
+export type NewRepositoryDeps = ProjectDeps & {
+  app: ProjectDeps["app"] & RepositoryCreator;
+  files?: Pick<Sandboxes, "writeFile">;
+};
 
 /** GitHub silently renames anything else, so it is refused instead. */
 const NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
@@ -39,9 +45,11 @@ export async function listOwners({ db, github, app }: NewRepositoryDeps, userId:
 export async function createRepositoryProject(
   deps: NewRepositoryDeps,
   userId: string,
-  input: NewRepository & { owner: string; forge?: ForgeId },
+  input: NewRepository & { owner: string; forge?: ForgeId; template?: string; kind?: ProjectKind },
 ) {
-  const { owner: login, forge = "github", ...repository } = input;
+  const { owner: login, forge = "github", template, kind, ...repository } = input;
+  const files = template ? TEMPLATES[template]?.files : {};
+  if (!files) throw new NewRepositoryError("That template does not exist.");
   if (!NAME.test(repository.name)) {
     throw new NewRepositoryError("Use letters, numbers, dots, dashes and underscores in the name, at most 100.");
   }
@@ -56,8 +64,9 @@ export async function createRepositoryProject(
     if (!(error instanceof GitHubRequestError)) throw error;
     throw new NewRepositoryError(error.message);
   }
+  let project;
   try {
-    return await createProject(deps, userId, { forge, repositoryId: created.id });
+    project = await createProject(deps, userId, { forge, repositoryId: created.id, kind });
   } catch (error) {
     console.error("Project for a new repository failed:", error instanceof Error ? error.message : error);
     throw new NewRepositoryError(
@@ -65,4 +74,12 @@ export async function createRepositoryProject(
         "reload this page and pick it under Existing repository. If it is not listed, check that Plenum can access it.",
     );
   }
+  const writer = deps.files ?? new Sandboxes();
+  try {
+    for (const [path, content] of Object.entries(files)) await writer.writeFile(project.id, path, content);
+  } catch (error) {
+    // The project works; only the starter files are missing.
+    console.error("Template files were not written:", error instanceof Error ? error.message : error);
+  }
+  return project;
 }
