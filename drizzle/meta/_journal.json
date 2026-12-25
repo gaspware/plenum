@@ -407,6 +407,13 @@
       "when": 1798226541812,
       "tag": "0057_swift_nuke",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798226616213,
+      "tag": "0058_bright_falcon",
+      "breakpoints": true
     }
   ]
 }
