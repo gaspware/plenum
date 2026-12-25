@@ -155,6 +155,14 @@ For a `gaspware/plenum` project:
    On Coolify, redeploy. With published images, change `PLENUM_VERSION`, then `docker compose pull` and `up -d --no-build --wait`.
 3. Copy `sandbox/firewall.sh` to the host again if it changed.
 
+### Version branches
+
+On Coolify, `main` follows the latest release, so a redeploy upgrades. To stay on one version line, pick a branch such
+as `release/1.1`, which only gets fixes, and change it when you want the next one. Only the newest line and the one
+before it get fixes, and `release/1.0` gets none: do not stay on it.
+
+Changing to an older branch does not roll back, because the database has already been upgraded. Restore a backup, as below.
+
 ## Roll back
 
 After the one-command install, run as root with the old version and the dump made before the upgrade:

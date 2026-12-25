@@ -12,6 +12,9 @@ services:
       # Routes the web service's domain to port 3000 through Coolify's Traefik.
       SERVICE_URL_WEB_3000:
       APP_URL: ${SERVICE_URL_WEB}
+      # For the update notice: how this install is upgraded.
+      PLENUM_DEPLOY: coolify
+      PLENUM_BRANCH: ${COOLIFY_BRANCH:-}
       DATABASE_URL: postgres://plenum:${SERVICE_PASSWORD_64_POSTGRES}@postgres:5432/plenum
       APP_ENCRYPTION_KEY: ${SERVICE_REALBASE64_32_ENCRYPTION}
       GITHUB_APP_ID: ${GITHUB_APP_ID:-}

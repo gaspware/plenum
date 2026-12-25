@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Update notice** says how to upgrade your kind of install: Coolify (with the branch to pick), published images or source.
+- **Version branches** (`release/1.1` and so on) for staying on one version line.
 - **Undo and Redo no longer hang** on a real sandbox, and the same goes for branching a task and importing secret files.
 - **Fixes from the 1.2.0 review:** a hostile web page could stall the server when an agent read it; after an upgrade, stopped sandboxes now move to the new image; settings tabs wrap instead of hiding.
 - **One-command install** on a Linux server: `install.sh` sets up Docker, secrets, HTTPS and the sandbox firewall from the published images. Run it again to upgrade.
