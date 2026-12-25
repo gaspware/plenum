@@ -29,6 +29,17 @@ export function ProofCard({ projectId, event }: { projectId: string; event: Extr
           ))}
         </div>
       )}
+      {event.compared?.map((c) => (
+        <div key={c.after} className="flex flex-wrap items-center gap-2">
+          {(["before", "after"] as const).map((when) => (
+            <figure key={when}>
+              <Thumbnail name={`${c.path} ${when}`} src={`/api/projects/${projectId}/images/${c[when]}`} className="h-20 w-28" />
+              <figcaption className="text-muted-foreground text-xs capitalize">{when}</figcaption>
+            </figure>
+          ))}
+          <code className="text-muted-foreground text-xs break-all">{c.path}{c.screen === "phone" ? " (phone)" : ""}</code>
+        </div>
+      ))}
       <p className="text-muted-foreground text-xs">{proofCost(event)}</p>
     </li>
   );

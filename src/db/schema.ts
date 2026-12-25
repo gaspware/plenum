@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
+import type { DoneRules } from "@/lib/done/rules";
 import type { Registry } from "@/lib/packages/rules";
 import type { QualityChecks } from "@/lib/quality/rules";
 import type { ServiceId } from "@/lib/environment/catalog";
@@ -255,6 +256,8 @@ export const projects = pgTable("projects", {
   networkAsk: boolean().notNull().default(false),
   /** Checks run on the project's pull requests; all off by default. */
   qualityChecks: jsonb().$type<QualityChecks>().notNull().default({}),
+    /** What a task that changes files must meet. */
+    doneRules: jsonb().$type<DoneRules>().notNull().default({}),
   /** The computer the sandboxes run on. Null for the Plenum server. */
   runnerId: uuid().references(() => runners.id, { onDelete: "set null" }),
   /** Pinned projects are listed first. */
@@ -744,6 +747,8 @@ export const schedules = pgTable(
     enabled: boolean().notNull().default(true),
     /** The user's permission to push the run's branch and open a pull request. */
     openPullRequest: boolean().notNull().default(false),
+    /** The run adds tests, and may change nothing else. */
+    testsOnly: boolean().notNull().default(false),
     maxTokens: integer().notNull(),
     maxUsd: doublePrecision(),
     nextRunAt: timestamp({ withTimezone: true }).notNull(),

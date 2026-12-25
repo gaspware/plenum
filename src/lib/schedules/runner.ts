@@ -13,6 +13,10 @@ import { mayRunFor } from "@/lib/auth/access";
 import { getUserToken } from "@/lib/auth/tokens";
 import type { ModelClient } from "@/lib/agents/client";
 import { recordAudit } from "@/lib/audit";
+import { NotDoneError, weakened } from "@/lib/done/check";
+import { isTestFile } from "@/lib/done/rules";
+import { takeStep } from "@/lib/runs/checkpoints";
+import { runTests } from "@/lib/runs/proof";
 import { commitAuthor, commitChanges, GIT, onWorkingBranch, ownBranch, run } from "@/lib/changes";
 import { allowedLogins } from "@/lib/config";
 import { withForge } from "@/lib/forges";
@@ -152,7 +156,9 @@ async function start(deps: ScheduleDeps, entry: ScheduleRun) {
     started = await startRun(
       {
         db, sandbox, client: deps.client, cloneDeps: deps.cloneDeps, quiet: true,
-        after: async () => publish(deps, entry, await checkoutOf(db, project, id)),
+        // A rule such as "update the changelog" would ask a test-writing run to change more than tests.
+        ...(schedule.testsOnly && { doneRules: false as const }),
+        after: async (signal) => publish(deps, entry, await checkoutOf(db, project, id), signal),
       },
       {
         projectId: project.id, userId: project.userId, conversationId: conversation.id, message: message(schedule),
@@ -179,15 +185,34 @@ export async function hasChanges({ sandbox }: Pick<ScheduleDeps, "sandbox">, che
 }
 
 /** While the run still holds its checkout: commit, push the run's own branch and open the pull request. */
-async function publish(deps: ScheduleDeps, entry: ScheduleRun, checkout: Checkout) {
+async function publish(deps: ScheduleDeps, entry: ScheduleRun, checkout: Checkout, signal: AbortSignal) {
   const { db } = deps;
   // Read again: the permission may have been taken back while the agents worked.
   const [schedule] = await db.select().from(schedules).where(eq(schedules.id, entry.scheduleId));
-  if (!schedule?.openPullRequest || !(await hasChanges(deps, checkout))) return;
+  if (!schedule) return;
+  if (schedule.testsOnly) await requireTestsOnly(deps, entry, checkout, signal);
+  if (!schedule.openPullRequest || !(await hasChanges(deps, checkout))) return;
   await commitAndOpen(deps, checkout, {
     title: schedule.name, label: `schedule “${schedule.name}”`, prompt: schedule.prompt,
     opened: (pullRequest) => db.update(scheduleRuns).set({ pullRequest }).where(eq(scheduleRuns.id, entry.id)),
   });
+}
+
+/** A test-writing run that changed other code, or whose tests fail, is left for the user to look at. */
+async function requireTestsOnly(
+  { db, sandbox }: ScheduleDeps, entry: ScheduleRun, checkout: Checkout, signal: AbortSignal,
+) {
+  if (!(await hasChanges({ sandbox }, checkout))) return;
+  const { workspace } = checkout;
+  const base = `refs/remotes/origin/${checkout.baseBranch}`;
+  const now = await takeStep(sandbox, workspace, entry.id, 0);
+  const { stdout } = await run(sandbox, workspace, [...GIT, "diff", "--no-renames", "--name-only", "-z", base, now, "--"]);
+  const others = stdout.toString().split("\0").filter((path) => path && !isTestFile(path));
+  if (others.length) throw new NotDoneError(`It may change tests only, but also changed ${others.slice(0, 10).join(", ")}.`);
+  const problems = await weakened(sandbox, workspace, base, now);
+  if (problems.length) throw new NotDoneError(problems.join(" "));
+  const tests = await runTests({ db, sandbox, projectId: checkout.id, workspace, runId: "", conversationId: "", signal });
+  if (tests && !tests.passed) throw new NotDoneError(`The tests fail:\n${tests.output}`);
 }
 
 /** Commits what the run left, pushes its branch and opens the pull request. The caller has permission. */
