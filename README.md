@@ -6,6 +6,16 @@ Plenum runs as a Compose stack: the web app, PostgreSQL, a Docker proxy and the 
 
 To install on a server, upgrade or roll back, see [docs/install.md](docs/install.md). Changes are in [CHANGELOG.md](CHANGELOG.md).
 
+## Android apps
+
+Set `ANDROID=1` and redeploy, then choose **Android apps** under a project's Settings, Image and services. By doing so you accept Google's [Android SDK License](https://developer.android.com/studio/terms).
+
+- Tasks build with `android-build`; the APK or AAB appears in the Outputs tab, where you can sign it. The signing key is stored encrypted and is never put where agents run.
+- For an Expo app, start the preview and press **Open on phone** (needs `PREVIEW_URL` and Expo Go).
+- "Make the app store kit" gives icons, a splash image, screenshots of the running web app and checked store texts.
+- Needs an x86-64 server, about 10 GB of disk, and memory: an Android project's sandbox may use `ANDROID_MEMORY_MB` (5120). On an 8 GB server one build at a time fits, with little left over; larger Expo apps may not build there.
+- Builds only the `arm64-v8a` architecture, which current phones use. iOS is not covered.
+
 ## Local Compose
 
 Needs Docker with Compose, on Linux.

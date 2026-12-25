@@ -12,12 +12,15 @@ RUN apt-get update \
   && rm -rf /usr/local/include/php /usr/local/php /usr/local/bin/phpdbg /usr/local/bin/php-cgi
 
 FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+# Android builds are optional, see below. Its JDK comes now: the purge further down leaves apt unable to install.
+ARG ANDROID
 # The second half of the list is what PHP loads, and clients for the services a project can add.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     build-essential ca-certificates chromium-headless-shell curl fonts-liberation git python3 python3-pip python3-venv ripgrep unzip \
     libargon2-1 libcurl4 libfreetype6 libicu72 libjpeg62-turbo libonig5 libpng16-16 libpq5 libreadline8 libsodium23 libsqlite3-0 libwebp7 libxml2 libzip4 \
     mariadb-client postgresql-client redis-tools \
+    $([ "$ANDROID" = "1" ] && echo openjdk-17-jdk-headless zip) \
   # The browser draws without a GPU, so Mesa's drivers and LLVM (about 160 MB) can go.
   && dpkg --purge --force-depends libgl1-mesa-dri libllvm15 libz3-4 \
   && rm -rf /var/lib/apt/lists/*
@@ -50,6 +53,23 @@ RUN set -e; agents=" $(echo "$TERMINAL_AGENTS" | tr 'A-Z,' 'a-z ') "; \
     UV_TOOL_DIR=/opt/uv/tools UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_TOOL_BIN_DIR=/usr/local/bin \
       uv tool install --no-cache --python 3.13 mistral-vibe==3.2.9 ;; esac; \
   npm cache clean --force
+# The Android SDK and a JDK, only when the operator asks for them: several gigabytes, x86-64 only.
+# Building with it accepts Google's Android SDK License. Gradle fetches whatever else a project asks for.
+ENV ANDROID_HOME=/opt/android-sdk
+RUN set -e; [ "$ANDROID" = "1" ] || exit 0; \
+  curl -fsSL -o /tmp/tools.zip https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip; \
+  echo "c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3  /tmp/tools.zip" | sha256sum -c -; \
+  mkdir -p $ANDROID_HOME/cmdline-tools; unzip -q /tmp/tools.zip -d $ANDROID_HOME/cmdline-tools; \
+  mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest; rm /tmp/tools.zip; \
+  yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null; \
+  $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1" > /dev/null; \
+  ln -s $ANDROID_HOME/build-tools/36.0.0/apksigner $ANDROID_HOME/build-tools/36.0.0/zipalign /usr/local/bin/; \
+  mkdir -p /home/node/.gradle; \
+  printf '%s\n' org.gradle.jvmargs='-Xmx2g -XX:MaxMetaspaceSize=512m' org.gradle.daemon=false org.gradle.workers.max=2 \
+    kotlin.compiler.execution.strategy=in-process reactNativeArchitectures=arm64-v8a > /home/node/.gradle/gradle.properties; \
+  chown -R node:node /home/node/.gradle $ANDROID_HOME
+COPY android-build.sh /usr/local/bin/android-build
+COPY store-kit.mjs /usr/local/bin/store-kit
 # A new volume copies this ownership.
 RUN mkdir /workspace /home/node/.claude /home/node/.codex /home/node/.vibe /home/node/.opencode /home/node/.copilot \
   && chown node:node /workspace /home/node/.claude /home/node/.codex /home/node/.vibe /home/node/.opencode /home/node/.copilot

@@ -11,7 +11,7 @@ import { BUILT_INS, MAX_CUSTOM_CHARS, SCOPES } from "@/lib/agents/instructions";
 import { findOwnProject } from "@/lib/agents/project";
 import { getAgentSlots } from "@/lib/agents/slots";
 import { listHosts } from "@/lib/network/policy";
-import { enabledAgents } from "@/sandbox/config";
+import { androidConfig, enabledAgents } from "@/sandbox/config";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getConnection } from "@/lib/deploy/coolify";
 import { listServers } from "@/lib/mcp";
@@ -176,7 +176,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       {!claude && <Memory projectId={project.id} initial={await listNotes(db, project.id)} />}
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       {!claude && <McpServers projectId={project.id} initial={await listServers(db, project.id)} />}
-      <Environment projectId={project.id} image={project.sandboxImage} services={project.services} />
+      <Environment projectId={project.id} image={project.sandboxImage} services={project.services} android={androidConfig().enabled} />
       <DevEnvironment projectId={project.id} initial={project.devSetup} />
       <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />
       {(claude || enabledAgents().length > 0) && <ProjectType projectId={project.id} kind={project.kind} />}

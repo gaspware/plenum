@@ -66,6 +66,7 @@ describe("docker proxy", () => {
       withHost({ CapAdd: ["SYS_ADMIN"] }),
       withHost({ PidMode: "host" }),
       withHost({ NetworkMode: "host" }),
+      withHost({ NetworkMode: "None" }),
       withHost({ CapDrop: [] }),
       withHost({ Mounts: [{ Type: "bind", Source: "/", Target: "/host" }] }),
       withHost({ Mounts: [volumeMount("plenum_postgres-data", "/db")] }),

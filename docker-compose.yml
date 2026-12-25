@@ -56,6 +56,8 @@ services:
       CLAUDE_CODE_MAX_RUNNING: ${CLAUDE_CODE_MAX_RUNNING:-}
       # Other terminal agents: any of codex, vibe, opencode, copilot. See README.
       TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
+      ANDROID: ${ANDROID:-}
+      ANDROID_MEMORY_MB: ${ANDROID_MEMORY_MB:-}
     expose:
       - "3000"
       - "3001"
@@ -91,6 +93,7 @@ services:
       context: ./sandbox
       args:
         CLAUDE_CODE: ${CLAUDE_CODE:-}
+        ANDROID: ${ANDROID:-}
         TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
     image: plenum-sandbox:latest
     init: true

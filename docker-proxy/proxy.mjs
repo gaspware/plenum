@@ -42,7 +42,8 @@ const volumeFields = shape({
 const mount = (value) => volumeFields(value) && (!TOOLS.test(value.Source) || value.ReadOnly === true);
 
 const hostConfig = shape({
-  NetworkMode: ours,
+  // "none" is a container without any network, which signs Android builds.
+  NetworkMode: (v) => v === "none" || ours(v),
   Mounts: list(mount),
   Init: bool,
   AutoRemove: bool,

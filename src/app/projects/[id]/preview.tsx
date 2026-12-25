@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { scoped } from "@/lib/ui/scope";
 import { VoiceButton } from "./voice";
 
-type Status = { problem?: string; origin?: string; state?: PreviewState; log?: string; command?: string; port?: number };
+type Status = { problem?: string; origin?: string; state?: PreviewState; log?: string; command?: string; port?: number; expo?: boolean };
 
 const DEVICES = [
   { name: "desktop", label: "Full width", width: "100%", Icon: Monitor },
@@ -43,6 +43,7 @@ export function Preview({ projectId, scope, active, canAsk }: Props) {
   const [picked, setPicked] = useState<{ element: Picked; path: string }>();
   const [wanted, setWanted] = useState("");
   const [sent, setSent] = useState(false);
+  const [phone, setPhone] = useState<{ url: string; qr: string }>();
   const iframe = useRef<HTMLIFrameElement>(null);
   const device = useStored<string>("plenum:preview:device", "desktop");
   const state = status?.state;
@@ -93,6 +94,13 @@ export function Preview({ projectId, scope, active, canAsk }: Props) {
       await refresh();
     }
     setBusy(false);
+  }
+
+  async function openOnPhone() {
+    if (phone) return setPhone(undefined);
+    const response = await fetch(scoped(`/api/projects/${projectId}/preview/phone`, scope), { method: "POST" }).catch(() => null);
+    if (!response?.ok) return setError(await problem(response, "Could not make the code"));
+    setPhone(await response.json());
   }
 
   const commandValue = command ?? status?.command ?? "";
@@ -166,6 +174,9 @@ export function Preview({ projectId, scope, active, canAsk }: Props) {
                 aria-label={label} title={label} aria-pressed={device === name} onClick={() => writeStored("plenum:preview:device", name)}><Icon /></Button>
             ))}
           </div>
+          {status.expo && live && (
+            <Button type="button" variant={phone ? "secondary" : "ghost"} size="sm" aria-pressed={!!phone} onClick={() => void openOnPhone()}>Open on phone</Button>
+          )}
           <Button asChild variant="ghost" size="icon" className="size-8">
             <a href={scoped(`/api/projects/${projectId}/preview/open?path=${encodeURIComponent(path)}`, scope)} target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab"><ExternalLink /></a>
           </Button>
@@ -194,6 +205,18 @@ export function Preview({ projectId, scope, active, canAsk }: Props) {
           Starting: waiting for port {status.port}. A first install can take a few minutes.{" "}
           <button type="button" className="underline" onClick={() => setEditing(!editing)}>Change command or port</button>
         </p>
+      )}
+      {live && phone && (
+        <div className="bg-card flex flex-wrap items-center gap-3 rounded-md border p-2 text-sm">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a data: URL made by the server */}
+          <img src={phone.qr} alt="QR code that opens the app in Expo Go" width={160} height={160} className="rounded bg-white" />
+          <div className="min-w-48 flex-1 space-y-1">
+            <p>Scan with your Android phone’s camera, or in Expo Go. On this phone already? <a className="underline" href={phone.url}>Open in Expo Go</a>.</p>
+            <p className="text-muted-foreground">
+              Works for 4 hours. Anyone who has this code, or shares your phone’s internet address meanwhile, can load the app: don’t pass it on.
+            </p>
+          </div>
+        </div>
       )}
       {live && picking && <p role="status" className="text-muted-foreground text-sm">Click what you want to change. Escape cancels.</p>}
       {live && sent && <p role="status" className="text-muted-foreground text-sm">Sent. Follow it in the chat.</p>}

@@ -6,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { AGENT_IDS, type AgentId } from "@/lib/terminal/agents";
 
-import { sandboxConfig, type SandboxConfig } from "./config";
+import { androidConfig, sandboxConfig, type SandboxConfig } from "./config";
 import { Docker, type ExecResult } from "./docker";
 import {
   environmentOf, ownImage, removeServiceData, removeServices, startServices, stopUnusedServices,
@@ -14,7 +14,7 @@ import {
 import * as sandboxUse from "./limit";
 import { createNetwork, removeNetwork } from "./egress";
 import { withWriteLock } from "./lock";
-import { serviceEnv } from "@/lib/environment/catalog";
+import { ANDROID_IMAGE, serviceEnv } from "@/lib/environment/catalog";
 import { PathError, WORKSPACE, workspacePath } from "./paths";
 import { TREE_OPS } from "./tree-ops";
 
@@ -160,9 +160,11 @@ export class Sandboxes {
     sandboxNames(projectId); // Throws on a bad id before anything is asked of Docker.
     sandboxUse.touch(projectId);
     return withWriteLock("admission", async () => {
+      // A build takes most of a small server's memory, so idle sandboxes make way for it.
+      const max = (await environmentOf(projectId)).image === ANDROID_IMAGE ? 1 : this.config.maxRunning;
       const running = await this.running();
       if (!running.includes(projectId.toLowerCase())) {
-        for (const id of sandboxUse.toStop(running, this.config.maxRunning)) await this.stop(id);
+        for (const id of sandboxUse.toStop(running, max)) await this.stop(id);
       }
       await this.create(projectId);
     });
@@ -238,7 +240,9 @@ export class Sandboxes {
     const Labels = { "plenum.project": projectId };
     await this.docker.call("POST", "/volumes/create", { Name: names.volume, Labels });
     const network = await createNetwork(this.docker, names, projectId, Labels);
-    const { image, services } = await environmentOf(projectId);
+    const { image: chosen, services } = await environmentOf(projectId);
+    const android = chosen === ANDROID_IMAGE;
+    const image = android ? null : chosen;
     await startServices(this.docker, projectId, names.network, services, (net, mounts, memory) =>
       hostConfig(net, mounts, memory, this.config.nanoCpus));
     const exists = image && (await this.docker.call<{ Id?: string }>("GET", `/containers/${names.container}/json`, undefined, [404]))?.Id;
@@ -262,7 +266,7 @@ export class Sandboxes {
           ...own?.config,
           HostConfig: hostConfig(
             names.network, own ? [own.workspace, ...own.tools] : [volumeMount(names.volume, WORKSPACE)],
-            this.config.memoryBytes, this.config.nanoCpus),
+            android ? androidConfig().memoryBytes : this.config.memoryBytes, this.config.nanoCpus),
         },
         [409],
       );

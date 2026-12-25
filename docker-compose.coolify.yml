@@ -59,6 +59,9 @@ services:
       CLAUDE_CODE_CHAT: ${CLAUDE_CODE_CHAT:-}
       CLAUDE_CODE_MEMORY_MB: ${CLAUDE_CODE_MEMORY_MB:-}
       CLAUDE_CODE_MAX_RUNNING: ${CLAUDE_CODE_MAX_RUNNING:-}
+      # Android builds, off unless set to 1. Building the SDK in accepts Google's Android SDK License.
+      ANDROID: ${ANDROID:-}
+      ANDROID_MEMORY_MB: ${ANDROID_MEMORY_MB:-}
       # Other terminal agents: any of codex, vibe, opencode, copilot. See README.
       TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
     depends_on:
@@ -93,6 +96,7 @@ services:
       context: ./sandbox
       args:
         CLAUDE_CODE: ${CLAUDE_CODE:-}
+        ANDROID: ${ANDROID:-}
         TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
     image: plenum-sandbox:latest
     init: true

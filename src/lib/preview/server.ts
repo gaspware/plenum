@@ -7,8 +7,9 @@ import { Sandboxes } from "@/sandbox";
 
 import { BRIDGE_PATH, bridgeScript } from "./bridge";
 import { PREVIEW_PORT, previewConfig } from "./config";
+import { PHONE_PARAM, pairings } from "./phone";
 import { cookieName, downstreamHeaders, injectScript, readCookie, upstreamHeaders } from "./headers";
-import { grantedProject, openGrant, readTicket, safePath, sealGrant } from "./ticket";
+import { grantedProject, openGrant, readTicket, safePath, sealGrant, type Grant } from "./ticket";
 
 type Target = { projectId: string; port: number };
 export type Deps = {
@@ -16,6 +17,8 @@ export type Deps = {
   /** The checkout and port this cookie may reach, or null. */
   resolve: (cookie: string) => Promise<Target | null>;
   connect: (projectId: string, port: number) => Promise<Duplex>;
+  /** The same for a paired phone. */
+  resolvePhone?: (grant: Grant) => Promise<Target | null>;
 };
 
 const CACHE_MS = 3000;
@@ -35,13 +38,19 @@ function cached<T>(load: (key: string) => Promise<T>) {
   };
 }
 
+const target = async (grant: Grant) => {
+  const project = await grantedProject(getDb(), grant);
+  return project?.previewPort ? { projectId: project.workspace, port: project.previewPort } : null;
+};
+const byGrant = cached((grant) => target(JSON.parse(grant)));
+
 const defaults: Deps = {
   config: previewConfig,
   resolve: cached(async (cookie) => {
     const grant = openGrant(cookie);
-    const project = grant && (await grantedProject(getDb(), grant));
-    return project?.previewPort ? { projectId: project.workspace, port: project.previewPort } : null;
+    return grant && target(grant);
   }),
+  resolvePhone: (grant) => byGrant(JSON.stringify(grant)),
   connect: (projectId, port) => new Sandboxes().tunnel(projectId, port),
 };
 
@@ -107,9 +116,13 @@ export function createPreviewServer(deps: Deps = defaults) {
     res.writeHead(303, { ...headers, "set-cookie": cookies }).end();
   }
 
-  async function authorize(req: IncomingMessage, secure: boolean) {
+  const paired = pairings();
+
+  async function authorize(req: IncomingMessage, secure: boolean, origin: string) {
     const cookie = readCookie(req.headers.cookie, cookieName(secure));
-    return cookie ? deps.resolve(cookie) : null;
+    if (cookie) return deps.resolve(cookie);
+    const grant = deps.resolvePhone && paired(req, origin);
+    return grant ? deps.resolvePhone!(grant) : null;
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -123,7 +136,12 @@ export function createPreviewServer(deps: Deps = defaults) {
     }
     // A service worker would outlive the project that installed it and see the next one's pages.
     if (req.headers["service-worker"]) return res.writeHead(403).end();
-    const target = await authorize(req, config.secure);
+    const target = await authorize(req, config.secure, config.origin);
+    // The app never sees the phone's key.
+    if (url.searchParams.has(PHONE_PARAM)) {
+      url.searchParams.delete(PHONE_PARAM);
+      req.url = url.pathname + url.search;
+    }
     if (!target) return page(res, 403, "Sign in through Plenum", "Open this preview from its project in Plenum.");
 
     forward(req, res, target, config, true);
@@ -182,7 +200,11 @@ export function createPreviewServer(deps: Deps = defaults) {
   async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const config = deps.config();
     // Browsers send Origin on every WebSocket; another site's page must not use the cookie.
-    const target = "problem" in config || req.headers.origin !== config.origin ? null : await authorize(req, config.secure);
+    const foreign = "problem" in config || (req.headers.origin !== undefined && req.headers.origin !== config.origin);
+    // A browser's cookie needs its Origin; a paired phone has no cookie.
+    const cookie = !("problem" in config) && readCookie(req.headers.cookie, cookieName(config.secure));
+    const target = "problem" in config || foreign || (cookie && !req.headers.origin)
+      ? null : await authorize(req, config.secure, config.origin);
     if ("problem" in config || !target) return socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     const tunnel = await deps.connect(target.projectId, target.port);
     const headers = upstreamHeaders(req.headers, target.port, config.origin);
