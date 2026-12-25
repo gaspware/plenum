@@ -3,13 +3,16 @@ import { Agent, createServer, request as httpRequest, type IncomingMessage, type
 import { Transform, type Duplex } from "node:stream";
 
 import { getDb } from "@/db";
+import { mayTry } from "@/lib/auth/rate-limit";
+import { hashToken } from "@/lib/secret-token";
 import { Sandboxes } from "@/sandbox";
 
 import { BRIDGE_PATH, bridgeScript } from "./bridge";
 import { PREVIEW_PORT, previewConfig } from "./config";
 import { PHONE_PARAM, pairings } from "./phone";
 import { cookieName, downstreamHeaders, injectScript, readCookie, upstreamHeaders } from "./headers";
-import { grantedProject, openGrant, readTicket, safePath, sealGrant, type Grant } from "./ticket";
+import { checkTestPassword, findTestLink, testTarget } from "./test-links";
+import { grantedProject, openGrant, openTest, readTicket, safePath, sealGrant, sealTest, type Grant } from "./ticket";
 
 type Target = { projectId: string; port: number };
 export type Deps = {
@@ -19,7 +22,18 @@ export type Deps = {
   connect: (projectId: string, port: number) => Promise<Duplex>;
   /** The same for a paired phone. */
   resolvePhone?: (grant: Grant) => Promise<Target | null>;
+  /** Test links: whether the token names a live one, its password, and what it shows. */
+  tests?: {
+    find: (token: string) => Promise<{ id: string } | null>;
+    check: (token: string, password: string) => Promise<{ id: string; workspace: string } | null>;
+    resolve: (id: string) => Promise<Target | null>;
+  };
+  /** How often an open connection of a test visitor is checked again. */
+  recheckMs?: number;
 };
+
+const TEST_PATH = "/__plenum/test/";
+const MAX_FORM = 2000;
 
 const CACHE_MS = 3000;
 
@@ -52,6 +66,11 @@ const defaults: Deps = {
   }),
   resolvePhone: (grant) => byGrant(JSON.stringify(grant)),
   connect: (projectId, port) => new Sandboxes().tunnel(projectId, port),
+  tests: {
+    find: (token) => findTestLink(getDb(), token),
+    check: (token, password) => checkTestPassword(getDb(), token, password),
+    resolve: cached((id) => testTarget(getDb(), id)),
+  },
 };
 
 /** Kept-alive tunnels, so that each request does not start a process in the sandbox. */
@@ -92,19 +111,23 @@ export function createPreviewServer(deps: Deps = defaults) {
   async function open(req: IncomingMessage, res: ServerResponse, url: URL, secure: boolean) {
     const ticket = readTicket(url.searchParams.get("ticket") ?? "");
     if (!ticket) return page(res, 403, "This link expired", "Open the preview from Plenum again.");
+    enter(req, res, secure, sealGrant(ticket), ticket.workspace ?? ticket.projectId, safePath(ticket.path));
+  }
+
+  /** Gives the browser its preview cookie, clearing what another project's app left behind. */
+  function enter(req: IncomingMessage, res: ServerResponse, secure: boolean, sealed: string, shown: string, location: string) {
     const name = cookieName(secure);
     const attributes = `; Path=/; HttpOnly; ${secure ? "Secure; SameSite=None; Partitioned" : "SameSite=Lax"}`;
     const previous = readCookie(req.headers.cookie, `${name}_project`);
     const headers: Record<string, string | string[]> = {
-      location: safePath(ticket.path),
+      location,
       "cache-control": "no-store",
       "referrer-policy": "no-referrer",
     };
     const cookies = [
-      `${name}=${sealGrant(ticket)}${attributes}`,
-      `${name}_project=${ticket.workspace ?? ticket.projectId}${attributes}; Max-Age=31536000`,
+      `${name}=${sealed}${attributes}`,
+      `${name}_project=${shown}${attributes}; Max-Age=31536000`,
     ];
-    const shown = ticket.workspace ?? ticket.projectId;
     if (previous && previous !== shown) {
       // Another project's app ran on this origin. Never "cookies": that clears the parent domain's too.
       headers["clear-site-data"] = '"cache", "storage"';
@@ -118,9 +141,50 @@ export function createPreviewServer(deps: Deps = defaults) {
 
   const paired = pairings();
 
+  const passwordPage = (res: ServerResponse, status: number, problem = "") => {
+    res.writeHead(status, {
+      "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "same-origin",
+      "x-frame-options": "DENY",
+    });
+    res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Test link</title>` +
+      `<style>:root{color-scheme:light dark}body{font:15px system-ui;display:grid;place-content:center;min-height:90vh;` +
+      `text-align:center;padding:1rem}h1{font-size:1.1rem}input,button{font:inherit;padding:.5rem}</style>` +
+      `<h1>Enter the password to try this app</h1><p role="alert">${problem}</p>` +
+      `<form method="post"><input type="password" name="password" aria-label="Password" required autofocus> <button>Open</button></form>`);
+  };
+
+  async function testLink(req: IncomingMessage, res: ServerResponse, token: string, config: { origin: string; secure: boolean }) {
+    const gone = () => page(res, 404, "This link no longer works", "Ask for a new one.");
+    if (!deps.tests || !(await deps.tests.find(token))) return gone();
+    if (req.method !== "POST") return passwordPage(res, 200);
+    if (req.headers.origin && req.headers.origin !== config.origin && req.headers.origin !== "null") return res.writeHead(403).end();
+    let body = "";
+    for await (const chunk of req) {
+      body += chunk;
+      if (body.length > MAX_FORM) return res.writeHead(413).end();
+    }
+    if (!mayTry(`test-link:${hashToken(token)}`)) return passwordPage(res, 429, "Too many tries. Wait 15 minutes.");
+    const link = await deps.tests.check(token, new URLSearchParams(body).get("password") ?? "");
+    if (!link) return passwordPage(res, 403, "That password is not right.");
+    enter(req, res, config.secure, sealTest(link.id), link.workspace, "/");
+  }
+
+  /** A test link ends on time or when revoked, also for what is already streaming. */
+  function watch(cookie: string | false | null, close: () => void) {
+    const id = cookie && openTest(cookie);
+    if (!id) return () => {};
+    const timer = setInterval(() => {
+      deps.tests!.resolve(id).then((found) => found || close(), close);
+    }, deps.recheckMs ?? 10_000);
+    return () => clearInterval(timer);
+  }
+
   async function authorize(req: IncomingMessage, secure: boolean, origin: string) {
     const cookie = readCookie(req.headers.cookie, cookieName(secure));
-    if (cookie) return deps.resolve(cookie);
+    if (cookie) {
+      const test = openTest(cookie);
+      return test ? (deps.tests?.resolve(test) ?? null) : deps.resolve(cookie);
+    }
     const grant = deps.resolvePhone && paired(req, origin);
     return grant ? deps.resolvePhone!(grant) : null;
   }
@@ -134,6 +198,7 @@ export function createPreviewServer(deps: Deps = defaults) {
       res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" });
       return res.end(bridgeScript(config.appOrigin));
     }
+    if (url.pathname.startsWith(TEST_PATH)) return testLink(req, res, url.pathname.slice(TEST_PATH.length), config);
     // A service worker would outlive the project that installed it and see the next one's pages.
     if (req.headers["service-worker"]) return res.writeHead(403).end();
     const target = await authorize(req, config.secure, config.origin);
@@ -144,6 +209,7 @@ export function createPreviewServer(deps: Deps = defaults) {
     }
     if (!target) return page(res, 403, "Sign in through Plenum", "Open this preview from its project in Plenum.");
 
+    res.on("close", watch(readCookie(req.headers.cookie, cookieName(config.secure)), () => res.destroy()));
     forward(req, res, target, config, true);
   }
 
@@ -214,6 +280,7 @@ export function createPreviewServer(deps: Deps = defaults) {
     socket.pipe(tunnel).pipe(socket);
     socket.on("error", () => tunnel.destroy());
     socket.on("close", () => tunnel.destroy());
+    socket.on("close", watch(cookie, () => socket.destroy()));
     tunnel.on("error", () => socket.destroy());
   }
 

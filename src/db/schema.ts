@@ -650,7 +650,7 @@ export const memberLimits = pgTable("member_limits", {
   maxTasks: integer(),
 });
 
-export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply", "release"]);
+export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply", "release", "test_link"]);
 
 /** Kept after its project is deleted, so the project is not a foreign key. */
 export const auditEvents = pgTable(
@@ -1010,3 +1010,40 @@ export const ruleSuggestions = pgTable("rule_suggestions", {
   dismissed: boolean().notNull().default(false),
   createdAt: createdAt(),
 }, (t) => [index().on(t.projectId)]);
+
+/** Lets someone without an account try the app in a checkout, with a password, until it expires. */
+export const testLinks = pgTable(
+  "test_links",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    /** The checkout whose app it shows. */
+    workspace: text().notNull(),
+    tokenHash: text().notNull().unique(),
+    passwordHash: text().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.projectId)],
+);
+
+/** A project's published app, checked on a schedule. */
+export const liveApps = pgTable("live_apps", {
+  projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  url: text().notNull(),
+  /** Failed checks in a row. */
+  failures: integer().notNull().default(0),
+  lastStatus: text(),
+  lastCheckedAt: timestamp({ withTimezone: true }),
+});
+
+export const appChecks = pgTable(
+  "app_checks",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => liveApps.projectId, { onDelete: "cascade" }),
+    ok: boolean().notNull(),
+    at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.projectId, t.at)],
+);

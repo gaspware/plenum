@@ -24,5 +24,7 @@ export async function register() {
     startSelfCheck();
     const { startCleanup } = await import("./lib/server/cleanup");
     startCleanup();
+    const { startAppChecks } = await import("./lib/apps");
+    startAppChecks();
   }
 }

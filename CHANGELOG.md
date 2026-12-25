@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Test links** (Preview tab): a password-protected link that lets someone try your app before you publish it. It expires (24 hours by default), can be revoked, and you can have two at a time.
+- **Apps** (beside Projects): whether each live app answers, its uptime, errors and latest release, with an alert when one goes down.
 - **Automatic model choice** (project settings, off by default): simple tasks go to a cheaper model you allow, and move up to the agent's own model if it fails.
 - **Rules from your corrections**: after you undo, discard or dismiss something, Plenum may suggest a project rule. It is added only if you accept it.
 - **Self-check after an update** (Server page): sign-in setup, sandbox, preview and GitHub are checked once, with an alert if one fails.

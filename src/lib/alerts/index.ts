@@ -72,7 +72,8 @@ export async function sendAlert(db: Db, { projectId, conversationId, alert }: Ev
   const settings = await getAlertSettings(db, project.userId);
   const { category, title } = ALERTS[alert];
   if (!settings[category]) return;
-  const path = `/projects/${projectId}${conversationId ? `?conversation=${conversationId}` : ""}`;
+  const kind = ALERTS[alert];
+  const path = "path" in kind ? kind.path : `/projects/${projectId}${conversationId ? `?conversation=${conversationId}` : ""}`;
   const payload = { title, body: project.repository, url: appUrl(path).href, tag: conversationId ?? projectId };
   const [result] = await Promise.all([
     deliver(db, project.userId, settings.email, payload, send),

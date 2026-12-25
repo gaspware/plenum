@@ -365,6 +365,13 @@
       "when": 1798217602176,
       "tag": "0051_model_choice_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798217931828,
+      "tag": "0052_live_apps",
+      "breakpoints": true
     }
   ]
 }
