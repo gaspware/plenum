@@ -299,8 +299,15 @@
     {
       "idx": 42,
       "version": "7",
-      "when": 1798193983379,
-      "tag": "0042_coordinator_rules_documents",
+      "when": 1798193916150,
+      "tag": "0042_sftp_and_release",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798194065538,
+      "tag": "0043_coordinator_rules_documents",
       "breakpoints": true
     }
   ]
