@@ -84,6 +84,8 @@ export async function suggestPreview(sandbox: Workspace, projectId: string) {
       // An unreadable manifest suggests nothing; try the other kinds.
     }
   }
+  // A Godot game runs on the virtual screen, which the preview shows (needs GAMES=1).
+  if (files.has("project.godot")) return { command: "plenum-window 'godot --path . --rendering-driver opengl3 --print-fps'", port: 6080 };
   if (files.has("manage.py")) return { command: "python3 manage.py runserver 127.0.0.1:8000", port: 8000 };
   if (files.has("index.html")) return { command: "python3 -m http.server 8000 --bind 127.0.0.1", port: 8000 };
   return null;

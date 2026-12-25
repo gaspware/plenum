@@ -17,6 +17,7 @@ import { repoMap } from "@/lib/agents/repo-map";
 import { listCustomAgents } from "@/lib/custom-agents";
 import { redact } from "@/lib/agents/redact";
 import { COMMANDS, type CommandSpec } from "@/lib/commands";
+import { stopPreview } from "@/lib/preview/process";
 import { listFiles } from "@/lib/files";
 import { LocalUnavailableError } from "@/lib/local/relay";
 import { openMcp } from "@/lib/mcp";
@@ -277,6 +278,10 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     }
   }
   await context.mcp?.close();
+  // A game left running would keep a processor busy.
+  if ((COMMANDS[context.mode as keyof typeof COMMANDS] as CommandSpec | undefined)?.plays) {
+    await stopPreview(sandbox, workspace).catch((error: Error) => console.error("Could not stop the game:", error.message));
+  }
   if (context.planId) await closeBuild(db, projectId, context.planId, status === "done");
   // Kept for the next run if this one ended before the orchestrator read them.
   const unread = context.steered.slice(context.delivered);

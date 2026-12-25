@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `/playtest`: an agent plays a web, desktop or Godot game and reports crashes, slow spots and dead ends.
+- `GAMES=1` adds a window view for desktop programs and games to the Preview tab, and Godot (needs the rebuilt sandbox image).
 - PHP 8.4 with Composer and the usual extensions is in the default sandbox image, so rebuild it.
 - A project can use an image of its own: a ready-made Go, Rust, Java, .NET or Ruby one, or any from a public registry (**Settings > Image and services**).
 - A project can run PostgreSQL, MariaDB and Redis beside its sandbox.
