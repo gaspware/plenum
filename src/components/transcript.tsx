@@ -31,7 +31,7 @@ export function Transcript({ events }: { events: StoredEvent[] }) {
             return <p key={event.id} className={`${event.failed ? "text-destructive border-destructive" : "text-muted-foreground"} border-l-2 pl-3 whitespace-pre-wrap`}>{event.text}</p>;
           case "status":
             return event.status === "stopped" || event.status === "failed"
-              ? <p key={event.id} className="text-muted-foreground"><T k="Run {status}." v={{ status: event.status }} /></p>
+              ? <p key={event.id} className="text-muted-foreground"><T k={event.status === "stopped" ? "Run stopped." : "Run failed."} /></p>
               : null;
           default:
             return null;

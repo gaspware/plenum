@@ -18,7 +18,7 @@ const ModelViewer = dynamic(() => import("./model-viewer"), { ssr: false });
 
 const PAGE = 48;
 const KINDS: { kind: AssetKind; label: string }[] = [
-  { kind: "image", label: msg("Images") }, { kind: "sound", label: msg("Sounds") }, { kind: "model", label: "3D models" },
+  { kind: "image", label: msg("Images") }, { kind: "sound", label: msg("Sounds") }, { kind: "model", label: msg("3D models") },
 ];
 /** A checkerboard, so that see-through sprites show. */
 const CHECKER = "bg-[repeating-conic-gradient(#8883_0_25%,transparent_0_50%)] bg-[length:16px_16px]";

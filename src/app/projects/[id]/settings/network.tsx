@@ -2,12 +2,15 @@
 
 import { useState } from "react";
 
+import { msg } from "@/lib/i18n";
 import { T, useT } from "@/lib/i18n/client";
 import { Card } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { problem } from "@/lib/ui/problem";
 
 type Host = { host: string; status: string };
+/** The states a host can be in, for the translations. */
+export const HOST_STATES = [msg("pending"), msg("allowed"), msg("denied")];
 
 export function Network({ projectId, ask, initial }: { projectId: string; ask: boolean; initial: Host[] }) {
   const tr = useT();
@@ -48,7 +51,7 @@ export function Network({ projectId, ask, initial }: { projectId: string; ask: b
         <ul className="space-y-1">
           {hosts.map(({ host, status }) => (
             <li key={host} className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 break-all">{host} <span className="text-muted-foreground">· {status}</span></span>
+              <span className="min-w-0 flex-1 break-all">{host} <span className="text-muted-foreground">· {tr(status)}</span></span>
               <Button type="button" size="sm" variant="ghost" onClick={() => void forget(host)}><T k="Forget" /></Button>
             </li>
           ))}

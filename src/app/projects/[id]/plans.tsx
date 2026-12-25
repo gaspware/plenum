@@ -76,7 +76,7 @@ export function Plans({ projectId, changed, latest, busy, onBuild }: {
       >
         <span className="truncate">{p.title}</span>
         <span className="text-muted-foreground ml-auto shrink-0 text-xs">
-          {p.status}{p.builtAt && ` ${new Date(p.builtAt).toLocaleDateString()}`}
+          {tr(p.status)}{p.builtAt && ` ${new Date(p.builtAt).toLocaleDateString()}`}
         </span>
       </button>
     </li>

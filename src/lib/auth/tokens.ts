@@ -1,3 +1,4 @@
+import { msg } from "@/lib/i18n";
 import { and, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
@@ -11,7 +12,7 @@ const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 /** The stored authorization is gone; actions there stop until the user signs in or connects again. */
 export class ReauthRequiredError extends Error {
   constructor(forge?: OtherForge) {
-    super(forge ? `Connect ${FORGE_NAMES[forge]} again in Settings` : "Sign in with GitHub again");
+    super(forge ? msg(`Connect ${FORGE_NAMES[forge]} again in Settings`) : msg("Sign in with GitHub again"));
   }
 }
 
