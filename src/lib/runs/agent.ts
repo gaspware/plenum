@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { projects, threads } from "@/db/schema";
+import { onPhpVersions, testVersions } from "@/lib/environment/catalog";
 import { countSubagentCall } from "@/lib/agents/budget";
 import { agentList, baseSlot, writes, type CustomAgent } from "@/lib/custom-agents/rules";
 import { COMMANDS, type CommandSpec } from "@/lib/commands";
@@ -228,9 +229,12 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
   }
   // Plan mode has no shell, so no test command either.
   if (tools.shell) {
-    const [project] = await db.select({ testCommand: projects.testCommand }).from(projects)
-      .where(eq(projects.id, projectId));
-    if (project?.testCommand) instructions += `\nThe project's test command is: ${project.testCommand}`;
+    const [project] = await db.select({
+      testCommand: projects.testCommand, phpVersions: projects.phpVersions, sandboxImage: projects.sandboxImage,
+    }).from(projects).where(eq(projects.id, projectId));
+    if (project?.testCommand) {
+      instructions += `\nThe project's test command is: ${onPhpVersions(project.testCommand, testVersions(project))}`;
+    }
     const { names } = await projectEnv(db, projectId);
     if (names.length) {
       instructions += `\nShell commands have these environment variables set: ${names.join(", ")}. ` +

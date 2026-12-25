@@ -244,6 +244,8 @@ export const projects = pgTable("projects", {
   sandboxImage: text(),
   /** Databases and the like that run beside the sandbox. */
   services: jsonb().$type<ServiceId[]>().notNull().default([]),
+  /** The PHP versions the test command runs on. Empty for the sandbox's own only. */
+  phpVersions: jsonb().$type<string[]>().notNull().default([]),
   /** Containers have no direct internet, and a new website waits for the owner's approval. */
   networkAsk: boolean().notNull().default(false),
   /** Checks run on the project's pull requests; all off by default. */

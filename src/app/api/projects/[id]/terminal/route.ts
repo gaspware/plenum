@@ -1,3 +1,4 @@
+import { onPhpVersions, testVersions } from "@/lib/environment/catalog";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { openTestCommand } from "@/lib/terminal";
 import { listVariables } from "@/lib/variables";
@@ -14,7 +15,8 @@ export async function GET(request: Request, { params }: Context) {
   const own = await ownCheckout((await params).id, request, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   try {
-    const testCommand = await openTestCommand(own.db, new Sandboxes(), own.project);
+    const command = await openTestCommand(own.db, new Sandboxes(), own.project);
+    const testCommand = command && onPhpVersions(command, testVersions(own.project));
     const variables = (await listVariables(own.db, own.project.id)).length;
     return Response.json({ testCommand, variables });
   } catch (error) {
