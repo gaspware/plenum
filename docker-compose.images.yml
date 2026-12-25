@@ -5,6 +5,7 @@ services:
   web:
     image: ghcr.io/gaspware/plenum:${PLENUM_VERSION:?}
     environment:
+      PLENUM_DEPLOY: images
       SANDBOX_IMAGE: ghcr.io/gaspware/plenum-sandbox:${PLENUM_VERSION:?}
   egress:
     image: ghcr.io/gaspware/plenum:${PLENUM_VERSION:?}

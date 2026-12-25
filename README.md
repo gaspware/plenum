@@ -45,7 +45,7 @@ For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm tes
 
 ## Deploy on Coolify
 
-1. Create an application from the `gaspware/plenum` repository, branch `main`, with the **Docker Compose** build strategy and `/docker-compose.coolify.yml`.
+1. Create an application from the `gaspware/plenum` repository, branch `main`, with the **Docker Compose** build strategy and `/docker-compose.coolify.yml`. `main` is the latest release; to stay on one version line, see [Version branches](docs/install.md#version-branches).
 2. Set the domain of the `web` service, such as `https://plenum.example.com:3000`. Coolify's Traefik serves it with TLS. Give no other service a domain, and leave **Connect to predefined network** off.
    Under **Advanced > Build**, set **Build arguments** to **Managed manually in Dockerfile**. Otherwise Coolify's Dockerfile rewriting copies the web Dockerfile into the sandbox one and the build fails on `/package.json: not found`.
 3. Set the environment variables below.
