@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An **Assets** tab shows a project's images, sounds and 3D models, and replaces them.
+- Agents and the Assets tab can make images (your OpenAI or Google key) and sound effects (an ElevenLabs key, added in **Settings**). They count toward budgets and member limits.
 - The preview can show phone, tablet and desktop sizes at once.
 - **Reports**: your own apps can send errors (a JavaScript tag or `plenum.php`), and testers can send bugs with a screenshot. Repeats are grouped, and a report can become a plan for a fix.
 - PHP 8.4 with Composer and the usual extensions is in the default sandbox image, so rebuild it.

@@ -21,6 +21,7 @@ import { ApiTokens } from "./api-tokens";
 import { Alerts } from "./alerts";
 import { Chat } from "./chat";
 import { Coolify } from "./coolify";
+import { SoundKey } from "./sound-key";
 import { Forges } from "./forges";
 import { LocalModels } from "./local-models";
 import { Prompts } from "./prompts";
@@ -161,6 +162,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
         </div>
         <div id="connections" className="scroll-mt-20 space-y-6 empty:hidden">
           <Forges userId={user.id} connected={connected} failed={failed} />
+          <SoundKey userId={user.id} />
           <Coolify userId={user.id} result={typeof coolify === "string" ? coolify : undefined} />
         </div>
         <div id="agents" className="scroll-mt-20 space-y-6">
