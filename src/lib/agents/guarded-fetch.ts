@@ -63,13 +63,18 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
 
 export const publicOnly = new Agent({ connect: { lookup: publicLookup } });
 
-/** `fetch` for user-supplied URLs. Redirects are refused, as they could lead anywhere. */
-export const guardedFetch: typeof fetch = async (input, init) => {
+const guarded = (redirect: "error" | "manual"): typeof fetch => async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
-  if (isAllowed(url)) return fetch(input, { ...init, redirect: "error" });
+  if (isAllowed(url)) return fetch(input, { ...init, redirect });
   const host = bare(url.hostname);
   // A literal address is never looked up.
   if (isIP(host) && !isPublicAddress(host)) throw new BlockedAddressError(url.host);
   const request = undiciFetch as unknown as (input: unknown, init: object) => Promise<Response>;
-  return request(input, { ...init, redirect: "error", dispatcher: publicOnly });
+  return request(input, { ...init, redirect, dispatcher: publicOnly });
 };
+
+/** `fetch` for user-supplied URLs. Redirects are refused, as they could lead anywhere. */
+export const guardedFetch = guarded("error");
+
+/** The same, but a redirect is returned as the answer, still not followed. */
+export const guardedProbe = guarded("manual");

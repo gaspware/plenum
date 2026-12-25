@@ -1,6 +1,9 @@
+import { getDb } from "@/db";
+import { testedWorkspaces } from "@/lib/preview/test-links";
 import { Sandboxes } from "@/sandbox";
 
 import { ClaudeSandboxes } from "./claude";
+import * as sandboxUse from "./limit";
 
 const EVERY_MS = 60_000;
 const started = globalThis as { plenumIdleStop?: boolean };
@@ -11,9 +14,14 @@ export function startIdleStop() {
   started.plenumIdleStop = true;
   const sandboxes = new Sandboxes();
   const claude = new ClaudeSandboxes();
-  setInterval(() => {
+  setInterval(() => void stopIdle(), EVERY_MS).unref();
+
+  async function stopIdle() {
+    // An app behind a test link counts as used.
+    await testedWorkspaces(getDb()).then((all) => all.forEach((id) => sandboxUse.touch(id)))
+      .catch((e: Error) => console.error("Could not read the test links:", e.message));
     for (const each of [sandboxes, claude]) {
       void each.stopIdle().catch((e: Error) => console.error("Could not stop idle sandboxes:", e.message));
     }
-  }, EVERY_MS).unref();
+  }
 }
