@@ -113,13 +113,13 @@ export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted, onRen
         <ChatSearch projectId={projectId} onSelect={onSelect} />
         {running > 1 && <span className="text-muted-foreground hidden shrink-0 text-xs sm:block">{running} running</span>}
         {task && (
-          <Button type="button" size="sm" variant="ghost" aria-label="Rename this task" title="Rename this task" onClick={() => void rename(task)}>
+          <Button type="button" size="sm" variant="ghost" className="max-sm:w-8 max-sm:px-0" aria-label="Rename this task" title="Rename this task" onClick={() => void rename(task)}>
             <Pencil aria-hidden />
           </Button>
         )}
         {task && (
           <Button
-            type="button" size="sm" variant="ghost" aria-label="Delete this task"
+            type="button" size="sm" variant="ghost" className="max-sm:w-8 max-sm:px-0" aria-label="Delete this task"
             disabled={task.state === "running"}
             title={task.state === "running" ? "Stop the task before deleting it" : "Delete this task"}
             onClick={() => void remove(task)}

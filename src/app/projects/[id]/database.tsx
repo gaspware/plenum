@@ -135,21 +135,25 @@ export function DatabasePanel({ projectId, scope, active }: { projectId: string;
   return (
     <div className="space-y-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Database" className={select} value={database} onChange={(e) => void pickDatabase(e.target.value)}>
-          {databases?.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-        </select>
-        <select
-          aria-label="Table" className={select} value={table ? tables.findIndex((t) => t.name === table.name && t.schema === table.schema) : ""}
-          onChange={(e) => {
-            const next = tables[Number(e.target.value)];
-            setTable(next);
-            setPage(undefined);
-            void showRows(database, next, 0);
-          }}
-        >
-          <option value="" disabled>{tables.length ? "Pick a table" : "No tables"}</option>
-          {tables.map((t, i) => <option key={i} value={i}>{t.schema && t.schema !== "public" ? `${t.schema}.` : ""}{t.name}</option>)}
-        </select>
+        {Boolean(databases?.length) && (
+          <>
+            <select aria-label="Database" className={select} value={database} onChange={(e) => void pickDatabase(e.target.value)}>
+              {databases?.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+            </select>
+            <select
+              aria-label="Table" className={select} value={table ? tables.findIndex((t) => t.name === table.name && t.schema === table.schema) : ""}
+              onChange={(e) => {
+                const next = tables[Number(e.target.value)];
+                setTable(next);
+                setPage(undefined);
+                void showRows(database, next, 0);
+              }}
+            >
+              <option value="" disabled>{tables.length ? "Pick a table" : "No tables"}</option>
+              {tables.map((t, i) => <option key={i} value={i}>{t.schema && t.schema !== "public" ? `${t.schema}.` : ""}{t.name}</option>)}
+            </select>
+          </>
+        )}
         <Button type="button" size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={() => void refresh()}>Refresh</Button>
       </div>
       {error && <p role="alert" className="text-destructive font-mono text-xs whitespace-pre-wrap">{error}</p>}

@@ -79,7 +79,7 @@ export function CiPanel({ projectId, failures }: { projectId: string; failures: 
 export function CiNotice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
   if (!text) return null;
   return (
-    <div role="status" className="bg-popover fixed top-16 right-3 z-50 flex items-center gap-3 rounded-md border px-3 py-2 text-sm shadow-lg">
+    <div role="status" className="bg-popover fixed top-14 left-1/2 z-50 w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex items-center gap-3 rounded-md border px-3 py-2 text-sm shadow-lg">
       {text}
       <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>Dismiss</Button>
     </div>

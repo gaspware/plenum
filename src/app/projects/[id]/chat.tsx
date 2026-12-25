@@ -556,7 +556,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
         planTarget,
       )}
       {notice && createPortal(
-        <div role="status" className="bg-popover fixed top-3 right-3 z-50 flex items-center gap-3 rounded-md border px-3 py-2 text-sm shadow-lg">
+        <div role="status" className="bg-popover fixed top-2 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap flex items-center gap-3 rounded-md border px-3 py-2 text-sm shadow-lg">
           {notice}
           <Button type="button" size="sm" variant="ghost" onClick={() => setNotice("")}>Dismiss</Button>
         </div>,

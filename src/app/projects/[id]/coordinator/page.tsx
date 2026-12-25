@@ -22,7 +22,7 @@ export default async function CoordinatorPage({ params }: PageProps<"/projects/[
     <>
       <AppHeader login={user.login} />
       <Page
-        title="Coordinator" back={{ href: `/projects/${project.id}`, label: project.repository }}
+        title="Coordinator" back={{ href: `/projects/${project.id}`, label: "Back to project" }}
         intro="Say what you want done. It starts tasks, each on its own branch, and they report back here."
       >
         <Coordinator projectId={project.id} initial={await getChat(db, project.id)} />

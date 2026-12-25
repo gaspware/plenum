@@ -381,7 +381,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
               ) : !ready ? <NoCheckout /> : (
                 <div className="text-muted-foreground m-auto flex flex-col items-center gap-3 p-4 text-center text-sm">
                   <FileCode aria-hidden className="size-8 opacity-50" />
-                  <p>Pick a file from Files, or press {SHORTCUTS.quickOpen.label} to search.</p>
+                  <p>Pick a file from Files<span className="pointer-coarse:hidden">, or press {SHORTCUTS.quickOpen.label} to search</span>.</p>
                 </div>
               )}
             </div>
