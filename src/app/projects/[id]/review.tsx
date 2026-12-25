@@ -11,6 +11,7 @@ import { anchorKey } from "@/lib/ui/diff";
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
 import { cn } from "@/lib/utils";
+import { CORRECTION_EVENT } from "./rule-suggestion";
 
 type Model = { provider: string; model: string };
 type Stored = { id: string; diffHash: string; model: string; summary: string; findings: ReviewFinding[]; skipped: string[] };
@@ -80,7 +81,7 @@ export function useReview(projectId: string, scope: string, active: boolean) {
     } : s);
     if (!(await send({ method: "PATCH", body: JSON.stringify({ review: review.id, ids, status }) }, "Could not save"))) {
       await load();
-    }
+    } else if (status === "dismissed") window.dispatchEvent(new Event(CORRECTION_EVENT));
   }
 
   /** Hands the comments to the chat, which starts a run or queues the message behind the current one. */

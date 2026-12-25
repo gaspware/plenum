@@ -351,6 +351,13 @@
       "when": 1798195553588,
       "tag": "0049_project_docker",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798217476858,
+      "tag": "0050_model_choice_rules",
+      "breakpoints": true
     }
   ]
 }

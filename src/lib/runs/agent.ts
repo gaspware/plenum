@@ -82,6 +82,10 @@ export type RunContext = {
   saves: { count: number };
   /** Every agent runs on this model, to compare models. */
   model?: Target;
+  /** Takes the tasks marked simple. Set when the project lets Plenum choose. */
+  cheap?: Target;
+  /** This thread's cheap model. */
+  auto?: Target;
   /** The user's own helpers. */
   customAgents?: CustomAgent[];
   /** Set for a thread that one of them works in. */
@@ -115,6 +119,8 @@ export type Team = {
 export const newTeam = (): Team => ({ running: new Map(), reports: [] });
 
 const MAX_THREADS = 2;
+/** A cheap model that fails this many tool calls in a row hands over to the agent's own model. */
+const CHEAP_FAILURES = 3;
 /** Past this a follow-up starts over, rather than resend a long history. */
 const MAX_THREAD_HISTORY = 200_000;
 const WAIT_MS = 500;
@@ -183,7 +189,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
   if (skills.length) instructions += `\n\n${skillList(skills, root)}`;
   const toolsNow = () => {
     const own: ToolSet = custom ? pickTools(custom.tools)
-      : toolSet(slot, mode, Boolean(context.images), Boolean(context.planId), helpers.map((h) => h.name));
+      : toolSet(slot, mode, Boolean(context.images), Boolean(context.planId), helpers.map((h) => h.name), Boolean(context.cheap));
     // Searching needs a provider the operator configured.
     if (!canSearch()) delete own.web_search;
     if (context.untrusted) {
@@ -251,6 +257,8 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
   // Only the newest screenshot is sent as pixels; earlier ones stay in the messages as a line of text.
   let shot: Attachment | undefined;
 
+  let cheap = context.auto;
+  let failures = 0;
   for (;;) {
     signal.throwIfAborted();
     if (root) {
@@ -270,7 +278,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     }
     tools = toolsNow();
     const agent = (await getAgentSlots(db, projectId, userId)).find((s) => s.slot === slot)!;
-    const target = context.model ?? custom?.model ?? undefined;
+    const target = context.model ?? custom?.model ?? cheap;
     const { provider, model } = target ?? agent;
     const name = custom?.name ?? agent.name;
     const speaker: Speaker = { agent: name, slot, model: `${provider}/${model}`, threadId: context.thread?.id };
@@ -280,6 +288,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     try {
       response = await callAgent(db, {
         projectId, userId, runId, slot, target, pinned: Boolean(context.model),
+        fallback: cheap && { provider: agent.provider, model: agent.model, effort: agent.effort, fast: agent.fast },
         instructions,
         messages: trimResults(messages),
         tools,
@@ -399,6 +408,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         ok = false;
         output = error instanceof Error ? error.message : String(error);
       }
+      failures = ok ? 0 : failures + 1;
       output = redact(secrets.scrub(output));
       if (ok && toolName === "read") {
         const key = JSON.stringify(input);
@@ -425,6 +435,12 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         type: "tool-result", toolCallId, toolName,
         output: { type: ok ? "text" : "error-text", value: output },
       });
+    }
+
+    if (cheap && failures >= CHEAP_FAILURES) {
+      cheap = undefined;
+      const text = `${name} is having trouble on ${model} and moves to ${agent.model}.`;
+      await emit(db, conversationId, { type: "notice", text });
     }
 
     const step: ModelMessage[] = [...response.messages];
@@ -536,7 +552,7 @@ async function delegate(context: RunContext, input: unknown) {
   const slot: SubagentSlot = custom ? baseSlot(custom) : asking as SubagentSlot;
   if (!custom && !subagents(mode).includes(slot)) throw new Error(`No sub-agent "${slot}" for /${mode}`);
   const task = text(input, "task");
-  const asked = input as { thread?: unknown; images?: unknown; steps?: unknown };
+  const asked = input as { thread?: unknown; images?: unknown; steps?: unknown; difficulty?: unknown };
   let earlier: typeof threads.$inferSelect | undefined;
   if (typeof asked.thread === "string" && asked.thread) {
     if (/^[0-9a-f-]{36}$/i.test(asked.thread)) {
@@ -569,8 +585,16 @@ async function delegate(context: RunContext, input: unknown) {
     ? await copyCheckout(context.sandbox, context.workspace, thread.id) : undefined;
   if (writer && !copy) team.writer = thread.id;
   const live = openThread(thread.id, conversationId);
+  // A follow-up means the first try was not enough, and a cheap model may not see images.
+  const auto = asked.difficulty === "simple" && !earlier && !images && !context.model && !custom?.model
+    ? context.cheap : undefined;
+  if (auto) {
+    const notice = `"${title}" is a simple task, so it goes to ${auto.provider}/${auto.model}.`;
+    await emit(db, conversationId, { type: "notice", text: notice });
+  }
   const child: RunContext = {
     ...context,
+    auto,
     custom,
     sandbox: copy?.sandbox ?? context.sandbox,
     signal: AbortSignal.any([context.signal, live.controller.signal]),

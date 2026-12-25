@@ -233,6 +233,9 @@ export const projects = pgTable("projects", {
   instructions: jsonb().$type<InstructionSettings>().notNull().default({}),
   /** Tried in this order when an agent's model fails. */
   backupModels: jsonb().$type<{ provider: Provider; model: string }[]>().notNull().default([]),
+  /** Lets simple delegated tasks run on the first usable of `cheapModels`. */
+  autoModels: boolean().notNull().default(false),
+  cheapModels: jsonb().$type<{ provider: Provider; model: string }[]>().notNull().default([]),
   autoRepair: boolean().notNull().default(true),
   /** Review comments on Plenum's pull requests start runs that commit and push. */
   autopilot: boolean().notNull().default(false),
@@ -984,3 +987,13 @@ export const coordinatorChats = pgTable("coordinator_chats", {
   projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
   messages: jsonb().$type<CoordinatorMessage[]>().notNull().default([]),
 });
+
+/** A rule drafted from the user's correction. It becomes a project instruction only if the owner accepts it. */
+export const ruleSuggestions = pgTable("rule_suggestions", {
+  id: id(),
+  projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+  text: text().notNull(),
+  /** Kept when dismissed, so the same rule is not offered again. */
+  dismissed: boolean().notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.projectId)]);

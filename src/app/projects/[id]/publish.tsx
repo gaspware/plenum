@@ -10,6 +10,7 @@ import { nextStep, STEPS, type Status } from "@/lib/ui/publish";
 import { inRepo, scoped } from "@/lib/ui/scope";
 
 import { useForgeName } from "./forge";
+import { CORRECTION_EVENT } from "./rule-suggestion";
 import { RepoPicker } from "./repo-picker";
 import { cn } from "@/lib/utils";
 
@@ -240,6 +241,7 @@ function RepositoryPublish({ projectId, scope, active, ready, vibe, repo }: Prop
     if (!window.confirm(`Discard the changes to ${path}? This cannot be undone.`)) return;
     await act("Discarding…", async () => {
       if (!(await request("changes", "DELETE", { paths: [path] }))) return;
+      window.dispatchEvent(new Event(CORRECTION_EVENT));
       window.dispatchEvent(new Event(FILES_CHANGED));
       await load();
     });

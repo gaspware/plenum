@@ -144,6 +144,18 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
               placeholder="openrouter/meta-llama/llama-3.3-70b-instruct:free"
             />
           </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="autoModels" defaultChecked={project.autoModels} />
+            Choose models automatically: simple tasks go to a cheaper model, and move up if it fails
+          </label>
+          <label className="block text-sm">
+            Cheaper models allowed for simple tasks, best first (one provider/model per line)
+            <textarea
+              name="cheapModels" rows={2} className={field}
+              defaultValue={project.cheapModels.map((m) => `${m.provider}/${m.model}`).join("\n")}
+              placeholder="anthropic/claude-haiku-5-5"
+            />
+          </label>
           <details className="bg-card rounded-xl border p-4 shadow-xs">
             <summary className="cursor-pointer font-semibold">Budgets and limits</summary>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
