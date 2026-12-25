@@ -1,5 +1,5 @@
 {
-  "id": "58e8372b-d49b-4d2b-a0a2-b54b9584aa5e",
+  "id": "f847f904-95b5-42f3-9481-0973d24cc274",
   "prevId": "95ab3fac-bce3-419e-addc-2273b9e8ae0f",
   "version": "7",
   "dialect": "postgresql",
@@ -402,6 +402,24 @@
         "email": {
           "name": "email",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_time": {
+          "name": "summary_time",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_time_zone": {
+          "name": "summary_time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_next_at": {
+          "name": "summary_next_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -4959,13 +4977,6 @@
         },
         "tests_only": {
           "name": "tests_only",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "updates_packages": {
-          "name": "updates_packages",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
