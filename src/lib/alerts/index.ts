@@ -84,9 +84,10 @@ export async function sendAlert(db: Db, { projectId, conversationId, alert }: Ev
 /** For what concerns the whole instance rather than one project. */
 export async function alertOwner(db: Db, userId: string, alert: Alert, send = SENDERS) {
   const settings = await getAlertSettings(db, userId);
-  const { category, title } = ALERTS[alert];
-  if (!settings[category]) return;
-  const payload = { title, body: "Open Plenum to see why.", url: appUrl("/backups").href, tag: alert };
+  const kind = ALERTS[alert];
+  if (!settings[kind.category]) return;
+  const path = "path" in kind ? kind.path : "/backups";
+  const payload = { title: kind.title, body: "Open Plenum to see why.", url: appUrl(path).href, tag: alert };
   const [result] = await Promise.all([
     deliver(db, userId, settings.email, payload, send), send.chat?.(db, userId, payload),
   ]);

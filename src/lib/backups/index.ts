@@ -51,7 +51,7 @@ export const backupPath = (name: string) => {
   return path.join(/* turbopackIgnore: true */ directory(), name);
 };
 
-async function readJson<T>(file: string): Promise<Partial<T>> {
+export async function readJson<T>(file: string): Promise<Partial<T>> {
   try {
     return JSON.parse(await readFile(file, "utf8"));
   } catch (error) {
@@ -60,13 +60,13 @@ async function readJson<T>(file: string): Promise<Partial<T>> {
   }
 }
 
-async function writeJson(file: string, value: unknown) {
+export async function writeJson(file: string, value: unknown) {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   await writeFile(`${file}.partial`, JSON.stringify(value), { mode: 0o600 });
   await rename(`${file}.partial`, file);
 }
 
-const inDirectory = (file: string) => path.join(/* turbopackIgnore: true */ directory(), file);
+export const inDirectory = (file: string) => path.join(/* turbopackIgnore: true */ directory(), file);
 
 export const getSettings = async (): Promise<Settings> => ({ ...DEFAULTS, ...await readJson<Settings>(inDirectory("settings.json")) });
 export const saveSettings = (settings: Settings) => writeJson(inDirectory("settings.json"), settings);

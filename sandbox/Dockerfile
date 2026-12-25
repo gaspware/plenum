@@ -133,3 +133,5 @@ RUN mkdir /workspace /home/node/.claude /home/node/.codex /home/node/.vibe /home
 USER node
 WORKDIR /workspace
 CMD ["sleep", "infinity"]
+# Lets automatic cleanup remove old builds of Plenum's images, and no one else's.
+LABEL plenum.image=1

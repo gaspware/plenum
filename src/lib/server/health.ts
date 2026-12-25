@@ -15,29 +15,34 @@ export type Check = { name: string; state: "ok" | "warning" | "failed"; detail: 
 const GB = 1024 ** 3;
 const DAY = 24 * 60 * 60_000;
 
+export const ok = (detail: string): Omit<Check, "name"> => ({ state: "ok", detail });
+export const warning = (detail: string): Omit<Check, "name"> => ({ state: "warning", detail });
+export const failed = (detail: string): Omit<Check, "name"> => ({ state: "failed", detail });
+
+/** A check that throws has failed. */
+export async function check(name: string, work: () => Promise<Omit<Check, "name">>): Promise<Check> {
+  try {
+    return { name, ...await work() };
+  } catch (error) {
+    return { name, state: "failed", detail: (error as Error).message.slice(0, 300) };
+  }
+}
+
+export const sandboxCheck = (sandboxes: Pick<Sandboxes, "checkFirewall">) =>
+  check("Sandboxes and firewall", async () => await sandboxes.checkFirewall() === "blocked"
+    ? ok("A sandbox starts, and it cannot reach this server.")
+    : failed("A sandbox can reach this server. Install sandbox/firewall.sh on the host (see the README)."));
+
 export async function runChecks(
   db: Db, sandboxes: Pick<Sandboxes, "checkFirewall"> = new Sandboxes(), env: Record<string, string | undefined> = process.env,
   now = Date.now(),
 ): Promise<Check[]> {
-  const check = async (name: string, work: () => Promise<Omit<Check, "name">>): Promise<Check> => {
-    try {
-      return { name, ...await work() };
-    } catch (error) {
-      return { name, state: "failed", detail: (error as Error).message.slice(0, 300) };
-    }
-  };
-  const ok = (detail: string): Omit<Check, "name"> => ({ state: "ok", detail });
-  const warning = (detail: string): Omit<Check, "name"> => ({ state: "warning", detail });
-  const failed = (detail: string): Omit<Check, "name"> => ({ state: "failed", detail });
-
   return Promise.all([
     check("Database", async () => {
       await db.execute(sql`select 1`);
       return ok("Reachable.");
     }),
-    check("Sandboxes and firewall", async () => await sandboxes.checkFirewall() === "blocked"
-      ? ok("A sandbox starts, and it cannot reach this server.")
-      : failed("A sandbox can reach this server. Install sandbox/firewall.sh on the host (see the README).")),
+    sandboxCheck(sandboxes),
     check("Disk space", async () => {
       const { free, total } = await freeSpace();
       const detail = `${(free / GB).toFixed(1)} GB free of ${(total / GB).toFixed(0)} GB.`;
