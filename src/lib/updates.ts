@@ -17,6 +17,24 @@ export function isNewer(candidate: string, current: string) {
   return at >= 0 && a[at] > b[at];
 }
 
+/**
+ * How to get `version` on this install. `PLENUM_DEPLOY` is set by the Coolify and published-image
+ * Compose files. `PLENUM_BRANCH` is what Coolify says it builds from, and may be empty.
+ */
+export function upgradeSteps(version: string, env: Record<string, string | undefined> = process.env) {
+  const release = `release/${version.split(".").slice(0, 2).join(".")}`;
+  if (env.PLENUM_DEPLOY === "coolify") {
+    const branch = env.PLENUM_BRANCH?.replace(/["']/g, "").trim() ?? "";
+    if (branch === "main" || branch === release) return "Redeploy in Coolify.";
+    if (branch.startsWith("release/")) return `In Coolify, change the branch to ${release}, then redeploy.`;
+    return `Redeploy in Coolify. If it builds from a release branch, change the branch to ${release} first.`;
+  }
+  if (env.PLENUM_DEPLOY === "images") {
+    return `Set PLENUM_VERSION=${version} in .env, then pull the images and start again. On a one-command install, run the install command again.`;
+  }
+  return `Check out v${version}, then run docker compose up -d --build --wait.`;
+}
+
 let cache: { at: number; release: Promise<Release | null> } | undefined;
 
 async function latest(): Promise<Release | null> {

@@ -11,7 +11,7 @@ import { FORGE_NAMES, type ForgeId } from "@/lib/forges/config";
 import { freeSpace, listCheckouts, type Checkout } from "@/lib/server/disk";
 import { listServerMembers } from "@/lib/members";
 import { runChecks } from "@/lib/server/health";
-import { availableUpdate, VERSION } from "@/lib/updates";
+import { availableUpdate, upgradeSteps, VERSION } from "@/lib/updates";
 
 import { Invite } from "./invite";
 import { Members } from "./members";
@@ -88,7 +88,9 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
         {update ? (
           <Card className="border-warning space-y-3 text-sm">
             <h2 id="update" className="font-semibold">Plenum {update.version} is available</h2>
-            <p className="text-muted-foreground">You run {VERSION}. Back up first, then redeploy with the new version.</p>
+            <p className="text-muted-foreground">You run {VERSION}. Back up first.</p>
+            <p>{upgradeSteps(update.version)}</p>
+            <p className="text-muted-foreground">Going back means restoring that backup: an older version cannot use the upgraded database.</p>
             {update.notes && <pre className="max-h-80 overflow-auto font-sans whitespace-pre-wrap">{update.notes}</pre>}
             <div className="flex flex-wrap items-center gap-3">
               <form method="post" action="/api/backups">
