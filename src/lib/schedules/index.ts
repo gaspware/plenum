@@ -9,7 +9,7 @@ import { nextRun } from "@/lib/schedule/time";
 import { projectEnv } from "@/lib/variables";
 import type { Project } from "@/lib/workspaces";
 
-import { MAX_SCHEDULES, type RunStatus, type ScheduleInput } from "./rules";
+import { DEFAULT_TOKENS, MAX_SCHEDULES, WRITE_TESTS, type RunStatus, type ScheduleInput } from "./rules";
 
 export class ScheduleError extends Error {}
 
@@ -34,7 +34,7 @@ export async function listSchedules(db: Db, projectId: string): Promise<Schedule
       .orderBy(desc(scheduleRuns.createdAt)).limit(HISTORY);
     return {
       id: s.id, name: s.name, prompt: s.prompt, days: s.days, time: s.time, timeZone: s.timeZone,
-      openPullRequest: s.openPullRequest, maxTokens: s.maxTokens, maxUsd: s.maxUsd,
+      openPullRequest: s.openPullRequest, testsOnly: s.testsOnly, maxTokens: s.maxTokens, maxUsd: s.maxUsd,
       enabled: s.enabled, nextRunAt: s.nextRunAt.toISOString(),
       runs: history.map((r) => ({
         id: r.id, status: r.status, reason: r.reason, at: r.dueAt.toISOString(),
@@ -91,6 +91,23 @@ export async function runNow(db: Db, project: Project, id: string, now = new Dat
     .values({ scheduleId: id, projectId: project.id, dueAt: now, status: "pending" })
     .onConflictDoNothing().returning();
   if (!added.length) throw new ScheduleError("This schedule already has a run that has not finished.");
+}
+
+/** The button: runs the test-writing schedule now. A new one is added paused, to be resumed if wanted. */
+export async function writeTests(db: Db, project: Project, now = new Date()) {
+  const find = () => db.select().from(schedules)
+    .where(and(eq(schedules.projectId, project.id), eq(schedules.testsOnly, true))).orderBy(asc(schedules.createdAt)).limit(1);
+  let [found] = await find();
+  if (!found) {
+    const { name, prompt, testsOnly } = WRITE_TESTS;
+    await saveSchedule(db, project, {
+      name, prompt, testsOnly, days: [1], time: "03:00", timeZone: "UTC", openPullRequest: true,
+      maxTokens: DEFAULT_TOKENS, maxUsd: null,
+    }, undefined, now);
+    [found] = await find();
+    await setEnabled(db, project, found.id, false, now);
+  }
+  await runNow(db, project, found.id, now);
 }
 
 export async function deleteSchedule(db: Db, project: Project, id: string) {

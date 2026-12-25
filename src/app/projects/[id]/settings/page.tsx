@@ -27,6 +27,7 @@ import { Computer } from "./computer";
 import { DeleteProject } from "./delete";
 import { Deploy } from "./deploy";
 import { DevEnvironment } from "./dev-setup";
+import { Done } from "./done";
 import { Environment } from "./environment";
 import { McpServers } from "./mcp";
 import { Memory } from "./memory";
@@ -83,7 +84,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
         label="Project settings sections" sticky
         links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#quality", "Checks"], ["#network", "Network"], ["#sharing", "Sharing"], [`/projects/${project.id}/reports`, "Reports →"]] : [
           ["#general", "Agents"], ["#memory", "Memory"], ["#import", "Import"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
-          ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#quality", "Checks"], ["#sharing", "Sharing"],
+          ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#done", "Done"], ["#quality", "Checks"], ["#sharing", "Sharing"],
           [`/projects/${project.id}/schedules`, "Schedules →"], [`/projects/${project.id}/reports`, "Reports →"],
         ]}
       />
@@ -222,6 +223,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <DevEnvironment projectId={project.id} initial={project.devSetup} />
       <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />
       <SftpDeploy projectId={project.id} tasks={await listConversations(db, project.id)} />
+      {!claude && <Done projectId={project.id} initial={project.doneRules} />}
       <Quality projectId={project.id} initial={project.qualityChecks} />
       {(claude || enabledAgents().length > 0) && <ProjectType projectId={project.id} kind={project.kind} />}
       <Network projectId={project.id} ask={project.networkAsk} initial={await listHosts(db, project.id)} />
