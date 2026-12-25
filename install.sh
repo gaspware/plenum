@@ -141,6 +141,14 @@ EOF
   systemctl restart plenum-firewall || die "The firewall did not start: journalctl -u plenum-firewall"
 }
 
+# The plenum command: full backups, restore, upgrade and roll back. Releases before 1.3.0 have none.
+install_command() {
+  curl -fsSL -o "$DIR/.plenum.sh" "https://raw.githubusercontent.com/$REPO/v$version/plenum.sh" 2>/dev/null || return 0
+  install -m 755 "$DIR/.plenum.sh" /usr/local/sbin/plenum
+  rm "$DIR/.plenum.sh"
+  PLENUM_DIR=$DIR /usr/local/sbin/plenum updater || say "The updater was not set up. Run: sudo plenum updater"
+}
+
 backup_database() {
   mkdir -p "$DIR/backups"
   dump=$DIR/backups/before-$version-$(date -u +%Y%m%d-%H%M%S).dump
@@ -190,6 +198,8 @@ main() {
   say "Starting Plenum $version"
   (cd "$DIR" && docker compose up -d --no-build --wait) ||
     die "Plenum did not start. See: cd $DIR && docker compose logs"
+
+  install_command
 
   say "Plenum $version is running at $(setting APP_URL)"
   code=$(cd "$DIR" && docker compose logs web 2>/dev/null | grep 'Setup code:' | tail -n 1 | sed 's/.*Setup code: //')

@@ -12,6 +12,7 @@ import { freeSpace, listCheckouts, type Checkout } from "@/lib/server/disk";
 import { listServerMembers } from "@/lib/members";
 import { runChecks, type Check } from "@/lib/server/health";
 import { getMaintenance, type Maintenance } from "@/lib/server/state";
+import { canRedeploy, getUpdater, type Action as HostAction, type Updater } from "@/lib/server/updater";
 import { availableUpdate, VERSION } from "@/lib/updates";
 
 import { Invite } from "./invite";
@@ -56,6 +57,52 @@ function SelfCheck({ last }: { last: Maintenance["selfCheck"] }) {
           : "Runs by itself about a minute after an update."}
       </p>
       {last && <CheckList checks={last.checks} />}
+    </Card>
+  );
+}
+
+const DONE: Record<HostAction, string> = { backup: "Full backup", upgrade: "Upgrade", rollback: "Roll back" };
+
+function Ask({ action, label, variant }: { action: HostAction | "redeploy"; label: string; variant?: "outline" | "destructive" }) {
+  return (
+    <form method="post" action="/api/server">
+      <Button type="submit" size="sm" variant={variant} name="action" value={action}>{label}</Button>
+    </form>
+  );
+}
+
+function Upgrade({ updater, redeploys, asked, failed }: { updater: Updater; redeploys: boolean; asked?: string; failed: boolean }) {
+  const { installed, upgrades, waiting, status } = updater;
+  const busy = waiting || status?.state === "running";
+  return (
+    <Card className="space-y-3 text-sm">
+      <h2 id="upgrade" className="font-semibold">Backup and upgrade</h2>
+      {asked === "failed" && <Alert>Could not ask for that. Another request may be waiting.</Alert>}
+      {asked === "redeploy" && <p role="status" className="rounded-md border p-2">Redeploy started. The self-check runs after it.</p>}
+      {failed && status?.rollback && <Alert>The self-check failed after the upgrade. You can roll back below.</Alert>}
+      {!installed && (
+        <p className="text-muted-foreground">
+          For a full backup from here, run <code>sudo plenum updater</code> on the server. See Full backup in the install guide.
+        </p>
+      )}
+      {waiting && <p role="status">Waiting for the server to start. Reload to follow it.</p>}
+      {status && !waiting && (
+        <p role="status" className={status.state === "failed" ? "text-destructive break-words" : "break-words"}>
+          {DONE[status.action]} {status.state}, {when(status.at)}. {status.message}
+        </p>
+      )}
+      <div className="flex flex-wrap items-start gap-2">
+        {installed && !busy && <Ask action="backup" label="Full backup" variant="outline" />}
+        {upgrades && !busy && <Ask action="upgrade" label="Back up and upgrade" />}
+        {redeploys && <Ask action="redeploy" label="Redeploy" />}
+        {upgrades && !busy && status?.rollback && (
+          <details>
+            <summary className="text-muted-foreground cursor-pointer py-1 text-xs">Roll back to {status.rollback}</summary>
+            <p className="my-2 text-xs">The database returns to how it was before the upgrade. What was done since is lost from it.</p>
+            <Ask action="rollback" label={`Roll back to ${status.rollback}`} variant="destructive" />
+          </details>
+        )}
+      </div>
     </Card>
   );
 }
@@ -127,9 +174,9 @@ function Row({ checkout }: { checkout: Checkout }) {
 export default async function Server({ searchParams }: PageProps<"/server">) {
   const user = await getOwner();
   if (!user) redirect("/");
-  const { check, freed, member } = await searchParams;
+  const { check, freed, member, asked } = await searchParams;
   const db = getDb();
-  const [checks, checkouts, disk, people, invited, update, members, maintenance] = await Promise.all([
+  const [checks, checkouts, disk, people, invited, update, members, maintenance, updater] = await Promise.all([
     check !== undefined ? runChecks(db) : null,
     listCheckouts(db).catch((error: Error) => {
       console.error("Could not read disk usage:", error.message);
@@ -141,6 +188,7 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
     availableUpdate(),
     listServerMembers(db),
     getMaintenance(),
+    getUpdater(),
   ]);
 
   return (
@@ -151,7 +199,7 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
         {update ? (
           <Card className="border-warning space-y-3 text-sm">
             <h2 id="update" className="font-semibold">Plenum {update.version} is available</h2>
-            <p className="text-muted-foreground">You run {VERSION}. Back up first, then redeploy with the new version.</p>
+            <p className="text-muted-foreground">You run {VERSION}. Back up first, then upgrade: see Backup and upgrade below.</p>
             {update.notes && <pre className="max-h-80 overflow-auto font-sans whitespace-pre-wrap">{update.notes}</pre>}
             <div className="flex flex-wrap items-center gap-3">
               <form method="post" action="/api/backups">
@@ -173,6 +221,8 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
           {checks && <CheckList checks={checks} />}
         </Card>
         <SelfCheck last={maintenance.selfCheck} />
+        <Upgrade updater={updater} redeploys={canRedeploy()} asked={typeof asked === "string" ? asked : undefined}
+          failed={maintenance.selfCheck?.checks.some((c) => c.state === "failed") ?? false} />
         <Invite />
         <Members members={members} result={typeof member === "string" ? member : undefined} />
         <Card className="space-y-2">
