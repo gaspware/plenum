@@ -47,15 +47,23 @@ const DEFINITIONS = {
     },
     ["action"],
   ),
+  web_search: define("Search the web. Returns titles, addresses and short extracts.", { query: string }, ["query"]),
+  web_fetch: define(
+    "Read a public web page or documentation as text. A long page is read on with \"start\".",
+    { url: string, start: integer },
+    ["url"],
+  ),
 };
 
 type ToolName = keyof typeof DEFINITIONS;
 
+const WEB: ToolName[] = ["web_search", "web_fetch"];
+
 export const TOOLS: Record<Slot, ToolName[]> = {
   orchestrator: [],
-  scout: ["list", "read", "search", "git_status"],
-  builder: ["list", "read", "search", "git_status", "edit", "write", "shell", "browser"],
-  reviewer: ["read", "search", "shell", "git_diff", "browser"],
+  scout: ["list", "read", "search", "git_status", ...WEB],
+  builder: ["list", "read", "search", "git_status", "edit", "write", "shell", "browser", ...WEB],
+  reviewer: ["read", "search", "shell", "git_diff", "browser", ...WEB],
 };
 
 export type { Mode };
@@ -64,7 +72,7 @@ export const pickTools = (names: readonly string[]): ToolSet =>
   Object.fromEntries(Object.entries(DEFINITIONS).filter(([name]) => names.includes(name)));
 
 /** All a sub-agent gets under a command. Builder is not available at all. */
-const READ_TOOLS: ToolName[] = ["list", "read", "search", "git_status"];
+const READ_TOOLS: ToolName[] = ["list", "read", "search", "git_status", ...WEB];
 export const subagents = (mode: Mode): SubagentSlot[] =>
   mode === "implement" ? ["scout", "builder", "reviewer"] : COMMANDS[mode].helpers;
 

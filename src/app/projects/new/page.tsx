@@ -50,6 +50,8 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
   if (!user) redirect("/");
   const query = await searchParams;
   const { error } = query;
+  // A quick chat to carry into the new project.
+  const chat = typeof query.chat === "string" && /^[0-9a-f-]{36}$/i.test(query.chat) ? query.chat : undefined;
   const connected = (await listForgeAccounts(getDb(), user.id)).map((a) => a.forge).filter(isOtherForge)
     .filter((forge) => forgeConfig(forge));
   const forge: ForgeId = connected.find((id) => id === query.forge) ?? (user.githubId === null ? connected[0] : undefined) ?? "github";
@@ -79,7 +81,7 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
   const noModels = countModels(await discoverModels(getDb(), user.id)) === 0;
   const existing = (
     <>
-      {repositories.length > 0 && <Repositories key={forge} repositories={repositories} forge={forge} claude={claude} />}
+      {repositories.length > 0 && <Repositories key={forge} repositories={repositories} forge={forge} claude={claude} chat={chat} />}
       {!message && repositories.length === 0 && other && (
         <Card className="text-sm">No repository on {FORGE_NAMES[forge]} that you can push to.</Card>
       )}
@@ -142,15 +144,16 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
         )}
         {connected.length > 0 && (
           <Tabs
-            label="Where the repository is" current={other ? `/projects/new?forge=${forge}` : "/projects/new"}
+            label="Where the repository is" current={`${other ? `/projects/new?forge=${forge}` : "/projects/new"}${chat ? `${other ? "&" : "?"}chat=${chat}` : ""}`}
             links={[
-              ["/projects/new", "GitHub"],
-              ...connected.map((id) => [`/projects/new?forge=${id}`, FORGE_NAMES[id]] as [string, string]),
+              [`/projects/new${chat ? `?chat=${chat}` : ""}`, "GitHub"],
+              ...connected.map((id) =>
+                [`/projects/new?forge=${id}${chat ? `&chat=${chat}` : ""}`, FORGE_NAMES[id]] as [string, string]),
             ]}
           />
         )}
         {owners.length > 0
-          ? <Source key={forge} existing={existing} create={<NewRepository owners={owners} forge={forge} claude={claude} />} />
+          ? <Source key={forge} existing={existing} create={<NewRepository owners={owners} forge={forge} claude={claude} chat={chat} />} />
           : existing}
       </Page>
     </>

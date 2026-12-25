@@ -6,14 +6,15 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
-import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION } from "@/lib/files/signals";
+import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION, PREFILL } from "@/lib/files/signals";
 import type { Message, Partial, QueuedItem, StoredEvent } from "@/lib/runs/events";
 import type { Rewound } from "@/lib/runs/rewind";
 import { toolLabel } from "@/lib/ui/chat";
 import { problem } from "@/lib/ui/problem";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
-import { useStored, writeStored } from "@/lib/ui/stored";
+import { readStored, useStored, writeStored } from "@/lib/ui/stored";
 import { scoped } from "@/lib/ui/scope";
+import { takeShared } from "@/lib/share-target";
 import { parseCommand, withCommand, type Mode } from "@/lib/commands";
 
 import { AttachButton, AttachmentTray, Thumbnail, useAttachments, useVision } from "./attachments";
@@ -249,6 +250,26 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
     window.addEventListener(ASK_AI, ask);
     return () => window.removeEventListener(ASK_AI, ask);
   });
+
+  const addToDraft = (text: string) => setDraft(draft.trim() ? `${draft}\n\n${text}` : text);
+  useEffect(() => {
+    const prefill = (event: Event) => addToDraft((event as CustomEvent<string>).detail);
+    window.addEventListener(PREFILL, prefill);
+    return () => window.removeEventListener(PREFILL, prefill);
+  });
+
+  // What another app shared, once this project was picked for it.
+  const addImages = attachments.add;
+  useEffect(() => {
+    void takeShared(projectId).then((shared) => {
+      if (!shared) return;
+      if (shared.text) {
+        const key = `plenum:draft:${projectId}:${conversationId ?? "new"}`;
+        writeStored(key, [readStored(key, ""), shared.text].filter(Boolean).join("\n\n"));
+      }
+      if (shared.files.length) void addImages(shared.files);
+    }).catch(() => {});
+  }, [projectId, conversationId, addImages]);
 
   const [rewinding, setRewinding] = useState(false);
 
@@ -638,7 +659,23 @@ function Step({ call, result, open }: { call: Call; result?: Result; open?: bool
           {result && `\n\n${result.output}`}
         </pre>
       </details>
+      {result?.sources && <Sources urls={result.sources} />}
     </li>
+  );
+}
+
+/** The web pages a step read or found, shown without opening it. */
+function Sources({ urls }: { urls: string[] }) {
+  return (
+    <ul className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 pl-3" aria-label="Sources">
+      {urls.map((url) => (
+        <li key={url} className="max-w-full truncate">
+          <a href={url} target="_blank" rel="noreferrer" title={url} className="underline underline-offset-2">
+            {URL.parse(url)?.hostname.replace(/^www\./, "") ?? url}
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -684,6 +721,7 @@ function Entry({ event, files }: { event: StoredEvent; files?: FileLinks }) {
             </summary>
             <pre className="bg-muted mt-1 max-h-64 overflow-auto rounded-md p-2 whitespace-pre-wrap">{event.output}</pre>
           </details>
+          {event.sources && <Sources urls={event.sources} />}
         </li>
       );
     case "notice":

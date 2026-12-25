@@ -25,7 +25,7 @@ export async function findProject(db: Db, id: string, userId: string, need: Proj
 }
 
 export function listSharedProjects(db: Db, userId: string) {
-  return db.select({ id: projects.id, repository: projects.repository, role: projectMembers.role }).from(projectMembers)
+  return db.select({ id: projects.id, repository: projects.repository, kind: projects.kind, role: projectMembers.role }).from(projectMembers)
     .innerJoin(projects, eq(projects.id, projectMembers.projectId))
     .where(eq(projectMembers.userId, userId)).orderBy(asc(projects.repository));
 }

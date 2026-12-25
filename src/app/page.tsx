@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
-import { Alert, Card, Page } from "@/components/page";
+import { Alert, Card, homeTabs, Page, Tabs } from "@/components/page";
 import { Centered, SignIn } from "@/components/sign-in";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
@@ -12,6 +12,7 @@ import { countModels, discoverModels } from "@/lib/agents/discovery";
 import { PROBLEMS, PROVIDER_INFO } from "@/lib/agents/providers";
 import { findOwner, pendingRequests, type User } from "@/lib/auth/access";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { listInbox } from "@/lib/inbox";
 import { missingSignInConfig } from "@/lib/config";
 import { FORGE_NAMES, type ForgeId } from "@/lib/forges/config";
 import { listProjects } from "@/lib/projects/create";
@@ -67,7 +68,7 @@ async function SignedIn({ user }: { user: User }) {
     listProjects(db, user.id), discoverModels(db, user.id), projectStatuses(db, user.id),
     user.role === "owner" ? availableUpdate() : null,
   ]);
-  const shared = await listSharedProjects(db, user.id);
+  const [shared, inbox] = await Promise.all([listSharedProjects(db, user.id), listInbox(db, user.id)]);
   const problems = providers.flatMap(({ provider, result }) =>
     !result.ok && result.reason !== "no-key" ? [`${PROVIDER_INFO[provider].label}: ${PROBLEMS[result.reason]}`] : [],
   );
@@ -79,6 +80,7 @@ async function SignedIn({ user }: { user: User }) {
         title="Projects"
         action={projects.length > 0 && <Button asChild size="sm"><Link href="/projects/new">New project</Link></Button>}
       >
+        <Tabs label="Your work" current="/" links={homeTabs(inbox.length)} />
         {user.githubId !== null && (!token || token.expires < new Date()) && (
           <Alert>
             Your GitHub authorization has expired. <a className="underline" href="/api/auth/login">Sign in again</a>.

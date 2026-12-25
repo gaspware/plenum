@@ -97,7 +97,10 @@ export async function usageTotals(db: Db, column: "projectId" | "runId", id: str
   return row;
 }
 
-type Call = Target & { projectId: string; runId: string; slot: Slot; inputTokens: number; outputTokens: number };
+type Call = Target & { projectId: string; runId: string; slot: Slot; inputTokens: number; outputTokens: number;
+  /** Who pays when `projectId` is not a project, as for a quick chat. */
+  account?: { userId: string; repository: string };
+};
 
 /**
  * Checks every limit and records the call's estimate in one transaction. The user row is locked,
@@ -105,8 +108,10 @@ type Call = Target & { projectId: string; runId: string; slot: Slot; inputTokens
  */
 export async function reserveCall(db: Db, call: Call) {
   return db.transaction(async (tx) => {
-    const [{ userId, repository }] = await tx.select({ userId: projects.userId, repository: projects.repository })
-      .from(projects).where(eq(projects.id, call.projectId));
+    const { account: payer, ...use } = call;
+    const [{ userId, repository }] = payer ? [payer] : await tx
+      .select({ userId: projects.userId, repository: projects.repository })
+      .from(projects).where(eq(projects.id, use.projectId));
     // "no key update" leaves rows that only reference the user free to be inserted.
     await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
     const limits = await getLimits(tx, call.projectId);
@@ -145,7 +150,7 @@ export async function reserveCall(db: Db, call: Call) {
         throw new BudgetError("project cost budget");
       }
     }
-    const [row] = await tx.insert(modelUsage).values({ ...call, userId, repository, costUsd })
+    const [row] = await tx.insert(modelUsage).values({ ...use, userId, repository, costUsd })
       .returning({ id: modelUsage.id });
     return row.id;
   });

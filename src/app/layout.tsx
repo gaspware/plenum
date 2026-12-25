@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { LocalRelay } from "@/components/local-relay";
+import { ServiceWorker } from "@/components/service-worker";
 
 import "./globals.css";
 
@@ -27,7 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-full flex flex-col">{children}<LocalRelay /></body>
+      <body className="min-h-full flex flex-col">{children}<LocalRelay /><ServiceWorker /></body>
     </html>
   );
 }
