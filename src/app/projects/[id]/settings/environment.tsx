@@ -4,13 +4,15 @@ import { useState } from "react";
 
 import { Card, field } from "@/components/page";
 import { Button } from "@/components/ui/button";
-import { IMAGE_PRESETS, SERVICE_IDS, SERVICES, type ServiceId } from "@/lib/environment/catalog";
+import { ANDROID_IMAGE, IMAGE_PRESETS, SERVICE_IDS, SERVICES, type ServiceId } from "@/lib/environment/catalog";
 import { problem } from "@/lib/ui/problem";
 
 const CUSTOM = "custom";
 
-export function Environment({ projectId, image, services }: { projectId: string; image: string | null; services: ServiceId[] }) {
-  const preset = !image || IMAGE_PRESETS.some((p) => p.image === image);
+type Props = { projectId: string; image: string | null; services: ServiceId[]; android: boolean };
+
+export function Environment({ projectId, image, services, android }: Props) {
+  const preset = !image || image === ANDROID_IMAGE || IMAGE_PRESETS.some((p) => p.image === image);
   const [choice, setChoice] = useState(preset ? image ?? "" : CUSTOM);
   const [own, setOwn] = useState(preset ? "" : image!);
   const [chosen, setChosen] = useState(services);
@@ -38,6 +40,7 @@ export function Environment({ projectId, image, services }: { projectId: string;
         Sandbox image
         <select className={field} value={choice} onChange={(e) => setChoice(e.target.value)}>
           <option value="">Plenum’s default: Node, Python, PHP 8.4, C/C++</option>
+          {(android || image === ANDROID_IMAGE) && <option value={ANDROID_IMAGE}>Android apps (APK, AAB, Expo)</option>}
           {IMAGE_PRESETS.map((p) => <option key={p.image} value={p.image}>{p.label}</option>)}
           <option value={CUSTOM}>Another Docker image…</option>
         </select>

@@ -460,6 +460,14 @@ export const projectVariables = pgTable(
   (t) => [unique().on(t.projectId, t.name)],
 );
 
+/** The key a project's Android builds are signed with. Encrypted with APP_ENCRYPTION_KEY, and never put in a sandbox. */
+export const androidKeys = pgTable("android_keys", {
+  projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  /** The keystore file as base64, and its passwords, together in one encrypted JSON value. */
+  secret: text().notNull(),
+  alias: text().notNull(),
+});
+
 /** What a project remembers between runs. See lib/memory. */
 export const projectNotes = pgTable(
   "project_notes",

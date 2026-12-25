@@ -9,6 +9,15 @@ export const IMAGE_PRESETS = [
   { label: "Ruby", image: "mcr.microsoft.com/devcontainers/ruby:3" },
 ];
 
+/** Not a Docker image: Plenum's own, built with the Android SDK, with more memory. See androidConfig. */
+export const ANDROID_IMAGE = "android";
+
+export const ANDROID_NOTE =
+  "This project builds Android apps. `android-build start apk` (or `aab`) in the app's folder, then `android-build wait` " +
+  "until it finishes; the result is in outputs/android/. Do not create or ask for signing keys: the user signs the file in " +
+  "the Outputs tab. For Google Play graphics and texts, write store/kit.json and store/listing/en-US/*.txt, then run " +
+  "`store-kit` (its header in /usr/local/bin/store-kit says the format).";
+
 /** Each runs as its image's own unprivileged user. The password only has to exist: nothing but the project's sandbox can reach them. */
 export const SERVICES = {
   postgres: {

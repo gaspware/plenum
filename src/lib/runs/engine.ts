@@ -10,7 +10,7 @@ import { alertInBackground } from "@/lib/alerts";
 import { BudgetError, getMemberLimits } from "@/lib/agents/budget";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
-import { serviceNote } from "@/lib/environment/catalog";
+import { ANDROID_IMAGE, ANDROID_NOTE, serviceNote } from "@/lib/environment/catalog";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { officeNote } from "@/lib/files/vba";
 import { repoMap } from "@/lib/agents/repo-map";
@@ -215,7 +215,7 @@ export async function startRun(
       runId: run.id, conversationId: conversation.id, signal: controller.signal, saves: { count: 0 },
       steer: () => steer(context), steered: [], delivered: 0, team: newTeam(), planId: input.planId,
       unattended: deps.unattended ?? deps.quiet, untrusted: deps.untrusted, model: conversation.model ?? undefined,
-      environment: serviceNote(project.services),
+      environment: [serviceNote(project.services), project.sandboxImage === ANDROID_IMAGE && ANDROID_NOTE].filter(Boolean).join("\n") || undefined,
     };
     const attached = [
       ...(await findImages(db, conversation.id, input.imageIds ?? [])),
