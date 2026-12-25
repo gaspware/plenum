@@ -38,6 +38,17 @@ export function openGrant(cookie: string): Grant | null {
   }
 }
 
+/** The cookie of a visitor who gave a test link's password. It names the link, never a session. */
+export const sealTest = (testLink: string) => encrypt(JSON.stringify({ testLink }), "preview-test");
+
+export function openTest(cookie: string): string | null {
+  try {
+    return (JSON.parse(decrypt(cookie, "preview-test")) as { testLink: string }).testLink;
+  } catch {
+    return null;
+  }
+}
+
 /** A path on the preview origin, never another site. */
 export function safePath(path: string | null) {
   return path && /^\/(?![/\\])/.test(path) && !/[\r\n\t]/.test(path) ? path : "/";

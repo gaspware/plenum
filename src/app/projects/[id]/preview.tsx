@@ -11,6 +11,7 @@ import { problem } from "@/lib/ui/problem";
 import { useStored, writeStored } from "@/lib/ui/stored";
 import { cn } from "@/lib/utils";
 import { scoped } from "@/lib/ui/scope";
+import { TestLinks } from "./test-links";
 import { VoiceButton } from "./voice";
 
 type Status = { problem?: string; origin?: string; state?: PreviewState; log?: string; command?: string; port?: number; expo?: boolean };
@@ -212,6 +213,7 @@ export function Preview({ projectId, scope, active, canAsk }: Props) {
           <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="Stop the app" title="Stop the app" disabled={busy} onClick={() => act({ action: "stop" })}><Square /></Button>
         </div>
       )}
+      {(live || state === "stopped" || state === "exited") && <TestLinks projectId={projectId} scope={scope} />}
       {form && (
         <form onSubmit={start} className="max-w-xl space-y-2 text-sm">
           {state === "exited" && <p role="alert" className="text-destructive font-medium">The app stopped. The log below says why.</p>}
