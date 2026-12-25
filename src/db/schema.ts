@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
+import type { Manifest } from "@/lib/plugins/rules";
 import type { DoneRules } from "@/lib/done/rules";
 import type { Registry } from "@/lib/packages/rules";
 import type { QualityChecks } from "@/lib/quality/rules";
@@ -522,6 +523,22 @@ export const mcpServers = pgTable(
     enabled: boolean().notNull().default(true),
     /** As listed at the last connect, so a run never picks up a changed definition unseen. */
     tools: jsonb().$type<McpTool[]>().notNull().default([]),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.projectId, t.name)],
+);
+
+/** Plugins installed in a project: a description of tools, skills, agents and buttons. */
+export const plugins = pgTable(
+  "plugins",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    /** Where to update from. Null when it was uploaded. */
+    source: text(),
+    enabled: boolean().notNull().default(true),
+    manifest: jsonb().$type<Manifest>().notNull(),
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.projectId, t.name)],

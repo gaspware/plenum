@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Plugins** (project settings): tools, skills, agents and buttons from a repository or a file, shown in full before you install. Their commands run only in the sandbox. See [docs/plugins.md](docs/plugins.md).
 - **Full backup and restore** (`plenum` command on the server): database, project files, service data and settings in one file locked with your passphrase, restored on a new server with one command.
 - **Upgrade from the app** (Server page): full backup, upgrade and roll back on one-command installs; backup and redeploy on Coolify.
 - **Test links** (Preview tab): a password-protected link that lets someone try your app before you publish it. It expires (24 hours by default), can be revoked, and you can have two at a time.

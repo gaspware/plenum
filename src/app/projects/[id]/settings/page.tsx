@@ -17,6 +17,7 @@ import { getConnection } from "@/lib/deploy/coolify";
 import { listDocuments } from "@/lib/claude-project";
 import { PHP_VERSIONS } from "@/lib/environment/catalog";
 import { listServers } from "@/lib/mcp";
+import { listPlugins } from "@/lib/plugins";
 import { listRunners } from "@/lib/runners";
 import { listNotes } from "@/lib/memory";
 import { listConversations } from "@/lib/runs/conversations";
@@ -32,6 +33,7 @@ import { Environment } from "./environment";
 import { McpServers } from "./mcp";
 import { Memory } from "./memory";
 import { ModelPicker } from "./model-picker";
+import { Plugins } from "./plugins";
 import { Network } from "./network";
 import { ProjectType } from "./project-type";
 import { Quality } from "./quality";
@@ -83,7 +85,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <Tabs
         label="Project settings sections" sticky
         links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#quality", "Checks"], ["#network", "Network"], ["#sharing", "Sharing"], [`/projects/${project.id}/reports`, "Reports →"]] : [
-          ["#general", "Agents"], ["#memory", "Memory"], ["#import", "Import"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
+          ["#general", "Agents"], ["#memory", "Memory"], ["#import", "Import"], ["#variables", "Variables"], ["#mcp", "MCP servers"], ["#plugins", "Plugins"],
           ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#done", "Done"], ["#quality", "Checks"], ["#sharing", "Sharing"],
           [`/projects/${project.id}/schedules`, "Schedules →"], [`/projects/${project.id}/reports`, "Reports →"],
         ]}
@@ -215,6 +217,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <Repositories projectId={project.id} main={project.repository} />
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       {!claude && <McpServers projectId={project.id} initial={await listServers(db, project.id)} />}
+      {!claude && <Plugins projectId={project.id} initial={await listPlugins(db, project.id)} />}
       {placement && <Computer projectId={project.id} current={project.runnerId} computers={computers} />}
       <Environment
         projectId={project.id} image={project.sandboxImage} services={project.services} android={androidConfig().enabled}
