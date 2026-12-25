@@ -4,6 +4,7 @@ import { jsonSchema, tool, type ToolSet } from "ai";
 import type { Slot } from "@/lib/agents/models";
 import { COMMANDS, type CommandSpec, type Mode } from "@/lib/commands";
 import { fileWindow, headTail } from "@/lib/agents/truncate";
+import { checkHeader, decodeLines, decodeText, encodeText, isFormDataPath, isWorkbookPath, WORKBOOK_NOTICE } from "@/lib/files/vba";
 import type { ProjectEnv } from "@/lib/variables";
 import { fileVersion, type Sandboxes } from "@/sandbox";
 import { withWriteLock } from "@/sandbox/lock";
@@ -132,19 +133,29 @@ export async function runTool(
   signal.throwIfAborted();
   const exec = async (command: string[], okCodes = [0], env?: string[]) => {
     const result = await withWriteLock(projectId, () => sandbox.exec(projectId, command, { signal, env }));
-    const output = scrub(`${result.stdout}${result.stderr}`);
+    const output = scrub(`${decodeLines(result.stdout)}${result.stderr}`);
     if (result.timedOut) throw new Error(headTail(`The command timed out.\n${output}`));
     if (!okCodes.includes(result.exitCode)) throw new Error(headTail(`Exit code ${result.exitCode}\n${output}`));
     return headTail(output);
   };
-  const read = async (path: string) => (await sandbox.readFile(projectId, path)).toString();
+  const read = async (path: string) => {
+    if (isWorkbookPath(path)) throw new Error(WORKBOOK_NOTICE);
+    const data = await sandbox.readFile(projectId, path);
+    return { data, content: decodeText(path, data) ?? data.toString() };
+  };
+  // VBA modules go back in the encoding and line endings Excel imports.
+  const encode = (path: string, content: string, previous: Buffer | null) => {
+    if (isFormDataPath(path)) throw new Error("A .frx file is binary and belongs to Excel. Leave it as it is.");
+    checkHeader(path, content, previous);
+    return encodeText(path, content, previous);
+  };
 
   switch (name) {
     case "list":
       return exec(["ls", "-Ap", "--", workspacePath(text(input, "path", "."))]);
     case "read":
       return headTail(
-        fileWindow(scrub(await read(text(input, "path"))), number(input, "start"), number(input, "limit")),
+        fileWindow(scrub((await read(text(input, "path"))).content), number(input, "start"), number(input, "limit")),
         20_000,
       );
     case "search": {
@@ -162,18 +173,25 @@ export async function runTool(
       return (await exec(["git", "diff", "HEAD"])) || "No changes to tracked files.";
     case "edit": {
       const path = text(input, "path");
-      const before = await read(path);
-      const old = text(input, "old");
+      const { data, content: before } = await read(path);
+      // Modules end lines with CRLF, which a model rarely writes.
+      const crlf = before.includes("\r\n");
+      const lines = (value: string) => (crlf ? value.replace(/\r?\n/g, "\r\n") : value);
+      const old = lines(text(input, "old"));
       const parts = old ? before.split(old) : [];
       if (parts.length !== 2) throw new Error(`"old" must match exactly once; found ${Math.max(0, parts.length - 1)}`);
       signal.throwIfAborted();
       // The user may save from the editor between the read and this write.
-      await sandbox.writeFile(projectId, path, parts.join(text(input, "new")), fileVersion(Buffer.from(before)));
+      const after = encode(path, parts.join(lines(text(input, "new"))), data);
+      await sandbox.writeFile(projectId, path, after, fileVersion(data));
       return "Edited.";
     }
-    case "write":
-      await sandbox.writeFile(projectId, text(input, "path"), text(input, "content"));
+    case "write": {
+      const path = text(input, "path");
+      const previous = await sandbox.readFile(projectId, path).catch(() => null);
+      await sandbox.writeFile(projectId, path, encode(path, text(input, "content"), previous));
       return "Written.";
+    }
     case "shell":
       return (await exec(["sh", "-c", text(input, "command")], [0], secrets?.env)) || "Done, with no output.";
     default:

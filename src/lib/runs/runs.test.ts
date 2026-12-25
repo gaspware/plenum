@@ -231,8 +231,8 @@ describe("runs", () => {
     const run = await startRun({ db, sandbox, client: fake.client }, { ...ids, message: "plan it", mode: "plan" });
     await run.done;
     expect(files.get("a.txt")).toBe("hello world");
-    // Only the file lists for the map and the skills.
-    expect(vi.mocked(sandbox.exec).mock.calls.map(([, command]) => command[1])).toEqual(["ls-files", "ls-files"]);
+    // Only the file lists for the map and the skills, and the searches for macros and Office Scripts.
+    expect(vi.mocked(sandbox.exec).mock.calls.map(([, command]) => command[1])).toEqual(["grep", "grep", "ls-files", "ls-files"]);
     // Builder, the scout's edit, reviewer and the plan with code.
     expect((await events()).filter((e) => e.type === "tool_result" && !e.ok)).toHaveLength(4);
     expect(Object.keys(fake.requests[2].tools!)).toEqual(["list", "read", "search", "git_status", "web_fetch"]);

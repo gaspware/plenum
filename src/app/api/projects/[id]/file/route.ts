@@ -1,6 +1,6 @@
-import { openFile } from "@/lib/files";
+import { openFile, saveFile } from "@/lib/files";
 import { ownCheckout } from "@/lib/runs/own-project";
-import { ConflictError, fileVersion, Sandboxes } from "@/sandbox";
+import { ConflictError, Sandboxes } from "@/sandbox";
 
 type Context = RouteContext<"/api/projects/[id]/file">;
 
@@ -35,8 +35,8 @@ export async function PUT(request: Request, { params }: Context) {
   const sandbox = new Sandboxes();
   try {
     await sandbox.ensure(own.project.workspace);
-    await sandbox.writeFile(own.project.workspace, path, content, typeof version === "string" ? version : undefined);
-    return Response.json({ version: fileVersion(Buffer.from(content)) });
+    const expected = typeof version === "string" ? version : undefined;
+    return Response.json({ version: await saveFile(sandbox, own.project.workspace, path, content, expected) });
   } catch (error) {
     return failed(error);
   }

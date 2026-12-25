@@ -1,4 +1,5 @@
 /** How the checkout differs from the last commit, for the editor's markers and diff. */
+import { decodeLines } from "./vba";
 import { GIT } from "@/lib/changes";
 import type { Sandboxes } from "@/sandbox";
 import { workspacePath } from "@/sandbox/paths";
@@ -42,5 +43,5 @@ export async function committedContent(sandbox: Git, checkout: string, path: str
     maxOutputBytes: 2 * 1024 * 1024,
   });
   if (result.exitCode !== 0 || result.truncated || result.stdout.includes(0)) return null;
-  return result.stdout.toString();
+  return decodeLines(result.stdout);
 }

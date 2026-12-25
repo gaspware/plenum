@@ -11,6 +11,7 @@ import { BudgetError, getMemberLimits } from "@/lib/agents/budget";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
+import { officeNote } from "@/lib/files/vba";
 import { repoMap } from "@/lib/agents/repo-map";
 import { listCustomAgents } from "@/lib/custom-agents";
 import { redact } from "@/lib/agents/redact";
@@ -255,6 +256,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
       : text;
     await appendHistory(db, conversationId, [{ role: "user", content }]);
     context.repoFile = await loadRepoFile(sandbox, workspace);
+      context.officeNote = await loadOfficeNote(sandbox, workspace);
     context.repoMap = await loadRepoMap(context);
     context.notes = await notePrompt(db, projectId);
     context.skills = await loadSkills(db, sandbox, workspace, userId);
@@ -347,6 +349,21 @@ async function loadRepoFile(sandbox: Workspace, workspace: string): Promise<Repo
       // Missing or unreadable.
     }
   }
+}
+
+async function loadOfficeNote(sandbox: Workspace, workspace: string) {
+  const found = async (args: string[]) => {
+    try {
+      const { exitCode, stdout } = await sandbox.exec(workspace, ["git", ...args]);
+      return exitCode === 0 && stdout.length > 0;
+    } catch {
+      return false;
+    }
+  };
+  // A header only exported modules have, so LaTeX classes and other .bas files do not count.
+  const vba = await found(["grep", "--untracked", "-lI", "-e", "^Attribute VB_Name", "--", "*.bas", "*.cls", "*.frm"]);
+  const officeScripts = await found(["grep", "--untracked", "-l", "-F", "ExcelScript.Workbook", "--", "*.ts", "*.osts"]);
+  return officeNote({ vba, officeScripts }) || undefined;
 }
 
 async function loadRepoMap({ db, sandbox, projectId, workspace, signal }: RunContext) {

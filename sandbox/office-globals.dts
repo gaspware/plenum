@@ -1,0 +1,3 @@
+// What the Office Scripts editor offers besides the ExcelScript types. Not named .d.ts, so the app never compiles it.
+declare var console: { log(...data: unknown[]): void };
+declare function fetch(input: string, init?: object): Promise<{ ok: boolean; status: number; json(): Promise<any>; text(): Promise<string> }>;
