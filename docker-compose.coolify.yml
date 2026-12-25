@@ -47,6 +47,9 @@ services:
       # Live app preview: a second domain of this service, on port 3001.
       PREVIEW_URL: ${PREVIEW_URL:-}
       UPDATE_CHECK: ${UPDATE_CHECK:-}
+      # The Redeploy button on the Server page: Coolify's deploy webhook for Plenum, and an API token.
+      PLENUM_REDEPLOY_WEBHOOK: ${PLENUM_REDEPLOY_WEBHOOK:-}
+      PLENUM_REDEPLOY_TOKEN: ${PLENUM_REDEPLOY_TOKEN:-}
       SMTP_URL: ${SMTP_URL:-}
       SMTP_FROM: ${SMTP_FROM:-}
       DOCKER_HOST: tcp://socket-proxy:2375
