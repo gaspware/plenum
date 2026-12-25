@@ -3,7 +3,7 @@ export const MAX_SKILL = 20_000;
 export const MAX_SKILLS = 30;
 export const MAX_DESCRIPTION = 300;
 
-export type Skill = { name: string; description: string; body: string; source: "account" | "repository" };
+export type Skill = { name: string; description: string; body: string; source: "account" | "repository" | "plugin" };
 
 /** A `name` and a `description` in front matter, then the instructions. Null if either is missing. */
 export function parseSkill(content: string, fallbackName = ""): Omit<Skill, "source"> | null {

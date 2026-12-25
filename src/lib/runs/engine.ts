@@ -26,6 +26,7 @@ import { comparePages } from "@/lib/done/compare";
 import { anyRule, describeRules, RETRIES, type DoneRules } from "@/lib/done/rules";
 import { LocalUnavailableError } from "@/lib/local/relay";
 import { openMcp } from "@/lib/mcp";
+import { openPlugins, uniqueByName } from "@/lib/plugins";
 import { notePrompt } from "@/lib/memory";
 import { accountRules } from "@/lib/account-rules";
 import { documentList, listDocuments } from "@/lib/claude-project";
@@ -317,7 +318,13 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     context.skills = await loadSkills(db, sandbox, workspace, userId);
     context.customAgents = await listCustomAgents(db, userId);
     if (!context.model) context.cheap = await cheapModel(db, projectId, userId);
-    if (!context.untrusted) context.mcp = await openMcp(db, projectId);
+    if (!context.untrusted) {
+      context.mcp = await openMcp(db, projectId);
+      context.plugins = await openPlugins(db, projectId);
+      // The user's own and the repository's come first, and keep a shared name.
+      context.skills = uniqueByName([...context.skills, ...context.plugins.skills]);
+      context.customAgents = uniqueByName([...context.customAgents, ...context.plugins.agents]);
+    }
     await runLead(context, await loadHistory(db, conversationId));
     signal.throwIfAborted();
     if (checkpoint && !context.team.savedPlan && anyRule(rules)) proven = await meetRules(context, checkpoint, rules);

@@ -42,6 +42,7 @@ import { ClaudeChat } from "./claude-chat";
 import { DatabasePanel } from "./database";
 import { NetworkRequests } from "./network-requests";
 import { OutputsPanel } from "./outputs";
+import { PluginButtons } from "./plugin-buttons";
 import { TerminalPanel, type TerminalHandle } from "./terminal";
 
 /** What a narrow screen shows, one at a time. */
@@ -459,6 +460,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             {task && (
               <CompareBar projectId={projectId} task={task} tasks={tasks} onSelect={select} onKept={() => void reload()} />
             )}
+            {!terminalProject && <PluginButtons projectId={projectId} conversationId={conversationId} />}
             <Chat
               models={models}
               owner={owner}
