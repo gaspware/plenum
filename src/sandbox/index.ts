@@ -26,6 +26,11 @@ const FSOP = "/usr/local/lib/plenum/fsop.mjs";
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 /** `timeout` leads the command's process group, so its pid ($PPID here) is what Stop kills. */
+/**
+ * An exec's stdin is never closed, so a command reading to the end would wait for ever. `$0` is the
+ * number of bytes sent, and the command after it gets exactly those.
+ */
+export const FEED = 'head -c "$0" | "$@"';
 export const RECORD_GROUP = 'echo "$PPID" > "$0"; exec "$@"';
 export const KILL_GROUP = 'for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$0" ] && break; sleep 0.2; done; kill -s KILL -- "-$(cat "$0")"';
 /** Pipes stdin and stdout to a local port. Sent inline, so older sandbox images have it too. */
@@ -386,7 +391,8 @@ export class Sandboxes {
     const container = sandboxNames(projectId).container;
     const docker = await this.on(projectId);
     const pidFile = signal && `/tmp/plenum-exec-${randomUUID()}`;
-    const run = pidFile ? ["sh", "-c", RECORD_GROUP, pidFile, ...command] : command;
+    const fed = options.stdin ? ["sh", "-c", FEED, String(options.stdin.length), ...command] : command;
+    const run = pidFile ? ["sh", "-c", RECORD_GROUP, pidFile, ...fed] : fed;
     const kill = () =>
       void docker
         .exec(container, { Cmd: ["sh", "-c", KILL_GROUP, pidFile!] }, { maxOutputBytes: 1024, signal: AbortSignal.timeout(15_000) })

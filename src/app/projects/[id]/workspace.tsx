@@ -305,7 +305,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
         }}
         onRenamed={() => void reload()}
       />}
-      <nav aria-label={tr("Panels")} className={cn("bg-card grid border-b lg:hidden", terminalProject ? "grid-cols-4" : !vibe ? "grid-cols-5" : owner ? "grid-cols-3" : "grid-cols-2")}>
+      <nav aria-label={tr("Panels")} className="bg-card flex border-b lg:hidden">
         {(vibe ? VIBE_MOBILE : MOBILE).filter((name) => (owner || name !== "publish") && (!terminalProject || name !== "chat")).map((name) => (
           <button
             key={name} type="button" aria-current={(vibe ? phoneTab : mobile) === name || undefined} onClick={() => {
@@ -315,7 +315,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
               else if (name === "preview") setView("preview");
               else if (name === "editor" && view === "preview") setView("editor");
             }}
-            className="aria-current:border-primary aria-current:text-foreground text-muted-foreground border-b-2 border-transparent py-2 text-sm font-medium capitalize"
+            className="aria-current:border-primary aria-current:text-foreground text-muted-foreground flex-auto border-b-2 border-transparent px-1 py-2 text-sm font-medium capitalize"
           >
             {name === "editor" ? tr("Editor") : tr(name)}
           </button>

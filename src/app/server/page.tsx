@@ -25,6 +25,7 @@ export const dynamic = "force-dynamic";
 export const generateMetadata = async () => ({ title: (await getT())(msg("Server")) });
 
 const MARK = { ok: "✓", warning: "⚠", failed: "✕" };
+const STATE: Record<Check["state"], string> = { ok: msg("ok"), warning: msg("warning"), failed: msg("failed") };
 
 const size = (bytes: number) =>
   bytes < 1024 ** 3 ? `${Math.round(bytes / 1024 ** 2)} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
@@ -34,9 +35,9 @@ function CheckList({ checks }: { checks: Check[] }) {
     <ul className="space-y-2 text-sm">
       {checks.map((c) => (
         <li key={c.name} className={c.state === "failed" ? "text-destructive" : ""}>
-          <span className="font-medium">{MARK[c.state]} {c.name}</span>
-          <span className="sr-only">: {c.state}</span>
-          <span className="text-muted-foreground block break-words">{c.detail}</span>
+          <span className="font-medium">{MARK[c.state]} <T k={c.name} /></span>
+          <span className="sr-only">: <T k={STATE[c.state]} /></span>
+          <span className="text-muted-foreground block break-words"><T k={c.detail} /></span>
         </li>
       ))}
     </ul>
