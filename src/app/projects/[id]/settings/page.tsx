@@ -16,11 +16,13 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { getConnection } from "@/lib/deploy/coolify";
 import { listDocuments } from "@/lib/claude-project";
 import { listServers } from "@/lib/mcp";
+import { listRunners } from "@/lib/runners";
 import { listNotes } from "@/lib/memory";
 import { listConversations } from "@/lib/runs/conversations";
 import { listVariables } from "@/lib/variables";
 
 import { ClaudeImport } from "./claude-import";
+import { Computer } from "./computer";
 import { DeleteProject } from "./delete";
 import { Deploy } from "./deploy";
 import { DevEnvironment } from "./dev-setup";
@@ -62,6 +64,9 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
   const available = Object.fromEntries(found.map((p) => [p.provider, p.result.ok ? p.result.models : []]));
   const openrouter = found.find((p) => p.provider === "openrouter")?.result;
   const limits = await getLimits(db, project.id);
+  const computers = await listRunners(db, user.id);
+  // Only for people who have added a computer.
+  const placement = computers.length > 0 || Boolean(project.runnerId);
   const [run] = await db.select().from(runs).where(eq(runs.projectId, project.id))
     .orderBy(desc(runs.createdAt)).limit(1);
   const totals = [
@@ -182,6 +187,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       {!claude && <ClaudeImport projectId={project.id} documents={await listDocuments(db, project.id)} />}
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       {!claude && <McpServers projectId={project.id} initial={await listServers(db, project.id)} />}
+      {placement && <Computer projectId={project.id} current={project.runnerId} computers={computers} />}
       <Environment projectId={project.id} image={project.sandboxImage} services={project.services} />
       <DevEnvironment projectId={project.id} initial={project.devSetup} />
       <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />

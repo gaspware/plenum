@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 
 import { sandboxConfig } from "./config";
-import { Docker } from "./docker";
+import { dockerFor } from "./placement";
 import { sandboxNames } from "./index";
 import { WORKSPACE } from "./paths";
 
@@ -77,7 +77,7 @@ export type GitCommand = { projectId: string; script: string; args: string[]; to
 /** Runs one script in a short-lived git container that mounts the project volume. */
 export async function runGit({ projectId, script, args, token }: GitCommand, config = sandboxConfig()) {
   const names = sandboxNames(projectId);
-  const docker = new Docker(config.dockerHost);
+  const docker = await dockerFor(projectId, config);
   const container = `plenum-git-${projectId.toLowerCase()}`;
   const Labels = { "plenum.project": projectId };
   await docker.call("POST", "/volumes/create", { Name: names.volume, Labels });
@@ -121,12 +121,15 @@ export type CloneRequest = {
   baseBranch: string;
   workingBranch: string;
   token: string;
+  /** Leaves a volume that already has a repository as it is. */
+  keep?: boolean;
 };
 
 /** Fills the project's empty volume. */
 export async function cloneRepository(request: CloneRequest, config = sandboxConfig()) {
-  const { projectId, url, baseBranch, workingBranch, token } = request;
-  const result = await runGit({ projectId, script: CLONE_SCRIPT, args: [url, baseBranch, workingBranch], token }, config);
+  const { projectId, url, baseBranch, workingBranch, token, keep } = request;
+  const script = keep ? `[ -d .git ] && exit 0\n${CLONE_SCRIPT}` : CLONE_SCRIPT;
+  const result = await runGit({ projectId, script, args: [url, baseBranch, workingBranch], token }, config);
   if (result.exitCode !== 0) {
     throw new Error(`Clone failed (${result.exitCode}): ${result.stderr.toString().trim()}`);
   }

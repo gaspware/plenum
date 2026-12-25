@@ -199,6 +199,20 @@ export const chatChannels = pgTable(
 
 export type ProjectKind = "plenum" | "terminal";
 
+/** A computer of a user's own that runs the sandboxes of their projects; see runner/runner.mjs. */
+export const runners = pgTable("runners", {
+  id: id(),
+  userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text().notNull(),
+  tokenHash: text().notNull().unique(),
+  /** Whether editors of the owner's shared projects may run things on it. */
+  allowMembers: boolean().notNull().default(false),
+  /** A removed computer stays listed on its projects until they are moved. */
+  revokedAt: timestamp({ withTimezone: true }),
+  lastSeenAt: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+});
+
 export const projects = pgTable("projects", {
   id: id(),
   userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -234,6 +248,8 @@ export const projects = pgTable("projects", {
   networkAsk: boolean().notNull().default(false),
   /** Checks run on the project's pull requests; all off by default. */
   qualityChecks: jsonb().$type<QualityChecks>().notNull().default({}),
+  /** The computer the sandboxes run on. Null for the Plenum server. */
+  runnerId: uuid().references(() => runners.id, { onDelete: "set null" }),
   /** Pinned projects are listed first. */
   pinned: boolean().notNull().default(false),
   createdAt: createdAt(),

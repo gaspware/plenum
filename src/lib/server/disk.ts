@@ -7,6 +7,7 @@ import { conversations, projects, workspaces } from "@/db/schema";
 import { ownBranch } from "@/lib/changes";
 import { holdCheckout, isRunActive, notifyIdle, RunActiveError } from "@/lib/runs/engine";
 import { Sandboxes } from "@/sandbox";
+import { sandboxConfig } from "@/sandbox/config";
 
 export type Checkout = {
   id: string;
@@ -25,7 +26,7 @@ export async function freeSpace() {
 }
 
 /** Largest first. Null when Docker may not be asked for sizes. */
-export async function listCheckouts(db: Db, sandboxes: Pick<Sandboxes, "diskUsage"> = new Sandboxes()) {
+export async function listCheckouts(db: Db, sandboxes: Pick<Sandboxes, "diskUsage"> = new Sandboxes(sandboxConfig(), true)) {
   const sizes = await sandboxes.diskUsage();
   if (!sizes) return null;
   const mains = await db.select().from(projects);
@@ -52,7 +53,7 @@ git -c core.fsmonitor=false ls-files -z --others --ignored --exclude-standard --
 type Deps = Pick<Sandboxes, "ensure" | "exec" | "discard">;
 
 /** `prune` removes rebuildable folders. `remove` deletes a task's or an orphan's files altogether. */
-export async function freeCheckout(db: Db, id: string, action: "prune" | "remove", sandboxes: Deps = new Sandboxes()) {
+export async function freeCheckout(db: Db, id: string, action: "prune" | "remove", sandboxes: Deps = new Sandboxes(sandboxConfig(), true)) {
   const [project] = await db.select().from(projects).where(eq(projects.id, id));
   const [workspace] = await db.select().from(workspaces).where(eq(workspaces.id, id));
   if (action === "remove" && project) throw new Error("A project's first checkout cannot be removed.");
