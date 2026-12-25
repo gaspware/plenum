@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-25)
 
 - A model scorecard on **Usage** shows which models' changes you keep, and what each kept change cost.
 - **Replay** steps through what the agents did in a task, and can restart from any step with the files as they were.
