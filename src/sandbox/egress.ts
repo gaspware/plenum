@@ -6,13 +6,14 @@ import type { AgentId } from "@/lib/terminal/agents";
 import { asksFirst, proxyUrl } from "@/lib/network/policy";
 
 import type { Docker } from "./docker";
+import { msg } from "@/lib/i18n";
 
 const EGRESS_LABEL = "plenum.egress";
 
 async function egressContainer(docker: Docker) {
   const filters = encodeURIComponent(JSON.stringify({ label: [`${EGRESS_LABEL}=1`], status: ["running"] }));
   const [found] = (await docker.call<{ Id: string }[]>("GET", `/containers/json?filters=${filters}`)) ?? [];
-  if (!found) throw new Error("Asking before new websites needs the egress service, which is not running.");
+  if (!found) throw new Error(msg("Asking before new websites needs the egress service, which is not running."));
   return found.Id;
 }
 

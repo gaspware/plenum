@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { projects, queuedMessages, runs, schedules, type ProjectKind } from "@/db/schema";
 import { enabledAgents } from "@/sandbox/config";
+import { msg } from "@/lib/i18n";
 
 /** What a new project is. "terminal" only where the server has a terminal agent turned on. */
 export const newProjectKind = (chosen: unknown): ProjectKind =>
@@ -16,10 +17,10 @@ export class KindError extends Error {}
  */
 export async function setProjectKind(db: Db, projectId: string, kind: ProjectKind) {
   if (kind === "terminal") {
-    if (!enabledAgents().length) throw new KindError("Terminal agents are not turned on.");
+    if (!enabledAgents().length) throw new KindError(msg("Terminal agents are not turned on."));
     const [busy] = await db.select({ id: runs.id }).from(runs)
       .where(and(eq(runs.projectId, projectId), eq(runs.status, "running"))).limit(1);
-    if (busy) throw new KindError("Stop the running tasks first, or wait for them.");
+    if (busy) throw new KindError(msg("Stop the running tasks first, or wait for them."));
     await db.update(queuedMessages).set({ held: true }).where(eq(queuedMessages.projectId, projectId));
     await db.update(schedules).set({ enabled: false }).where(eq(schedules.projectId, projectId));
   }

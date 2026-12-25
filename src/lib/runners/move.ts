@@ -17,6 +17,7 @@ import { cloneRepository } from "@/sandbox/clone";
 import { RunnerError } from "@/sandbox/placement";
 
 import { connected } from "./hub";
+import { msg } from "@/lib/i18n";
 
 type Project = typeof projects.$inferSelect;
 
@@ -25,9 +26,9 @@ export async function moveProject(db: Db, project: Project, runnerId: string | n
   if (runnerId) {
     const [runner] = await db.select({ id: runners.id }).from(runners)
       .where(and(eq(runners.id, runnerId), eq(runners.userId, project.userId), isNull(runners.revokedAt)));
-    if (!runner) throw new RunnerError("That computer is not yours, or was removed.");
-    if (!connected().includes(runner.id)) throw new RunnerError("That computer is offline.");
-    if (project.networkAsk) throw new RunnerError("Turn off “Ask before contacting a new website” first: it works only on the server.");
+    if (!runner) throw new RunnerError(msg("That computer is not yours, or was removed."));
+    if (!connected().includes(runner.id)) throw new RunnerError(msg("That computer is offline."));
+    if (project.networkAsk) throw new RunnerError(msg("Turn off “Ask before contacting a new website” first: it works only on the server."));
   }
   const release = await holdProject(project.id);
   try {
@@ -55,7 +56,7 @@ async function cloneMissing(db: Db, project: Project, checkouts: { id: string; b
   const { github: client, app } = withForge({ db, github, app: githubApp }, project.forge, project.userId);
   const userToken = await getUserToken(db, project.userId, client);
   const repository = (await app.listRepositories(userToken)).find((r) => r.fullName === project.repository);
-  if (!repository) throw new RunnerError(`You or Plenum no longer have access to ${project.repository}.`);
+  if (!repository) throw new RunnerError(msg(`You or Plenum no longer have access to ${project.repository}.`));
   const token = await app.createCloneToken(repository.installationId, repository.id);
   try {
     for (const { id, branch } of checkouts) {

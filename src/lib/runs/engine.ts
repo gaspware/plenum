@@ -59,6 +59,7 @@ import { hasWaiting, holdQueued, takeSteering } from "./followups";
 import { scoreRun } from "@/lib/scorecard";
 import { appendHistory, compactHistory, loadHistory } from "./history";
 import type { Mode, Workspace } from "./tools";
+import { msg } from "@/lib/i18n";
 
 export type RunDeps = {
   db: Db;
@@ -103,11 +104,11 @@ function claim(
 ): Claim {
   if (closing.has(projectId) || active.has(workspace)) throw new RunActiveError();
   if (run && atCapacity()) {
-    throw new RunActiveError("As many tasks as may run at once are running. This one has to wait.");
+    throw new RunActiveError(msg("As many tasks as may run at once are running. This one has to wait."));
   }
   // Checked here, with no await before the claim is stored, so that two starts cannot both pass.
   if (run && owner && owner.maxTasks !== null && runningOf(owner.id) >= owner.maxTasks) {
-    throw new RunActiveError(`You have ${owner.maxTasks} tasks running, the most you may run at once. This one has to wait.`);
+    throw new RunActiveError(msg(`You have ${owner.maxTasks} tasks running, the most you may run at once. This one has to wait.`));
   }
   const controller = new AbortController();
   let resolve = () => {};
@@ -198,7 +199,7 @@ export async function startRun(
     .from(projects).where(eq(projects.id, projectId));
   if (target?.kind === "terminal") throw new TerminalProjectError();
   if (target && userId !== target.userId && !(await membersMayRun(db, target))) {
-    throw new RunnerError("This project runs on its owner's computer, which does not take members' tasks.");
+    throw new RunnerError(msg("This project runs on its owner's computer, which does not take members' tasks."));
   }
   const message = redact((await projectEnv(db, projectId)).scrub(input.message));
   const existing = input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined;
@@ -500,7 +501,7 @@ async function loadRepoMap({ db, sandbox, projectId, workspace, signal }: RunCon
 /** Cancels the model call and the sandbox command in a checkout. Files already written stay. */
 export function stopRun(workspace: string) {
   const controller = active.get(workspace)?.controller;
-  controller?.abort(new Error("Stopped by the user"));
+  controller?.abort(new Error(msg("Stopped by the user")));
   return Boolean(controller);
 }
 

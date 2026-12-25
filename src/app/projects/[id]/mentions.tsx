@@ -4,6 +4,7 @@
 import { AtSign, FileText, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import { findMentions, insertMention, removeMentions, typedMention } from "@/lib/ui/file-mentions";
 import { findFiles } from "@/lib/ui/lists";
@@ -19,6 +20,7 @@ type Options = ProjectFiles & {
 };
 
 export function useMentions({ input, draft, setDraft, paths, error, recent }: Options) {
+  const tr = useT();
   const id = useId();
   const [caret, setCaret] = useState(0);
   const [focused, setFocused] = useState(false);
@@ -110,7 +112,7 @@ export function useMentions({ input, draft, setDraft, paths, error, recent }: Op
         className="bg-popover text-popover-foreground absolute inset-x-0 bottom-full z-20 mb-1 overflow-hidden rounded-lg border shadow-lg"
       >
         {found.length ? (
-          <ul id={id} role="listbox" aria-label="Project files" className="max-h-[min(18rem,40dvh)] overflow-auto p-1">
+          <ul id={id} role="listbox" aria-label={tr("Project files")} className="max-h-[min(18rem,40dvh)] overflow-auto p-1">
             {found.map((path, i) => (
               <li
                 key={path} id={`${id}-${i}`} role="option" aria-selected={i === current} title={path}
@@ -125,23 +127,23 @@ export function useMentions({ input, draft, setDraft, paths, error, recent }: Op
           </ul>
         ) : (
           <p role="status" className="text-muted-foreground p-3 text-sm">
-            {error || (paths ? "No files match." : "Loading files…")}
+            {error || (paths ? <T k={"No files match."} /> : <T k={"Loading files…"} />)}
           </p>
         )}
         {found.length > 0 && (
           <p aria-hidden className="text-muted-foreground hidden border-t px-3 py-1 text-xs lg:block">
-            ↑↓ to choose · Enter or Tab to add · Esc to close
+            <T k="↑↓ to choose · Enter or Tab to add · Esc to close" />
           </p>
         )}
       </div>
     ),
     chips: chosen.length > 0 && (
-      <ul aria-label="Files the agent will read" className="flex w-full flex-wrap gap-1">
+      <ul aria-label={tr("Files the agent will read")} className="flex w-full flex-wrap gap-1">
         {chosen.map((path) => (
           <li key={path} title={path} className="bg-muted flex max-w-full items-center rounded-md border pl-2 font-mono text-xs">
             <span className="truncate">{path.slice(path.lastIndexOf("/") + 1)}</span>
             <button
-              type="button" aria-label={`Remove ${path}`}
+              type="button" aria-label={tr("Remove {path}", { path: path })}
               onClick={() => setDraft(removeMentions(draft, path, paths!))}
               className="focus-visible:ring-ring flex size-9 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none lg:size-6"
             >
@@ -155,8 +157,9 @@ export function useMentions({ input, draft, setDraft, paths, error, recent }: Op
 }
 
 export function MentionButton({ onClick }: { onClick: () => void }) {
+  const tr = useT();
   return (
-    <Button type="button" variant="ghost" size="icon" aria-label="Mention a file" title="Mention a file (or type @)"
+    <Button type="button" variant="ghost" size="icon" aria-label={tr("Mention a file")} title={tr("Mention a file (or type @)")}
       onPointerDown={(e) => e.preventDefault()} onClick={onClick}>
       <AtSign />
     </Button>

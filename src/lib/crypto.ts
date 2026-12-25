@@ -1,8 +1,9 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { msg } from "@/lib/i18n";
 
 function key() {
   const secret = process.env.APP_ENCRYPTION_KEY;
-  if (!secret || secret.length < 32) throw new Error("APP_ENCRYPTION_KEY must be at least 32 characters");
+  if (!secret || secret.length < 32) throw new Error(msg("APP_ENCRYPTION_KEY must be at least 32 characters"));
   return createHash("sha256").update(secret).digest();
 }
 

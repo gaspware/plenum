@@ -43,6 +43,7 @@ import { waitNotice } from "./waiting";
 import { appendHistory } from "./history";
 import { closeThread, copyCheckout, openThread, type LiveThread } from "./threads";
 import { pickTools, runTool, subagents, text, toolSet, type Mode, type SubagentSlot, type Workspace } from "./tools";
+import { msg } from "@/lib/i18n";
 
 const LEAVES_FILES = new Set(["list", "read", "search", "git_status", "git_diff", "remember", "save_plan", "skill", "document", "show"]);
 
@@ -377,7 +378,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
           let plain = asked;
           try { plain = decodeURIComponent(asked); } catch {}
           if (secrets.scrub(asked) !== asked || secrets.scrub(plain) !== plain) {
-            throw new Error("This holds a secret value of the project, so it is not sent to the web.");
+            throw new Error(msg("This holds a secret value of the project, so it is not sent to the web."));
           }
           const found = toolName === "web_search" ? await webSearch(asked, signal) : await webFetch(
             asked, Number((input as { start?: unknown }).start) || 0,
@@ -407,7 +408,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         else if (external[toolName]) output = await context.mcp!.call(toolName, input, mode, signal);
         else if (tools[toolName]) {
           output = await runTool(context.sandbox, context.workspace, toolName, input, signal, secrets, context.repositories);
-        } else throw new Error(`You do not have the tool "${toolName}"`);
+        } else throw new Error(msg(`You do not have the tool "${toolName}"`));
       } catch (error) {
         // Stop, budgets and provider failures end the run. Anything else goes back to the model.
         if (signal.aborted || (error instanceof Error && ["BudgetError", "ProviderError"].includes(error.name))) {
@@ -558,7 +559,7 @@ async function delegate(context: RunContext, input: unknown) {
   const asking = text(input, "agent");
   const custom = mode === "implement" ? context.customAgents?.find((a) => a.name === asking) : undefined;
   const slot: SubagentSlot = custom ? baseSlot(custom) : asking as SubagentSlot;
-  if (!custom && !subagents(mode).includes(slot)) throw new Error(`No sub-agent "${slot}" for /${mode}`);
+  if (!custom && !subagents(mode).includes(slot)) throw new Error(msg(`No sub-agent "${slot}" for /${mode}`));
   const task = text(input, "task");
   const asked = input as { thread?: unknown; images?: unknown; steps?: unknown; difficulty?: unknown };
   let earlier: typeof threads.$inferSelect | undefined;
@@ -568,11 +569,11 @@ async function delegate(context: RunContext, input: unknown) {
         .where(and(eq(threads.id, asked.thread), eq(threads.conversationId, conversationId)));
     }
     if (!earlier || earlier.slot !== slot || earlier.agent !== (custom?.name ?? null)) {
-      throw new Error(`There is no ${asking} thread "${asked.thread}".`);
+      throw new Error(msg(`There is no ${asking} thread "${asked.thread}".`));
     }
-    if (team.running.has(earlier.id)) throw new Error("That thread is still working. Wait for its report.");
+    if (team.running.has(earlier.id)) throw new Error(msg("That thread is still working. Wait for its report."));
   }
-  if (team.running.size >= MAX_THREADS) throw new Error("Two threads are already working. Wait for a report.");
+  if (team.running.size >= MAX_THREADS) throw new Error(msg("Two threads are already working. Wait for a report."));
   await countSubagentCall(db, context.runId);
   const { scrub } = await projectEnv(db, projectId);
   const title = redact(scrub(earlier?.title ?? text(input, "title", task))).slice(0, 80);
@@ -587,7 +588,7 @@ async function delegate(context: RunContext, input: unknown) {
   const writer = custom ? writes(custom) : slot === "builder";
   // A copy of the checkout holds the main repository only, so writers take turns with more than one.
   if (writer && team.writer && context.repositories) {
-    throw new Error("Only one builder can work at a time in a task with several repositories. Wait for its report.");
+    throw new Error(msg("Only one builder can work at a time in a task with several repositories. Wait for its report."));
   }
   const copy = writer && team.writer
     ? await copyCheckout(context.sandbox, context.workspace, thread.id) : undefined;

@@ -1,3 +1,4 @@
+import { msg } from "@/lib/i18n";
 /**
  * VBA modules exported from Excel. The editor imports them only with CRLF line endings, in the
  * Windows code page and with their header lines, so files stay that way on disk while people and
@@ -57,7 +58,7 @@ function encode1252(text: string) {
     const high = HIGH.indexOf(c);
     if (high >= 0) bytes[i++] = 0x80 + high;
     else if (code < 0x80 || (code >= 0xa0 && code <= 0xff)) bytes[i++] = code;
-    else throw new Error(`Excel's VBA editor cannot hold "${c}". Build it in code with ChrW(${code}) instead.`);
+    else throw new Error(msg(`Excel's VBA editor cannot hold "${c}". Build it in code with ChrW(${code}) instead.`));
   }
   return bytes.subarray(0, i);
 }
@@ -77,7 +78,7 @@ export function checkHeader(path: string, text: string, previous: Buffer | null)
   const before = previous && isVbaPath(path) ? (decodeText(path, previous) ?? "") : "";
   if (!isModule(before)) return;
   if (!isModule(text) || (before.startsWith("VERSION ") && !text.startsWith("VERSION "))) {
-    throw new Error("Keep the module's header: the VERSION block and the Attribute lines must stay at the top.");
+    throw new Error(msg("Keep the module's header: the VERSION block and the Attribute lines must stay at the top."));
   }
 }
 

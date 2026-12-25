@@ -8,6 +8,7 @@ import { ownCheckout } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 import { SandboxLimitError } from "@/sandbox/limit";
 import { PathError } from "@/sandbox/paths";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/asset">;
 
@@ -15,7 +16,7 @@ const failed = (error: unknown) => {
   if (error instanceof SandboxLimitError) return new Response(error.message, { status: 503 });
   const known = error instanceof AssetError || error instanceof BudgetError || error instanceof PathError;
   if (!known) console.error("Asset request failed:", error);
-  return new Response(known ? error.message : "The request failed.", { status: known ? 400 : 500 });
+  return new Response(known ? error.message : msg("The request failed."), { status: known ? 400 : 500 });
 };
 
 async function open(request: Request, { params }: Context) {
@@ -32,9 +33,9 @@ export async function GET(request: Request, context: Context) {
     const own = await open(request, context);
     if (!own) return new Response("Not found", { status: 404 });
     if (own.path === null) return Response.json(await assetSources(own.db, own.project.userId));
-    if (!assetKind(own.path)) return new Response("Not an asset", { status: 400 });
+    if (!assetKind(own.path)) return new Response(msg("Not an asset"), { status: 400 });
     const data = await own.sandbox.readFile(own.project.workspace, own.path, MAX_ASSET_BYTES).catch(() => null);
-    if (!data) return new Response("Missing, or larger than 16 MB.", { status: 404 });
+    if (!data) return new Response(msg("Missing, or larger than 16 MB."), { status: 404 });
     return new Response(new Uint8Array(data), {
       headers: {
         "content-type": assetType(own.path),
@@ -55,10 +56,10 @@ export async function PUT(request: Request, context: Context) {
     const own = await open(request, context);
     if (!own) return new Response("Not found", { status: 404 });
     if (!own.path || !assetKind(own.path) || own.path.split("/").includes(".git")) {
-      return new Response("Not an asset", { status: 400 });
+      return new Response(msg("Not an asset"), { status: 400 });
     }
     const data = Buffer.from(await request.arrayBuffer());
-    if (!data.length || data.length > MAX_UPLOAD_BYTES) return new Response("Choose a file of at most 9 MB.", { status: 413 });
+    if (!data.length || data.length > MAX_UPLOAD_BYTES) return new Response(msg("Choose a file of at most 9 MB."), { status: 413 });
     await own.sandbox.writeFile(own.project.workspace, own.path, data, undefined, MAX_UPLOAD_BYTES);
     return new Response(null, { status: 204 });
   } catch (error) {

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { useT } from "@/lib/i18n/client";
 import { findFiles } from "@/lib/ui/lists";
 
 type Props = {
@@ -12,8 +13,12 @@ type Props = {
 
 export function QuickOpen({
   paths, onOpen, onClose, hint,
-  label = "Quick open", placeholder = "File name", empty = "No files match.",
+  label, placeholder, empty,
 }: Props) {
+  const tr = useT();
+  label ??= tr("Quick open");
+  placeholder ??= tr("File name");
+  empty ??= tr("No files match.");
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);

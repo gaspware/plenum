@@ -2,6 +2,7 @@
 import { ConflictError, fileVersion, type Sandboxes } from "@/sandbox";
 
 import { decode1252, decodeText, encodeText, isVbaPath } from "./vba";
+import { msg } from "@/lib/i18n";
 
 type Search = Pick<Sandboxes, "exec" | "readFile" | "writeFile">;
 
@@ -93,7 +94,7 @@ export async function searchFiles(sandbox: Search, projectId: string, options: S
   ], { maxOutputBytes: MAX_OUTPUT, timeoutSeconds: 30 });
   // 1: no match. 2 with output: some file could not be read.
   if (result.exitCode > 1 && !result.stdout.length) {
-    throw new SearchError(result.stderr.toString().trim() || "The search failed");
+    throw new SearchError(result.stderr.toString().trim() || msg("The search failed"));
   }
   const found = new Map<string, Match[]>();
   let count = 0;
@@ -158,7 +159,7 @@ export async function replaceInFiles(
   for (const { path, version } of targets) {
     try {
       const data = await sandbox.readFile(projectId, path);
-      if (fileVersion(data) !== version) throw new ConflictError("It changed since the search.");
+      if (fileVersion(data) !== version) throw new ConflictError(msg("It changed since the search."));
       // Ripgrep sees a VBA module as UTF-8, so the replacement matches it; it is encoded back below.
       const text = isVbaPath(path) ? decodeText(path, data) : null;
       const input = text === null ? data : Buffer.from(text);
@@ -168,8 +169,8 @@ export async function replaceInFiles(
         `--replace=${value}`, "-",
       ], { stdin: input, maxOutputBytes: MAX_FILE_BYTES + 1024 });
       if (output.exitCode === 1) continue; // Nothing matches.
-      if (output.exitCode !== 0) throw new Error(output.stderr.toString().trim() || "The replace failed");
-      if (output.truncated) throw new Error("The result would be too large.");
+      if (output.exitCode !== 0) throw new Error(output.stderr.toString().trim() || msg("The replace failed"));
+      if (output.truncated) throw new Error(msg("The result would be too large."));
       // Ripgrep ends every line, also a last one that had no line ending.
       const added = data.at(-1) !== 10 && output.stdout.at(-1) === 10;
       const replaced = added ? output.stdout.subarray(0, -1) : output.stdout;

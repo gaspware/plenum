@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Card, field } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import type { Repository } from "@/lib/github-app";
@@ -12,6 +13,7 @@ import { KindPicker } from "./kind-picker";
 export function Repositories(
   { repositories, forge, claude, chat }: { repositories: Repository[]; forge: string; claude: boolean; chat?: string },
 ) {
+  const tr = useT();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<number | undefined>(
     repositories.length === 1 ? repositories[0].id : undefined,
@@ -33,10 +35,10 @@ export function Repositories(
         type="search" value={query} onChange={(e) => setQuery(e.target.value)}
         // Enter takes the first match.
         onKeyDown={(e) => e.key === "Enter" && shown[0] && setSelected(shown[0].id)}
-        aria-label="Search repositories" placeholder="Search repositories" className={field}
+        aria-label={tr("Search repositories")} placeholder={tr("Search repositories")} className={field}
       />
       {shown.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No repository matches.</p>
+        <p className="text-muted-foreground text-sm"><T k="No repository matches." /></p>
       ) : (
         <ul className="bg-card max-h-[60vh] divide-y overflow-y-auto rounded-lg border">
           {shown.map((r) => {
@@ -53,7 +55,7 @@ export function Repositories(
                     <span className="text-muted-foreground">{owner}/</span>
                     <span className="font-medium">{name}</span>
                   </span>
-                  {r.private && <span className="text-muted-foreground rounded-full border px-2 text-xs">Private</span>}
+                  {r.private && <span className="text-muted-foreground rounded-full border px-2 text-xs"><T k="Private" /></span>}
                   {r.pushedAt && (
                     <span className="text-muted-foreground shrink-0 text-xs">
                       {/* The date as GitHub has it, so server and browser render the same text. */}
@@ -74,6 +76,7 @@ function BranchForm(
   { repository, forge, claude, chat, onBack }:
     { repository: Repository; forge: string; claude: boolean; chat?: string; onBack?: () => void },
 ) {
+  const tr = useT();
   const { id, fullName, defaultBranch } = repository;
   const [branches, setBranches] = useState<string[]>();
   const [failed, setFailed] = useState(false);
@@ -108,7 +111,7 @@ function BranchForm(
           <h2 className="min-w-0 text-base font-semibold break-all">{fullName}</h2>
           {onBack && (
             <Button type="button" variant="ghost" size="sm" onClick={onBack} disabled={creating}>
-              Change repository
+              <T k="Change repository" />
             </Button>
           )}
         </div>
@@ -117,37 +120,37 @@ function BranchForm(
         {chat && <input type="hidden" name="chat" value={chat} />}
         {failed && (
           <p role="alert" className="text-destructive text-sm">
-            Could not load the branches. You can still create a new branch from {defaultBranch}.{" "}
+            <T k="Could not load the branches. You can still create a new branch from {defaultBranch}." v={{ defaultBranch: defaultBranch }} />{" "}
             <button type="button" className="underline" onClick={() => { setFailed(false); setAttempt(attempt + 1); }}>
-              Try again
+              <T k="Try again" />
             </button>
           </p>
         )}
         <label className="block text-sm">
-          Branch
+          <T k="Branch" />
           <select name="branch" value={branch} onChange={(e) => setBranch(e.target.value)} className={field}>
-            <option value="">+ Create a new branch</option>
+            <option value="">{tr("+ Create a new branch")}</option>
             {others.length > 0 && (
-              <optgroup label="Continue on an existing branch">
+              <optgroup label={tr("Continue on an existing branch")}>
                 {others.map((name) => <option key={name}>{name}</option>)}
               </optgroup>
             )}
           </select>
-          {!branches && !failed && <span role="status" className="text-muted-foreground">Loading branches…</span>}
+          {!branches && !failed && <span role="status" className="text-muted-foreground"><T k="Loading branches…" /></span>}
         </label>
         {branch ? (
-          <p className="text-muted-foreground text-sm">Pull requests go to {defaultBranch}.</p>
+          <p className="text-muted-foreground text-sm"><T k="Pull requests go to {defaultBranch}." v={{ defaultBranch: defaultBranch }} /></p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm">
-              New branch name
+              <T k="New branch name" />
               <input
-                name="newBranch" placeholder="Automatic (plenum/…)" autoComplete="off" autoCapitalize="none"
+                name="newBranch" placeholder={tr("Automatic (plenum/…)")} autoComplete="off" autoCapitalize="none"
                 spellCheck={false} className={field}
               />
             </label>
             <label className="block text-sm">
-              Branch from
+              <T k="Branch from" />
               {/* Remounted when the list arrives, so the default stays selected. */}
               <select key={branches ? "all" : "default"} name="from" defaultValue={defaultBranch} className={field}>
                 {[defaultBranch, ...others].map((name) => <option key={name}>{name}</option>)}
@@ -156,7 +159,7 @@ function BranchForm(
           </div>
         )}
         {claude && <KindPicker />}
-        <Button type="submit" disabled={creating}>{creating ? "Cloning…" : "Create project"}</Button>
+        <Button type="submit" disabled={creating}>{creating ? <T k={"Cloning…"} /> : <T k={"Create project"} />}</Button>
       </form>
     </Card>
   );

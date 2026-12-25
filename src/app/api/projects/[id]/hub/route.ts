@@ -17,6 +17,7 @@ import { overall } from "@/lib/ui/hub";
 import { checkoutOf } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
 import { readOutput } from "@/sandbox/outputs";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/hub">;
 type Own = NonNullable<Awaited<ReturnType<typeof ownProject>>>;
@@ -150,7 +151,7 @@ export function POST(request: Request, context: Context) {
       if (!names(paths) || paths.length > 20) return invalid();
       // Read before anything is made, so that a missing file stops the release.
       const assets = paths.length ? await builtFiles(id, request, paths) : [];
-      if (!assets) return new Response("A file is gone, too large, or two have the same name.", { status: 409 });
+      if (!assets) return new Response(msg("A file is gone, too large, or two have the same name."), { status: 409 });
       const made = await publishRelease(releaseForge(own.project.forge, hub), {
         branch, head, version, tag, notes: text, prerelease: prerelease === true, updateFiles: updateFiles === true,
         assets,
@@ -196,7 +197,7 @@ export function POST(request: Request, context: Context) {
       await hubs.editItem(hub, number, { assignees: body.assignees }, isPull);
     } else if (action === "review") {
       if (!["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(body.event)) return invalid();
-      if (body.event !== "APPROVE" && !text.trim()) return new Response("Write what you think first.", { status: 400 });
+      if (body.event !== "APPROVE" && !text.trim()) return new Response(msg("Write what you think first."), { status: 400 });
       await hubs.reviewPull(hub, number, body.event, text);
       await audit(`Reviewed #${number}: ${body.event.toLowerCase().replace("_", " ")}`);
     } else if (action === "draft") {

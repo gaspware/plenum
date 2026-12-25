@@ -7,6 +7,7 @@ import { hasAccess } from "@/lib/auth/access";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { allowedLogins } from "@/lib/config";
 import { hashToken, newToken } from "@/lib/secret-token";
+import { msg } from "@/lib/i18n";
 
 export const MAX_TEST_LINKS = 2;
 export const MIN_LINK_PASSWORD = 8;
@@ -22,9 +23,9 @@ export async function createTestLink(
   db: Db, project: { id: string; userId: string; workspace: string }, password: string, hours: number, now = new Date(),
 ) {
   if (password.length < MIN_LINK_PASSWORD || password.length > 200) {
-    throw new TestLinkError(`The password needs at least ${MIN_LINK_PASSWORD} characters.`);
+    throw new TestLinkError(msg(`The password needs at least ${MIN_LINK_PASSWORD} characters.`));
   }
-  if (!(LINK_HOURS as readonly number[]).includes(hours)) throw new TestLinkError("Choose how long the link works.");
+  if (!(LINK_HOURS as readonly number[]).includes(hours)) throw new TestLinkError(msg("Choose how long the link works."));
   const passwordHash = await hashPassword(password);
   const token = newToken();
   await db.transaction(async (tx) => {
@@ -34,7 +35,7 @@ export async function createTestLink(
     const live = await tx.select({ id: testLinks.id }).from(testLinks)
       .innerJoin(projects, eq(projects.id, testLinks.projectId)).where(eq(projects.userId, project.userId));
     if (live.length >= MAX_TEST_LINKS) {
-      throw new TestLinkError(`You have ${MAX_TEST_LINKS} test links already. Revoke one first.`);
+      throw new TestLinkError(msg(`You have ${MAX_TEST_LINKS} test links already. Revoke one first.`));
     }
     await tx.insert(testLinks).values({
       projectId: project.id, workspace: project.workspace, passwordHash, tokenHash: hashToken(token),

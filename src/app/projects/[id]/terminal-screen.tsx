@@ -1,5 +1,7 @@
 "use client";
 
+import { msg } from "@/lib/i18n";
+import { T } from "@/lib/i18n/client";
 import "@xterm/xterm/css/xterm.css";
 
 import { FitAddon } from "@xterm/addon-fit";
@@ -27,13 +29,13 @@ const LIGHT: ITheme = {
 
 /** Keys a phone keyboard lacks. Arrows differ in full-screen programs. */
 const KEYS: [string, (application: boolean) => string, string][] = [
-  ["Esc", () => "\x1b", "Escape"],
+  [msg("Esc"), () => "\x1b", "Escape"],
   ["Tab", () => "\t", "Tab"],
-  ["Ctrl+C", () => "\x03", "Interrupt"],
-  ["↑", (app) => (app ? "\x1bOA" : "\x1b[A"), "Up"],
-  ["↓", (app) => (app ? "\x1bOB" : "\x1b[B"), "Down"],
-  ["←", (app) => (app ? "\x1bOD" : "\x1b[D"), "Left"],
-  ["→", (app) => (app ? "\x1bOC" : "\x1b[C"), "Right"],
+  ["Ctrl+C", () => "\x03", msg("Interrupt")],
+  ["↑", (app) => (app ? "\x1bOA" : "\x1b[A"), msg("Up")],
+  ["↓", (app) => (app ? "\x1bOB" : "\x1b[B"), msg("Down")],
+  ["←", (app) => (app ? "\x1bOD" : "\x1b[D"), msg("Left")],
+  ["→", (app) => (app ? "\x1bOC" : "\x1b[C"), msg("Right")],
 ];
 
 export type ScreenHandle = { focus: () => void; type: (text: string) => void };
@@ -163,7 +165,7 @@ export default function TerminalScreen({ url, handleRef, onEnd, watch = false }:
             onPointerDown={(e) => e.preventDefault()}
             onClick={() => terminal.current?.input(data(terminal.current.modes.applicationCursorKeysMode))}
           >
-            {label}
+            <T k={label} />
           </button>
         ))}
       </div>

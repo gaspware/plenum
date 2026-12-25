@@ -1,6 +1,9 @@
 import Link from "next/link";
+import { msg } from "@/lib/i18n";
 import { redirect } from "next/navigation";
 
+import { T } from "@/lib/i18n/client";
+import { getT } from "@/lib/i18n/server";
 import { AppHeader } from "@/components/app-header";
 import { LocalTime } from "@/components/local-time";
 import { Alert, Card, field, homeTabs, Page, Tabs } from "@/components/page";
@@ -16,9 +19,9 @@ import { Refresh } from "../backups/refresh";
 import { StartLater } from "./start-later";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Task board" };
+export const generateMetadata = async () => ({ title: (await getT())(msg("Task board")) });
 
-function Action({ action, id, label, children }: { action: string; id?: string; label?: string; children: string }) {
+function Action({ action, id, label, children }: { action: string; id?: string; label?: string; children: React.ReactNode }) {
   return (
     <form method="post" action="/api/board">
       {id && <input type="hidden" name="id" value={id} />}
@@ -28,6 +31,7 @@ function Action({ action, id, label, children }: { action: string; id?: string; 
 }
 
 export default async function TaskBoard({ searchParams }: PageProps<"/board">) {
+  const tr = await getT();
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const { error } = await searchParams;
@@ -40,36 +44,36 @@ export default async function TaskBoard({ searchParams }: PageProps<"/board">) {
   return (
     <>
       <AppHeader current="/" login={user.login} />
-      <Page title="Task board" intro="Queue up work. Plenum takes the tasks from the top, each on its own branch, within your budgets.">
-        <Tabs label="Your work" current="/board" links={homeTabs(inbox.length)} />
-        {typeof error === "string" && <Alert>{error}</Alert>}
-        {board.reason && <Alert>The queue is paused. {board.reason}</Alert>}
+      <Page title={tr("Task board")} intro={tr("Queue up work. Plenum takes the tasks from the top, each on its own branch, within your budgets.")}>
+        <Tabs label={tr("Your work")} current="/board" links={homeTabs(tr, inbox.length)} />
+        {typeof error === "string" && <Alert>{tr(error)}</Alert>}
+        {board.reason && <Alert><T k="The queue is paused. {reason}" v={{ reason: board.reason }} /></Alert>}
         {busy && <Refresh />}
         <Card className="space-y-3">
           <p role="status" className="text-sm">
-            {!board.running ? "The queue is off." : board.startsAt && board.startsAt > new Date()
-              ? <>Starts <LocalTime iso={board.startsAt.toISOString()} />.</> : "Plenum is working through the queue."}
+            {!board.running ? <T k={"The queue is off."} /> : board.startsAt && board.startsAt > new Date()
+              ? <><T k="Starts <0/>." c={[<LocalTime key="0" iso={board.startsAt.toISOString()} />]} /></> : <T k={"Plenum is working through the queue."} />}
           </p>
           <div className="flex flex-wrap items-end gap-3">
-            {board.running ? <Action action="pause">Pause</Action> : <Action action="start">Start now</Action>}
+            {board.running ? <Action action="pause"><T k="Pause" /></Action> : <Action action="start"><T k="Start now" /></Action>}
             <StartLater />
           </div>
         </Card>
         <section className="space-y-3">
-          <h2 className="font-semibold">Queue</h2>
-          {board.queued.length === 0 && <p className="text-muted-foreground text-sm">No tasks are queued.</p>}
+          <h2 className="font-semibold"><T k="Queue" /></h2>
+          {board.queued.length === 0 && <p className="text-muted-foreground text-sm"><T k="No tasks are queued." /></p>}
           <ol className="space-y-3">
             {board.queued.map((task, i) => (
               <li key={task.id}>
                 <Card className="space-y-2 text-sm">
                   <p className="text-muted-foreground wrap-anywhere">
-                    {i + 1}. {task.repository}{task.openPullRequest && " · opens a pull request"}
+                    {i + 1}. {task.repository}{task.openPullRequest && <T k={" · opens a pull request"} />}
                   </p>
                   <p className="wrap-anywhere whitespace-pre-wrap">{task.prompt}</p>
                   <div className="flex gap-2">
-                    {i > 0 && <Action action="up" id={task.id} label="Move up">↑</Action>}
-                    {i < board.queued.length - 1 && <Action action="down" id={task.id} label="Move down">↓</Action>}
-                    <Action action="remove" id={task.id}>Remove</Action>
+                    {i > 0 && <Action action="up" id={task.id} label={tr("Move up")}>↑</Action>}
+                    {i < board.queued.length - 1 && <Action action="down" id={task.id} label={tr("Move down")}>↓</Action>}
+                    <Action action="remove" id={task.id}><T k="Remove" /></Action>
                   </div>
                 </Card>
               </li>
@@ -81,30 +85,30 @@ export default async function TaskBoard({ searchParams }: PageProps<"/board">) {
             <form method="post" action="/api/board" className="space-y-3">
               <input type="hidden" name="action" value="add" />
               <label className="block text-sm">
-                Project
+                <T k="Project" />
                 <select name="projectId" className={field}>
                   {usable.map((p) => <option key={p.id} value={p.id}>{p.repository}</option>)}
                 </select>
               </label>
               <label className="block text-sm">
-                Task
+                <T k="Task" />
                 <textarea name="prompt" required rows={3} maxLength={MAX_TASK} className={field} />
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" name="openPullRequest" />
-                Push the branch and open a pull request when done
+                <T k="Push the branch and open a pull request when done" />
               </label>
-              <Button type="submit">Add to queue</Button>
+              <Button type="submit"><T k="Add to queue" /></Button>
             </form>
           </Card>
         ) : (
-          <Card className="text-sm"><Link className="underline" href="/projects/new">Create a project</Link> to queue tasks.</Card>
+          <Card className="text-sm"><T k="<0>Create a project</0> to queue tasks." c={[<Link key="0" className="underline" href="/projects/new" />]} /></Card>
         )}
         {board.started.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="font-semibold">Started</h2>
-              <Action action="clear">Clear finished</Action>
+              <h2 className="font-semibold"><T k="Started" /></h2>
+              <Action action="clear"><T k="Clear finished" /></Action>
             </div>
             <ul className="space-y-3">
               {board.started.map((task) => (
@@ -115,9 +119,9 @@ export default async function TaskBoard({ searchParams }: PageProps<"/board">) {
                     {task.reason && <p>{task.reason}</p>}
                     <p className="flex gap-3">
                       {task.conversationId && (
-                        <Link className="underline" href={`/projects/${task.projectId}?conversation=${task.conversationId}`}>Open</Link>
+                        <Link className="underline" href={`/projects/${task.projectId}?conversation=${task.conversationId}`}><T k="Open" /></Link>
                       )}
-                      {task.pullRequest && <a className="underline" href={task.pullRequest}>Pull request</a>}
+                      {task.pullRequest && <a className="underline" href={task.pullRequest}><T k="Pull request" /></a>}
                     </p>
                   </Card>
                 </li>

@@ -16,6 +16,7 @@ import { listAlerts } from "@/lib/security/alerts";
 import { startFix } from "@/lib/security/fix";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/github">) {
   const own = await ownCheckout((await params).id, request);
@@ -39,10 +40,10 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     return new Response("Confirmation required", { status: 400 });
   }
   if (action === "pull-request" && (!title || title.length > 256 || description.length > 60_000)) {
-    return new Response("Invalid title or description", { status: 400 });
+    return new Response(msg("Invalid title or description"), { status: 400 });
   }
   if (["update", "push", "fresh"].includes(action) && isRunActive(project.workspace)) {
-    return new Response("Wait for the run to finish, or stop it.", { status: 409 });
+    return new Response(msg("Wait for the run to finish, or stop it."), { status: 409 });
   }
 
   if (extra && ["start", "issues", "fix-alert"].includes(action)) {
@@ -71,7 +72,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
       const token = await getUserToken(db, user.id, forge.github);
       // Read again: what the agents are told never comes from the browser.
       const alert = (await listAlerts({ token, repository: project.repository })).find((a) => a.id === body.alert);
-      if (!alert) return new Response("That alert is no longer open.", { status: 409 });
+      if (!alert) return new Response(msg("That alert is no longer open."), { status: 409 });
       return Response.json(await startFix(deps, project, alert), { status: 202 });
     }
     if (action === "status") return Response.json(await branchStatus(deps, project, body.fetch !== false));

@@ -1,5 +1,6 @@
 /** What a schedule may hold. Safe to import in the browser. */
 import { isTime, isTimeZone } from "@/lib/schedule/time";
+import { msg } from "@/lib/i18n";
 
 export const MAX_SCHEDULES = 20;
 export const MAX_NAME = 80;
@@ -26,7 +27,7 @@ export const STATUS_LABELS: Record<RunStatus, string> = {
 };
 
 export const WRITE_TESTS = {
-  label: "Write missing tests",
+  label: msg("Write missing tests"),
   name: "Write missing tests",
   prompt: "Find important code that no test covers, using the project's coverage tool if it has one. Add tests " +
     "for it in the style of the existing tests, and run them. Change test files only. Never delete or skip a test. " +
@@ -37,13 +38,13 @@ export const WRITE_TESTS = {
 export const TEMPLATES: { label: string; name: string; prompt: string; testsOnly?: boolean }[] = [
   WRITE_TESTS,
   {
-    label: "Update dependencies",
+    label: msg("Update dependencies"),
     name: "Update dependencies",
     prompt: "Update the project's dependencies to their latest compatible versions. Keep major upgrades out. " +
       "Run the tests afterwards and fix what the updates broke. List what changed.",
   },
   {
-    label: "Fix failing tests",
+    label: msg("Fix failing tests"),
     name: "Fix failing tests",
     prompt: "Run the tests. If any fail, fix the cause in the code. Do not skip or disable tests. " +
       "If they all pass, change nothing.",

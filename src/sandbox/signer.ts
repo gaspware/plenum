@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 
 import { androidConfig, sandboxConfig } from "./config";
 import { Docker } from "./docker";
+import { msg } from "@/lib/i18n";
 
 export type Keystore = { data: Buffer; storePassword: string; keyPassword: string; alias: string };
 export class SigningError extends Error {}
@@ -23,7 +24,7 @@ jarsigner -keystore ks -storepass:file sp -keypass:file kp -sigalg SHA256withRSA
 type Run = (command: string[], stdin?: Buffer, maxOutputBytes?: number) => Promise<Buffer>;
 
 async function inSigner<T>(task: (run: Run, put: (name: string, data: Buffer) => Promise<unknown>) => Promise<T>) {
-  if (!androidConfig().enabled) throw new SigningError("Android builds are not turned on for this server.");
+  if (!androidConfig().enabled) throw new SigningError(msg("Android builds are not turned on for this server."));
   const config = sandboxConfig();
   const docker = new Docker(config.dockerHost);
   const name = `plenum-sign-${randomUUID()}`;
@@ -43,7 +44,7 @@ async function inSigner<T>(task: (run: Run, put: (name: string, data: Buffer) =>
         { stdin, maxOutputBytes, signal: AbortSignal.timeout(300_000) });
       // The tools' messages name files and aliases, never passwords.
       if (result.exitCode !== 0) throw new SigningError(result.stderr.toString().slice(-500) || "Signing failed.");
-      if (result.truncated) throw new SigningError("The file is too large.");
+      if (result.truncated) throw new SigningError(msg("The file is too large."));
       return result.stdout;
     };
     // The stream does not pass on an end of input, so the length says when to stop.

@@ -1,6 +1,9 @@
 import { eq } from "drizzle-orm";
+import { msg } from "@/lib/i18n";
 import { redirect } from "next/navigation";
 
+import { T } from "@/lib/i18n/client";
+import { getT } from "@/lib/i18n/server";
 import { AppHeader } from "@/components/app-header";
 import { Alert, Card, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -14,9 +17,10 @@ import { EmailStatus } from "./email-status";
 import { Security } from "./security";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Sign-in and security" };
+export const generateMetadata = async () => ({ title: (await getT())(msg("Sign-in and security")) });
 
 export default async function SecurityPage({ searchParams }: PageProps<"/settings/security">) {
+  const tr = await getT();
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const { error, confirm } = await searchParams;
@@ -24,12 +28,12 @@ export default async function SecurityPage({ searchParams }: PageProps<"/setting
   return (
     <>
       <AppHeader current="/settings" login={user.login} />
-      <Page title="Sign-in and security" back={{ href: "/settings", label: "Settings" }}>
-        {error === "github" && <Alert>That GitHub account is connected to another Plenum account, or you already have one.</Alert>}
+      <Page title={tr("Sign-in and security")} back={{ href: "/settings", label: tr("Settings") }}>
+        {error === "github" && <Alert><T k="That GitHub account is connected to another Plenum account, or you already have one." /></Alert>}
         {githubSignIn() && (
           <Card className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span><span className="font-medium">GitHub</span> <span className="text-muted-foreground">{user.githubId === null ? "Not connected" : user.login}</span></span>
-            {user.githubId === null && <Button asChild size="sm"><a href="/api/auth/login">Connect</a></Button>}
+            <span><span className="font-medium"><T k="GitHub" /></span> <span className="text-muted-foreground">{user.githubId === null ? <T k={"Not connected"} /> : user.login}</span></span>
+            {user.githubId === null && <Button asChild size="sm"><a href="/api/auth/login"><T k="Connect" /></a></Button>}
           </Card>
         )}
         {user.email && (

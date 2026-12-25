@@ -4,6 +4,7 @@ import { ownCheckout } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 import { SandboxLimitError } from "@/sandbox/limit";
 import { listOutputs, openOutput } from "@/sandbox/outputs";
+import { msg } from "@/lib/i18n";
 
 /** Without `path`, what there is to download. With it, that file, or that folder as a .tar.gz. */
 export async function GET(request: Request, { params }: RouteContext<"/api/projects/[id]/outputs">) {
@@ -27,6 +28,6 @@ export async function GET(request: Request, { params }: RouteContext<"/api/proje
   } catch (error) {
     if (error instanceof SandboxLimitError) return new Response(error.message, { status: 503 });
     console.error("Could not read the outputs:", error);
-    return new Response("Could not read the outputs.", { status: 500 });
+    return new Response(msg("Could not read the outputs."), { status: 500 });
   }
 }

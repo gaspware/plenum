@@ -2,6 +2,7 @@ import { listFiles } from "@/lib/files";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { ConflictError, Sandboxes, type TreeOp } from "@/sandbox";
 import { SandboxLimitError } from "@/sandbox/limit";
+import { msg } from "@/lib/i18n";
 
 export async function GET(request: Request, { params }: RouteContext<"/api/projects/[id]/files">) {
   const own = await ownCheckout((await params).id, request, "editor");
@@ -13,7 +14,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/proje
   } catch (error) {
     if (error instanceof SandboxLimitError) return new Response(error.message, { status: 503 });
     console.error("Could not list files:", error);
-    return new Response("Could not list the files.", { status: 500 });
+    return new Response(msg("Could not list the files."), { status: 500 });
   }
 }
 

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import type { ChatState, Entry } from "@/lib/claude/chat";
 import { FILES_CHANGED } from "@/lib/files/signals";
@@ -22,6 +23,7 @@ const STYLES: Record<Entry["kind"], string> = {
 
 /** The chat view on Claude Code, signed in with the user's own account. */
 export function ClaudeChat({ projectId, scope }: { projectId: string; scope: string }) {
+  const tr = useT();
   const url = scoped(`/api/projects/${projectId}/claude`, scope);
   const [chat, setChat] = useState<ChatState>();
   const [draft, setDraft] = useState("");
@@ -34,8 +36,8 @@ export function ClaudeChat({ projectId, scope }: { projectId: string; scope: str
   const load = useCallback(async () => {
     const response = await fetch(url).catch(() => null);
     if (response?.ok) setChat((await response.json()) as ChatState);
-    else setMessage(await problem(response, "Could not reach Claude Code"));
-  }, [url]);
+    else setMessage(await problem(response, tr("Could not reach Claude Code")));
+  }, [url, tr]);
 
   useEffect(() => {
     const first = setTimeout(load, 0);
@@ -60,7 +62,7 @@ export function ClaudeChat({ projectId, scope }: { projectId: string; scope: str
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     }).catch(() => null);
     if (!response?.ok) {
-      setMessage(await problem(response, "That did not work"));
+      setMessage(await problem(response, tr("That did not work")));
       return false;
     }
     setChat((await response.json()) as ChatState);
@@ -78,8 +80,7 @@ export function ClaudeChat({ projectId, scope }: { projectId: string; scope: str
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto text-sm" aria-live="polite">
         {chat && !chat.entries.length && (
           <p className="text-muted-foreground">
-            Claude Code, on your own account. It asks before it changes files or runs commands. Plenum’s budgets and usage page do not
-            count it.
+            <T k="Claude Code, on your own account. It asks before it changes files or runs commands. Plenum’s budgets and usage page do not count it." />
           </p>
         )}
         {chat?.entries.map((entry, i) => (
@@ -89,18 +90,18 @@ export function ClaudeChat({ projectId, scope }: { projectId: string; scope: str
           </div>
         ))}
         {chat?.questions.map((question) => (
-          <div key={question.id} role="group" aria-label={`Allow ${question.tool}?`} className="rounded-md border-2 p-3">
-            <p className="font-semibold">Allow {question.tool}?</p>
+          <div key={question.id} role="group" aria-label={tr("Allow {tool}?", { tool: question.tool })} className="rounded-md border-2 p-3">
+            <p className="font-semibold"><T k="Allow {tool}?" v={{ tool: question.tool }} /></p>
             <pre className="my-2 max-h-48 overflow-auto text-xs whitespace-pre-wrap">{question.detail}</pre>
             <div className="flex gap-2">
-              <Button type="button" size="sm" onClick={() => void post({ question: question.id, allow: true })}>Allow</Button>
+              <Button type="button" size="sm" onClick={() => void post({ question: question.id, allow: true })}><T k="Allow" /></Button>
               <Button type="button" size="sm" variant="outline" onClick={() => void post({ question: question.id, allow: false })}>
-                Deny
+                <T k="Deny" />
               </Button>
             </div>
           </div>
         ))}
-        {running && !chat?.questions.length && <p role="status" className="text-muted-foreground">Working…</p>}
+        {running && !chat?.questions.length && <p role="status" className="text-muted-foreground"><T k="Working…" /></p>}
         <div ref={end} />
       </div>
       {message && <p role="alert" className="text-sm">{message}</p>}
@@ -111,10 +112,10 @@ export function ClaudeChat({ projectId, scope }: { projectId: string; scope: str
       )}
       <div className="flex gap-2">
         <Button type="button" variant="ghost" size="sm" aria-pressed={signIn} onClick={() => setSignIn(!signIn)}>
-          {signIn ? "Close sign-in" : "Sign in"}
+          {signIn ? <T k={"Close sign-in"} /> : <T k={"Sign in"} />}
         </Button>
         <Button type="button" variant="ghost" size="sm" disabled={running || !chat?.entries.length} onClick={() => void post({ reset: true })}>
-          New conversation
+          <T k="New conversation" />
         </Button>
       </div>
       <form
@@ -125,7 +126,7 @@ export function ClaudeChat({ projectId, scope }: { projectId: string; scope: str
         }}
       >
         <textarea
-          aria-label="Message to Claude Code" placeholder="Message Claude Code" rows={3} value={draft}
+          aria-label={tr("Message to Claude Code")} placeholder={tr("Message Claude Code")} rows={3} value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -137,9 +138,9 @@ export function ClaudeChat({ projectId, scope }: { projectId: string; scope: str
         />
         <VoiceButton onText={(text) => setDraft((now) => (now.trim() ? `${now.trimEnd()} ${text}` : text))} onError={setMessage} />
         {running ? (
-          <Button type="button" variant="outline" onClick={() => void fetch(url, { method: "DELETE" }).then(load)}>Stop</Button>
+          <Button type="button" variant="outline" onClick={() => void fetch(url, { method: "DELETE" }).then(load)}><T k="Stop" /></Button>
         ) : (
-          <Button type="submit" disabled={!draft.trim()}>Send</Button>
+          <Button type="submit" disabled={!draft.trim()}><T k="Send" /></Button>
         )}
       </form>
     </div>

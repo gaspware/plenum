@@ -7,9 +7,10 @@ import { normalizeEmail, verifyPassword } from "@/lib/auth/password";
 import { clientAddress, mayTry } from "@/lib/auth/rate-limit";
 import { firstFactor } from "@/lib/auth/sign-in";
 import { appUrl, missingSignInConfig } from "@/lib/config";
+import { msg } from "@/lib/i18n";
 
 export async function POST(request: Request) {
-  if (missingSignInConfig().length > 0) return new Response("Sign-in is not configured", { status: 503 });
+  if (missingSignInConfig().length > 0) return new Response(msg("Sign-in is not configured"), { status: 503 });
   const form = await request.formData();
   const email = normalizeEmail(form.get("email"));
   const fail = (error: string) => NextResponse.redirect(appUrl(`/?error=${error}`), 303);

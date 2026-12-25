@@ -33,6 +33,8 @@ export const users = pgTable("users", {
   email: text().unique(),
   /** When someone showed, or the owner said, that `email` is this person's. Sign-in does not depend on it. */
   emailVerifiedAt: timestamp({ withTimezone: true }),
+  /** The interface language. Null follows the browser. */
+  locale: text(),
   passwordHash: text(),
   /** Encrypted. Asked for at sign-in once `totpEnabledAt` is set. */
   totpSecret: text(),

@@ -12,6 +12,7 @@ import { cloneUrl, isOtherForge } from "@/lib/forges/config";
 import { withForge } from "@/lib/forges";
 import { proofSection } from "@/lib/runs/proof";
 import { FETCH_SCRIPT, PUSH_SCRIPT, runGit } from "@/sandbox/clone";
+import { msg } from "@/lib/i18n";
 
 export type PublishDeps = {
   db: Db;
@@ -40,7 +41,7 @@ async function onGitHub<T>(
   try {
     const repository = (await listRepositories({ db, github, app }, project.userId))
       .find((r) => r.fullName === project.repository);
-    if (!repository) throw new ChangesError(`You or Plenum no longer have access to ${project.repository}.`);
+    if (!repository) throw new ChangesError(msg(`You or Plenum no longer have access to ${project.repository}.`));
     return await task(repository, await getUserToken(db, project.userId, github));
   } catch (error) {
     if (error instanceof GitHubRequestError) throw new ChangesError(error.message);
@@ -168,19 +169,19 @@ export function startFresh(deps: PublishDeps, project: Project) {
   const { app } = withForge(deps, project.forge, project.userId);
   return onGitHub(deps, project, async (repository, userToken) => {
     if (project.workingBranch === repository.defaultBranch || project.workingBranch === project.baseBranch) {
-      throw new ChangesError(`Plenum does not reset ${project.workingBranch}.`);
+      throw new ChangesError(msg(`Plenum does not reset ${project.workingBranch}.`));
     }
     const [pullRequest, remote] = await Promise.all([
       app.findPullRequest(userToken, project.repository, project.workingBranch),
       app.branchHead(userToken, project.repository, project.workingBranch),
     ]);
-    if (pullRequest?.state !== "merged") throw new ChangesError("The pull request is not merged.");
+    if (pullRequest?.state !== "merged") throw new ChangesError(msg("The pull request is not merged."));
     await onWorkingBranch(deps.sandbox, project, async () => {
       if (await output(deps, project, "status", "--porcelain")) {
-        throw new ChangesError("Commit or discard your changes first.");
+        throw new ChangesError(msg("Commit or discard your changes first."));
       }
       if ((await output(deps, project, "rev-parse", "HEAD")) !== pullRequest.sha) {
-        throw new ChangesError("The branch has commits that were not merged. Push them and open a new pull request.");
+        throw new ChangesError(msg("The branch has commits that were not merged. Push them and open a new pull request."));
       }
       await fetchBase(deps, project, repository);
       await output(deps, project, "reset", "--quiet", "--hard", baseRef(project));
@@ -202,9 +203,9 @@ export function updateBranch(
   return onGitHub(deps, project, (repository) =>
     onWorkingBranch(deps.sandbox, project, async () => {
       const dirty = await output(deps, project, "status", "--porcelain");
-      if (keepConflicts && dirty) throw new ChangesError("Commit or discard your changes first.");
+      if (keepConflicts && dirty) throw new ChangesError(msg("Commit or discard your changes first."));
       if (!confirmed && dirty) {
-        throw new ChangesError("There are uncommitted changes. Confirm the update.");
+        throw new ChangesError(msg("There are uncommitted changes. Confirm the update."));
       }
       await fetchBase(deps, project, repository);
       const merge = await deps.sandbox.exec(project.workspace ?? project.id, [
@@ -228,7 +229,7 @@ export function pushBranch(deps: PublishDeps, project: Project, attempt = 0) {
   const { app } = withForge(deps, project.forge, project.userId);
   return onGitHub(deps, project, (repository) => {
     if (project.workingBranch === repository.defaultBranch) {
-      throw new ChangesError(`Plenum does not push to ${repository.defaultBranch}, the default branch.`);
+      throw new ChangesError(msg(`Plenum does not push to ${repository.defaultBranch}, the default branch.`));
     }
     return onWorkingBranch(deps.sandbox, project, async () => {
       const head = await output(deps, project, "rev-parse", "HEAD");
@@ -236,7 +237,7 @@ export function pushBranch(deps: PublishDeps, project: Project, attempt = 0) {
         ...GIT, "rev-list", "--count", `${baseRef(project)}..HEAD`,
       ]);
       if (ahead.exitCode === 0 && ahead.stdout.toString().trim() === "0") {
-        throw new ChangesError("There is nothing to push yet. Commit your changes first.");
+        throw new ChangesError(msg("There is nothing to push yet. Commit your changes first."));
       }
       // Recorded first: CI can report before the push returns.
       if (!project.extra) await recordCommit(deps.db, project, head, attempt);
@@ -292,9 +293,9 @@ export function openPullRequest(deps: PublishDeps, project: Project, title: stri
     }).catch((error) => {
       if (!(error instanceof GitHubRequestError)) throw error;
       if (/No commits between|head.*invalid|Validation Failed/i.test(error.message)) {
-        throw new ChangesError(`GitHub has nothing to compare with ${project.baseBranch}. Commit and push your changes first.`);
+        throw new ChangesError(msg(`GitHub has nothing to compare with ${project.baseBranch}. Commit and push your changes first.`));
       }
-      if (/already exists/i.test(error.message)) throw new ChangesError("This branch already has an open pull request.");
+      if (/already exists/i.test(error.message)) throw new ChangesError(msg("This branch already has an open pull request."));
       throw error;
     });
     if (!project.extra) await deps.db.update(agentCommits).set({ pullRequest })

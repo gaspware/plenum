@@ -5,6 +5,7 @@ import type { FileChange, ReleaseForge } from "./forges";
 import {
   addToChangelog, bump, commitNotes, isVersion, latestTag, setVersion, suggestedBump, unreleasedNotes, VERSION_FILES,
 } from "./rules";
+import { msg } from "@/lib/i18n";
 
 const CHANGELOG = "CHANGELOG.md";
 
@@ -36,10 +37,10 @@ export type Publish = {
 
 export async function publishRelease(forge: ReleaseForge, input: Publish, date = new Date().toISOString().slice(0, 10)) {
   const { branch, head, version, tag, notes, prerelease, updateFiles } = input;
-  if (!isVersion(version)) throw new GitHubRequestError("Write the version as 1.2.3.");
-  if (tag !== version && tag !== `v${version}`) throw new GitHubRequestError("The tag does not match the version.");
-  if ((await forge.tags()).includes(tag)) throw new GitHubRequestError(`The tag ${tag} already exists.`);
-  if ((await forge.head(branch)) !== head) throw new GitHubRequestError("The branch has new commits. Check the release again.");
+  if (!isVersion(version)) throw new GitHubRequestError(msg("Write the version as 1.2.3."));
+  if (tag !== version && tag !== `v${version}`) throw new GitHubRequestError(msg("The tag does not match the version."));
+  if ((await forge.tags()).includes(tag)) throw new GitHubRequestError(msg(`The tag ${tag} already exists.`));
+  if ((await forge.head(branch)) !== head) throw new GitHubRequestError(msg("The branch has new commits. Check the release again."));
 
   let sha = head;
   if (updateFiles) {

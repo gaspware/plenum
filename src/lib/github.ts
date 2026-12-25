@@ -1,3 +1,4 @@
+import { msg } from "@/lib/i18n";
 export type UserTokens = {
   accessToken: string;
   refreshToken: string;
@@ -27,12 +28,12 @@ async function requestTokens(params: Record<string, string>): Promise<UserTokens
       ...params,
     }),
   });
-  if (!response.ok) throw new Error(`GitHub token request failed: ${response.status}`);
+  if (!response.ok) throw new Error(msg(`GitHub token request failed: ${response.status}`));
   // OAuth errors arrive with status 200.
   const body = await response.json();
-  if (body.error) throw new GitHubAuthError(`GitHub refused the token request: ${body.error}`);
+  if (body.error) throw new GitHubAuthError(msg(`GitHub refused the token request: ${body.error}`));
   if (!body.access_token || !body.refresh_token) {
-    throw new GitHubAuthError("The GitHub App must have expiring user tokens enabled");
+    throw new GitHubAuthError(msg("The GitHub App must have expiring user tokens enabled"));
   }
   const inSeconds = (seconds: number) => new Date(Date.now() + seconds * 1000);
   return {
@@ -55,8 +56,8 @@ export const github: GitHubClient = {
         "User-Agent": "Plenum",
       },
     });
-    if (response.status === 401) throw new GitHubAuthError("GitHub rejected the user token");
-    if (!response.ok) throw new Error(`GitHub user request failed: ${response.status}`);
+    if (response.status === 401) throw new GitHubAuthError(msg("GitHub rejected the user token"));
+    if (!response.ok) throw new Error(msg(`GitHub user request failed: ${response.status}`));
     const { id, login, name, email } = await response.json();
     return { id, login, name, email };
   },

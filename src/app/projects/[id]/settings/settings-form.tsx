@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 
+import { T } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 
 /** Keeps Save in view, says when something is unsaved, and warns before it is lost. */
@@ -25,8 +26,8 @@ export function SettingsForm({ action, children }: { action: string; children: R
     >
       {children}
       <div data-savebar className="bg-background sticky bottom-0 z-10 flex items-center gap-3 border-t py-3">
-        <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
-        {dirty && !saving && <span role="status" className="text-muted-foreground text-sm">Unsaved changes</span>}
+        <Button type="submit" disabled={saving}>{saving ? <T k={"Saving…"} /> : <T k={"Save"} />}</Button>
+        {dirty && !saving && <span role="status" className="text-muted-foreground text-sm"><T k="Unsaved changes" /></span>}
       </div>
     </form>
   );

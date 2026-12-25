@@ -8,6 +8,7 @@ import { Sandboxes } from "@/sandbox";
 import { SandboxLimitError } from "@/sandbox/limit";
 import { readOutput } from "@/sandbox/outputs";
 import { PathError } from "@/sandbox/paths";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/packages">;
 
@@ -55,7 +56,7 @@ export async function POST(request: Request, { params }: Context) {
 
     // The file the user confirmed, not one an agent has built since.
     if (body.confirmed !== true || body.sha256 !== found.sha256) {
-      return new Response("The file changed. Look at it again.", { status: 409 });
+      return new Response(msg("The file changed. Look at it again."), { status: 409 });
     }
     const token = await readToken(db, project.id, registry);
     if (!token) return invalid("Save a token for this registry first.");

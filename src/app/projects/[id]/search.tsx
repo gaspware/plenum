@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 
+import { msg } from "@/lib/i18n";
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
 import type { FileMatches, Match, ReplaceResult, SearchResult } from "@/lib/files/search";
@@ -15,9 +17,9 @@ const DEBOUNCE_MS = 350;
 const MAX_REPLACE_FILES = 200;
 
 const TOGGLES = [
-  ["matchCase", "Aa", "Match case"],
-  ["wholeWord", "ab", "Whole word"],
-  ["regex", ".*", "Regular expression"],
+  ["matchCase", "Aa", msg("Match case")],
+  ["wholeWord", "ab", msg("Whole word")],
+  ["regex", ".*", msg("Regular expression")],
 ] as const;
 
 type Options = { query: string; regex: boolean; matchCase: boolean; wholeWord: boolean; include: string; exclude: string };
@@ -35,6 +37,7 @@ type Props = {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : word.endsWith("ch") ? "es" : "s"}`;
 
 export function SearchPanel({ projectId, scope, tabs, inputRef, onReveal }: Props) {
+  const tr = useT();
   const url = scoped(`/api/projects/${projectId}/search`, scope);
   const [options, setOptions] = useState(EMPTY);
   const [replacement, setReplacement] = useState("");
@@ -66,10 +69,10 @@ export function SearchPanel({ projectId, scope, tabs, inputRef, onReveal }: Prop
       setError("");
     } else {
       setResult(undefined);
-      setError(await problem(response, "The search failed"));
+      setError(await problem(response, tr("The search failed")));
     }
     setBusy("");
-  }, [url]);
+  }, [url, tr]);
 
   useEffect(() => {
     const timer = setTimeout(() => void search(options), DEBOUNCE_MS);
@@ -95,8 +98,8 @@ export function SearchPanel({ projectId, scope, tabs, inputRef, onReveal }: Prop
 
   async function replace() {
     if (!result) return;
-    const unlisted = result.truncated ? "\n\nThere are more matches than listed. Only the listed files change, in full." : "";
-    if (!window.confirm(`Replace in ${plural(chosen.length, "file")}? You can review the result under Changes.${unlisted}`)) return;
+    const unlisted = result.truncated ? tr("\n\nThere are more matches than listed. Only the listed files change, in full.") : "";
+    if (!window.confirm(tr("Replace in {a0}? You can review the result under Changes.{unlisted}", { a0: plural(chosen.length, "file"), unlisted: unlisted }))) return;
     setBusy("replace");
     const response = await fetch(url, {
       method: "POST",
@@ -104,12 +107,12 @@ export function SearchPanel({ projectId, scope, tabs, inputRef, onReveal }: Prop
       body: JSON.stringify({ ...result.options, replacement, files: chosen.map(({ path, version }) => ({ path, version })) }),
     }).catch(() => null);
     if (!response?.ok) {
-      setError(await problem(response, "The replace failed"));
+      setError(await problem(response, tr("The replace failed")));
       return setBusy("");
     }
     const { replaced, failed } = (await response.json()) as ReplaceResult;
     setDone([
-      `Replaced in ${plural(replaced.length, "file")}.`,
+      tr("Replaced in {a0}.", { a0: plural(replaced.length, "file") }),
       ...failed.map((f) => `${f.path}: ${f.reason}`),
     ].join("\n"));
     window.dispatchEvent(new Event(FILES_CHANGED));
@@ -122,13 +125,13 @@ export function SearchPanel({ projectId, scope, tabs, inputRef, onReveal }: Prop
     <div className="flex min-h-0 flex-1 flex-col gap-2 text-sm">
       <form onSubmit={submit} className="flex flex-col gap-1">
         <input
-          ref={inputRef} aria-label="Search" placeholder="Search in files" value={options.query}
+          ref={inputRef} aria-label={tr("Search")} placeholder={tr("Search in files")} value={options.query}
           onChange={(e) => change({ query: e.target.value })} autoComplete="off" spellCheck={false} className={field}
         />
         <div className="flex items-center gap-1">
           {TOGGLES.map(([key, label, name]) => (
             <button
-              key={key} type="button" aria-label={name} title={name} aria-pressed={options[key]}
+              key={key} type="button" aria-label={tr(name)} title={tr(name)} aria-pressed={options[key]}
               onClick={() => change({ [key]: !options[key] })}
               className="aria-pressed:bg-muted aria-pressed:border-foreground min-w-8 rounded border px-1 font-mono text-xs"
             >
@@ -139,42 +142,42 @@ export function SearchPanel({ projectId, scope, tabs, inputRef, onReveal }: Prop
             type="button" aria-expanded={replacing} onClick={() => setReplacing(!replacing)}
             className="text-muted-foreground ml-auto underline"
           >
-            Replace
+            <T k="Replace" />
           </button>
         </div>
         {replacing && (
           <input
-            aria-label="Replace with" placeholder={options.regex ? "Replace with ($1 for groups)" : "Replace with"}
+            aria-label={tr("Replace with")} placeholder={options.regex ? tr("Replace with ($1 for groups)") : tr("Replace with")}
             value={replacement} onChange={(e) => setReplacement(e.target.value)} autoComplete="off" spellCheck={false}
             className={field}
           />
         )}
         <details>
-          <summary className="text-muted-foreground cursor-pointer">Which files</summary>
+          <summary className="text-muted-foreground cursor-pointer"><T k="Which files" /></summary>
           <input
-            aria-label="Include files" placeholder="Include, e.g. src/**, *.ts" value={options.include}
+            aria-label={tr("Include files")} placeholder={tr("Include, e.g. src/**, *.ts")} value={options.include}
             onChange={(e) => change({ include: e.target.value })} spellCheck={false} className={`${field} mt-1`}
           />
           <input
-            aria-label="Exclude files" placeholder="Exclude, e.g. *.test.ts" value={options.exclude}
+            aria-label={tr("Exclude files")} placeholder={tr("Exclude, e.g. *.test.ts")} value={options.exclude}
             onChange={(e) => change({ exclude: e.target.value })} spellCheck={false} className={`${field} mt-1`}
           />
         </details>
         {/* Enter searches at once. */}
         <button type="submit" hidden />
       </form>
-      {error && <p role="alert" className="text-destructive break-words whitespace-pre-wrap">{error}</p>}
+      {error && <p role="alert" className="text-destructive break-words whitespace-pre-wrap">{tr(error)}</p>}
       {done && <p role="status" className="break-words whitespace-pre-wrap">{done}</p>}
-      {busy && <p className="text-muted-foreground">{busy === "search" ? "Searching…" : "Replacing…"}</p>}
+      {busy && <p className="text-muted-foreground">{busy === "search" ? <T k={"Searching…"} /> : <T k={"Replacing…"} />}</p>}
       {result && !busy && (
         <div className="flex flex-wrap items-center gap-2">
           <p role="status" className="text-muted-foreground mr-auto">
-            {files.length ? `${plural(count(files), "match")} in ${plural(files.length, "file")}` : "No matches."}
-            {result.truncated && " (more not shown)"}
+            {files.length ? tr("{a0} in {a1}", { a0: plural(count(files), "match"), a1: plural(files.length, "file") }) : <T k={"No matches."} />}
+            {result.truncated && <T k={" (more not shown)"} />}
           </p>
           {replacing && files.length > 0 && (
             <Button type="button" size="sm" disabled={!chosen.length || stale} onClick={() => void replace()}>
-              Replace in {plural(chosen.length, "file")}
+              <T k="Replace in {a0}" v={{ a0: plural(chosen.length, "file") }} />
             </Button>
           )}
         </div>
@@ -187,8 +190,8 @@ export function SearchPanel({ projectId, scope, tabs, inputRef, onReveal }: Prop
               <div className="flex items-center gap-1">
                 {replacing && (
                   <input
-                    type="checkbox" aria-label={`Replace in ${file.path}`} disabled={unsaved}
-                    title={unsaved ? "Save this file to include it" : undefined}
+                    type="checkbox" aria-label={tr("Replace in {path}", { path: file.path })} disabled={unsaved}
+                    title={unsaved ? tr("Save this file to include it") : undefined}
                     checked={!unsaved && !left.has(file.path)}
                     onChange={(e) => {
                       const next = new Set(left);
@@ -202,7 +205,7 @@ export function SearchPanel({ projectId, scope, tabs, inputRef, onReveal }: Prop
                   {file.path.slice(file.path.lastIndexOf("/") + 1)}
                   <span className="text-muted-foreground ml-2 text-xs font-normal">
                     {file.path.slice(0, Math.max(0, file.path.lastIndexOf("/")))}
-                    {unsaved && " · unsaved"}
+                    {unsaved && <T k={" · unsaved"} />}
                   </span>
                 </span>
                 <span className="bg-muted rounded px-1.5 text-xs">{file.matches.length}</span>
@@ -226,9 +229,10 @@ export function SearchPanel({ projectId, scope, tabs, inputRef, onReveal }: Prop
 }
 
 function MatchRow({ match, replacement, onClick }: { match: Match; replacement?: string; onClick: () => void }) {
+  const tr = useT();
   const { line, preview, start, end } = match;
   return (
-    <button type="button" onClick={onClick} title={`Line ${line}`} className="hover:bg-muted block w-full truncate rounded px-2 text-left font-mono text-xs whitespace-pre">
+    <button type="button" onClick={onClick} title={tr("Line {line}", { line: line })} className="hover:bg-muted block w-full truncate rounded px-2 text-left font-mono text-xs whitespace-pre">
       {preview.slice(0, start).trimStart()}
       <mark className={`bg-yellow-200 text-black dark:bg-yellow-700 dark:text-white ${replacement ? "line-through" : ""}`}>
         {preview.slice(start, end)}

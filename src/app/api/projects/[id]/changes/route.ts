@@ -10,6 +10,7 @@ import { isRunActive } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { markDropped } from "@/lib/scorecard";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/changes">;
 type Own = NonNullable<Awaited<ReturnType<typeof ownCheckout>>>;
@@ -41,7 +42,7 @@ function paths(body: { paths?: unknown } | null) {
   return Array.isArray(list) && list.length && list.every((path) => typeof path === "string") ? (list as string[]) : undefined;
 }
 
-const busy = () => new Response("Wait for the run to finish, or stop it.", { status: 409 });
+const busy = () => new Response(msg("Wait for the run to finish, or stop it."), { status: 409 });
 
 export function GET(request: Request, context: Context) {
   return handle(request, context, async ({ project, sandbox }) => {

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { T } from "@/lib/i18n/client";
 import { field } from "@/components/page";
 import { Button } from "@/components/ui/button";
 
@@ -13,10 +14,10 @@ export function StartLater() {
       <input type="hidden" name="action" value="start" />
       <input type="hidden" name="startsAt" value={value ? new Date(value).toISOString() : ""} />
       <label className="text-sm">
-        Or start at
+        <T k="Or start at" />
         <input type="datetime-local" required value={value} onChange={(e) => setValue(e.target.value)} className={field} />
       </label>
-      <Button type="submit" variant="outline">Schedule</Button>
+      <Button type="submit" variant="outline"><T k="Schedule" /></Button>
     </form>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { field } from "@/components/page";
 import { modelOptions, PROVIDERS, SUGGESTED_MODELS, type Effort, type Provider, type Slot } from "@/lib/agents/models";
 import { isLocalProvider } from "@/lib/local/shared";
@@ -17,6 +18,7 @@ export function ModelPicker(props: {
   effort?: Effort | null;
   fast?: boolean;
 }) {
+  const tr = useT();
   const [provider, setProvider] = useState(props.provider);
   const [model, setModel] = useState(props.model);
   const [effort, setEffort] = useState<string>(props.effort ?? "");
@@ -30,7 +32,7 @@ export function ModelPicker(props: {
   return (
     <>
       <label>
-        Provider
+        <T k="Provider" />
         <select
           name={`${props.slot}.provider`} value={provider} className={field}
           onChange={(e) => {
@@ -44,10 +46,10 @@ export function ModelPicker(props: {
         </select>
       </label>
       <label>
-        Model
+        <T k="Model" />
         {models.length ? (
           <select name={`${props.slot}.model`} value={model} onChange={(e) => setModel(e.target.value)} className={field}>
-            {!models.includes(model) && <option value={model}>{model} (not available)</option>}
+            {!models.includes(model) && <option value={model}>{tr("{model} (not available)", { model: model })}</option>}
             {models.map((m) => <option key={m}>{m}</option>)}
           </select>
         ) : (
@@ -58,15 +60,15 @@ export function ModelPicker(props: {
         )}
         {(!models.length || !models.includes(model)) && (
           <span className="text-destructive text-xs">
-            {models.length ? "Pick an available model." : "No models found for this provider."}
+            {models.length ? <T k={"Pick an available model."} /> : <T k={"No models found for this provider."} />}
           </span>
         )}
       </label>
       {options.efforts.length > 0 && (
         <label>
-          Reasoning effort
+          <T k="Reasoning effort" />
           <select name={`${props.slot}.effort`} value={effort} onChange={(e) => setEffort(e.target.value)} className={field}>
-            <option value="">Model default</option>
+            <option value="">{tr("Model default")}</option>
             {options.efforts.map((e) => <option key={e} value={e}>{e}</option>)}
           </select>
         </label>
@@ -79,13 +81,13 @@ export function ModelPicker(props: {
             setEffort(suggested.effort ?? "");
           }}
         >
-          Use suggested: {suggested.model}{suggested.effort && `, ${suggested.effort} reasoning`}
+          <T k="Use suggested: {model}{a1}" v={{ model: suggested.model, a1: suggested.effort && tr(", {effort} reasoning", { effort: suggested.effort }) }} />
         </button>
       )}
       {options.fast && (
         <label className="flex items-center gap-2 self-end py-2">
           <input type="checkbox" name={`${props.slot}.fast`} checked={fast} onChange={(e) => setFast(e.target.checked)} />
-          Fast mode (2× price)
+          <T k="Fast mode (2× price)" />
         </label>
       )}
     </>

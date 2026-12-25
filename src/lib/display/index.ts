@@ -1,5 +1,6 @@
 /** Turns a file of the workspace into blocks for the chat: a picture, a table, a page or a notebook. */
 import type { Block } from "./shared";
+import { msg } from "@/lib/i18n";
 
 export const MAX_DISPLAY_BYTES = 8 * 1024 * 1024;
 /** Stored with the run's events and sent to every open chat. */
@@ -85,7 +86,7 @@ function notebook(text: string): Block[] {
     cells = (JSON.parse(text) as { cells: Cell[] }).cells;
     if (!Array.isArray(cells)) throw new Error();
   } catch {
-    throw new Error("Not a Jupyter notebook.");
+    throw new Error(msg("Not a Jupyter notebook."));
   }
   return cells.flatMap((cell): Block[] => {
     const source = clip(joined(cell?.source));
@@ -107,12 +108,12 @@ export function displayBlocks(path: string, data: Buffer, scrub: (text: string) 
   const image = IMAGES[extension];
   let blocks: Block[];
   if (image) {
-    if (image.magic && !image.magic.test(data.subarray(0, 16).toString("latin1"))) throw new Error(`Not a ${extension} image.`);
+    if (image.magic && !image.magic.test(data.subarray(0, 16).toString("latin1"))) throw new Error(msg(`Not a ${extension} image.`));
     const bytes = image.magic ? data : Buffer.from(scrub(data.toString()));
-    if (bytes.length > MAX_IMAGE) throw new Error("The image is over 2 MB. Save it smaller.");
+    if (bytes.length > MAX_IMAGE) throw new Error(msg("The image is over 2 MB. Save it smaller."));
     blocks = [{ kind: "image", src: `data:${image.type};base64,${bytes.toString("base64")}` }];
   } else {
-    if (data.subarray(0, 8000).includes(0)) throw new Error("This file is binary and cannot be shown.");
+    if (data.subarray(0, 8000).includes(0)) throw new Error(msg("This file is binary and cannot be shown."));
     const text = scrub(data.toString());
     if (extension === "csv" || extension === "tsv") blocks = [parseTable(text, extension === "csv" ? "," : "\t")];
     else if (extension === "ipynb") blocks = notebook(text);
@@ -120,7 +121,7 @@ export function displayBlocks(path: string, data: Buffer, scrub: (text: string) 
     else if (extension === "md") blocks = [{ kind: "markdown", text: clip(text) }];
     else blocks = [{ kind: "text", text: clip(text) }];
   }
-  if (!blocks.length) throw new Error("There is nothing to show in this file.");
+  if (!blocks.length) throw new Error(msg("There is nothing to show in this file."));
   let total = 0;
   const kept = blocks.filter((block) => (total += size(block)) <= MAX_TOTAL);
   if (kept.length < blocks.length) kept.push({ kind: "text", text: "[The rest is too large to show here. Open the file to see it.]" });

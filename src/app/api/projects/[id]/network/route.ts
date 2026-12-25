@@ -4,6 +4,7 @@ import { projects, runs, workspaces } from "@/db/schema";
 import { decideHost, forgetHost, listHosts } from "@/lib/network/policy";
 import { ownProject } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/network">;
 
@@ -26,10 +27,10 @@ export async function POST(request: Request, { params }: Context) {
     return new Response(null, { status: 204 });
   }
   if (typeof body?.ask !== "boolean") return new Response("Invalid request", { status: 400 });
-  if (body.ask && project.runnerId) return new Response("This works only for projects that run on the server.", { status: 409 });
+  if (body.ask && project.runnerId) return new Response(msg("This works only for projects that run on the server."), { status: 409 });
   const [busy] = await db.select({ id: runs.id }).from(runs)
     .where(and(eq(runs.projectId, project.id), eq(runs.status, "running"))).limit(1);
-  if (busy) return new Response("Stop the running tasks first, or wait for them.", { status: 409 });
+  if (busy) return new Response(msg("Stop the running tasks first, or wait for them."), { status: 409 });
   await db.update(projects).set({ networkAsk: body.ask }).where(eq(projects.id, project.id));
   // Containers and their networks are made again with the new setting. Files stay.
   const others = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.projectId, project.id));

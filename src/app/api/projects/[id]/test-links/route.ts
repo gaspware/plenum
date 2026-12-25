@@ -4,6 +4,7 @@ import { previewStatus } from "@/lib/preview/process";
 import { createTestLink, listTestLinks, revokeTestLink, TestLinkError } from "@/lib/preview/test-links";
 import { ownCheckout, ownProject } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/test-links">;
 
@@ -23,7 +24,7 @@ export async function POST(request: Request, { params }: Context) {
   const body = await request.json().catch(() => null);
   const port = own.project.previewPort;
   const running = port && (await previewStatus(new Sandboxes(), own.project.workspace, port)).state === "running";
-  if (!running) return new Response("Start the preview first.", { status: 409 });
+  if (!running) return new Response(msg("Start the preview first."), { status: 409 });
   try {
     const token = await createTestLink(own.db, own.project, String(body?.password ?? ""), Number(body?.hours ?? 24));
     await recordAudit(own.db, own.project, "test_link", `${Number(body?.hours ?? 24)} hours`);

@@ -9,6 +9,7 @@ import type { ProjectEnv } from "@/lib/variables";
 import { fileVersion, type Sandboxes } from "@/sandbox";
 import { withWriteLock } from "@/sandbox/lock";
 import { workspacePath } from "@/sandbox/paths";
+import { msg } from "@/lib/i18n";
 
 export type Workspace = Pick<Sandboxes, "ensure" | "exec" | "readFile" | "writeFile" | "stop">
   & Partial<Pick<Sandboxes, "upgrade">>;
@@ -189,7 +190,7 @@ export async function runTool(
   };
   // VBA modules go back in the encoding and line endings Excel imports.
   const encode = (path: string, content: string, previous: Buffer | null) => {
-    if (isFormDataPath(path)) throw new Error("A .frx file is binary and belongs to Excel. Leave it as it is.");
+    if (isFormDataPath(path)) throw new Error(msg("A .frx file is binary and belongs to Excel. Leave it as it is."));
     checkHeader(path, content, previous);
     return encodeText(path, content, previous);
   };
@@ -251,6 +252,6 @@ export async function runTool(
     case "shell":
       return (await exec(["sh", "-c", text(input, "command")], [0], secrets?.env)) || "Done, with no output.";
     default:
-      throw new Error(`Unknown tool: ${name}`);
+      throw new Error(msg(`Unknown tool: ${name}`));
   }
 }

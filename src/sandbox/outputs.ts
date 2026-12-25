@@ -2,6 +2,7 @@
 import type { Duplex } from "node:stream";
 
 import { WORKSPACE, workspacePath } from "./paths";
+import { msg } from "@/lib/i18n";
 
 export type Output = { path: string; size: number; mtime: number };
 export type Outputs = { files: Output[]; folders: string[]; truncated: boolean };
@@ -38,7 +39,7 @@ type Sandbox = {
 
 export async function listOutputs(sandbox: Pick<Sandbox, "exec">, checkout: string): Promise<Outputs> {
   const result = await sandbox.exec(checkout, ["node", "-e", LIST_OUTPUTS, WORKSPACE, "500"]);
-  if (result.exitCode !== 0) throw new Error("Could not list the outputs.");
+  if (result.exitCode !== 0) throw new Error(msg("Could not list the outputs."));
   return JSON.parse(result.stdout.toString()) as Outputs;
 }
 

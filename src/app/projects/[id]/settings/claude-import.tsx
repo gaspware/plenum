@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Card, field } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { MAX_CUSTOM_CHARS } from "@/lib/agents/instructions";
@@ -11,6 +12,7 @@ import { EXPORT_PROMPT } from "@/lib/claude-project/rules";
 type Result = { added: string[]; left: string[]; skipped: number; instructions: string };
 
 export function ClaudeImport({ projectId, documents }: { projectId: string; documents: string[] }) {
+  const tr = useT();
   const router = useRouter();
   const api = `/api/projects/${projectId}/claude-import`;
   const [result, setResult] = useState<Result | null>(null);
@@ -24,7 +26,7 @@ export function ClaudeImport({ projectId, documents }: { projectId: string; docu
     const response = await fetch(url, init).catch(() => null);
     setBusy(false);
     if (response?.ok) return response;
-    setMessage((await response?.text()) || "That did not work. Try again.");
+    setMessage((await response?.text()) || tr("That did not work. Try again."));
     return null;
   }
 
@@ -49,55 +51,52 @@ export function ClaudeImport({ projectId, documents }: { projectId: string; docu
 
   return (
     <Card className="space-y-3 text-sm">
-      <h2 id="import" className="scroll-mt-4 text-base font-semibold">Move from a Claude project</h2>
+      <h2 id="import" className="scroll-mt-4 text-base font-semibold"><T k="Move from a Claude project" /></h2>
       <p className="text-muted-foreground">
-        Paste this into your Claude project, then upload the ZIP it makes. A memory export, or an account data
-        export&apos;s projects.json, also works.
+        <T k="Paste this into your Claude project, then upload the ZIP it makes. A memory export, or an account data export’s projects.json, also works." />
       </p>
       <pre className="bg-muted max-h-40 overflow-auto rounded-md p-3 text-xs whitespace-pre-wrap">{EXPORT_PROMPT}</pre>
       <Button type="button" variant="outline" size="sm" onClick={() => navigator.clipboard.writeText(EXPORT_PROMPT)}>
-        Copy the prompt
+        <T k="Copy the prompt" />
       </Button>
       <form onSubmit={upload} className="space-y-2">
         <label className="block">
-          ZIP or text files (up to 7 MB)
+          <T k="ZIP or text files (up to 7 MB)" />
           <input type="file" name="files" multiple required className={field} />
         </label>
         <label className="block">
-          Project name, only for an account export with several
+          <T k="Project name, only for an account export with several" />
           <input name="project" className={field} />
         </label>
-        <Button type="submit" disabled={busy}>Import</Button>
+        <Button type="submit" disabled={busy}><T k="Import" /></Button>
       </form>
       {message && <p role="alert" className="text-destructive">{message}</p>}
       {result && (
         <p role="status">
-          Imported {result.added.length} files.
-          {result.left.length > 0 && ` Left out (not text, too large or secrets): ${result.left.join(", ")}.`}
-          {result.skipped > 0 && ` ${result.skipped} more were too large to unpack.`}
+          <T k="Imported {length} files.{a1}{a2}" v={{ length: result.added.length, a1: result.left.length > 0 && tr(" Left out (not text, too large or secrets): {a0}.", { a0: result.left.join(", ") }), a2: result.skipped > 0 && tr(" {skipped} more were too large to unpack.", { skipped: result.skipped }) }} />
         </p>
       )}
       {result?.instructions && (
         <div className="space-y-2">
           <label className="block">
-            The instructions found. Read them before saving: agents will follow them.
+            <T k="The instructions found. Read them before saving: agents will follow them." />
             <textarea
               value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={8} className={field}
               maxLength={MAX_CUSTOM_CHARS}
             />
           </label>
-          {instructions.length > MAX_CUSTOM_CHARS && <p>Shorten them to {MAX_CUSTOM_CHARS} characters first.</p>}
+          {instructions.length > MAX_CUSTOM_CHARS && <p><T k="Shorten them to {MAX_CUSTOM_CHARS} characters first." v={{ MAX_CUSTOM_CHARS: MAX_CUSTOM_CHARS }} /></p>}
           <Button
             type="button" onClick={saveInstructions}
             disabled={busy || !instructions.trim() || instructions.length > MAX_CUSTOM_CHARS}
           >
-            Save as project instructions (replaces the current ones)
+            <T k="Save as project instructions (replaces the current ones)" />
           </Button>
         </div>
       )}
       {documents.length > 0 && (
         <details>
-          <summary className="cursor-pointer">{documents.length} imported files, which agents read when needed</summary>
+          <summary className="cursor-pointer"><T k="{length} imported files, which agents read when needed" v={{ length: documents.length }} /></summary>
           <ul className="mt-2 max-h-48 overflow-auto font-mono text-xs">
             {documents.map((name) => <li key={name}>{name}</li>)}
           </ul>
@@ -110,7 +109,7 @@ export function ClaudeImport({ projectId, documents }: { projectId: string; docu
               }
             }}
           >
-            Remove them all
+            <T k="Remove them all" />
           </Button>
         </details>
       )}

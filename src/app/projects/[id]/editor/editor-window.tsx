@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { askOtherWindow, linkWindows } from "@/lib/files/window-link";
@@ -27,6 +28,7 @@ const PANELS = ["files", "editor", "terminal"] as const;
 type Props = { projectId: string; scope: string; repository: string; branch: string };
 
 export function EditorWindow({ projectId, scope, repository, branch }: Props) {
+  const tr = useT();
   const files = useFiles(projectId, scope, true);
   const { listing } = files;
   const tabs = useTabs(projectId, scope);
@@ -52,7 +54,7 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
 
   useShortcut("quickOpen", () => setQuickOpen(true));
   useShortcut("terminal", focusTerminal);
-  useCommands(() => [{ title: "Go to the terminal", keys: SHORTCUTS.terminal.label, run: focusTerminal }]);
+  useCommands(() => [{ title: tr("Go to the terminal"), keys: SHORTCUTS.terminal.label, run: focusTerminal }]);
 
   useEffect(() => linkWindows(projectId), [projectId]);
 
@@ -70,20 +72,20 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
     <main className="flex h-dvh w-full flex-col overflow-hidden">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-1.5">
         <h1 className="min-w-0 truncate text-sm font-semibold">{repository}</h1>
-        <span className="text-muted-foreground truncate font-mono text-xs" title="Branch">{branch}</span>
+        <span className="text-muted-foreground truncate font-mono text-xs" title={tr("Branch")}>{branch}</span>
         <span className="ml-auto" />
         <Button
           type="button" variant="ghost" size="sm" className="hidden lg:inline-flex"
           aria-pressed={terminalShown} title={SHORTCUTS.terminal.label}
           onClick={() => writeStored("plenum:popout-terminal", !terminalShown)}
         >
-          {terminalShown ? "Hide terminal" : "Show terminal"}
+          {terminalShown ? <T k={"Hide terminal"} /> : <T k={"Show terminal"} />}
         </Button>
         <CommandPalette />
         <ShortcutsHelp />
         <ThemeToggle />
       </header>
-      <nav aria-label="Panels" className="grid grid-cols-3 border-b lg:hidden">
+      <nav aria-label={tr("Panels")} className="grid grid-cols-3 border-b lg:hidden">
         {PANELS.map((name) => (
           <button
             key={name} type="button" aria-current={narrow === name || undefined} onClick={() => setNarrow(name)}
@@ -94,7 +96,7 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
         ))}
       </nav>
       <div style={sizes} className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <section aria-label="Files" className={cn(panel("files"), "flex-1 gap-2 p-2 lg:flex lg:w-(--tree) lg:flex-none")}>
+        <section aria-label={tr("Files")} className={cn(panel("files"), "flex-1 gap-2 p-2 lg:flex lg:w-(--tree) lg:flex-none")}>
           <Sidebar
             projectId={projectId} scope={scope} tabs={tabs} files={files} actions={fileActions}
             onOpen={open} onQuickOpen={() => setQuickOpen(true)} onSearch={() => setNarrow("files")}
@@ -104,10 +106,10 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
             }}
           />
         </section>
-        <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
+        <ResizeHandle label={tr("File tree width")} axis="x" direction={1} size={treeWidth} min={128} max={480}
           onResize={(size) => writeStored("plenum:size:tree", size)} />
         <div className={cn("min-h-0 min-w-0 flex-1 flex-col lg:flex", narrow === "files" ? "hidden" : "flex")}>
-          <section aria-label="Editor" className={cn(panel("editor"), "flex-1 p-2 lg:flex")}>
+          <section aria-label={tr("Editor")} className={cn(panel("editor"), "flex-1 p-2 lg:flex")}>
             {tabs.paths.length ? (
               <EditorTabs
                 projectId={projectId} scope={scope} tabs={tabs}
@@ -115,12 +117,12 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
               />
             ) : (
               <p className="text-muted-foreground m-auto text-sm">
-                Pick a file from Files<span className="pointer-coarse:hidden">, or press {SHORTCUTS.quickOpen.label} to search</span>.
+                <T k="Pick a file from Files<0>, or press {label} to search</0>." v={{ label: SHORTCUTS.quickOpen.label }} c={[<span key="0" className="pointer-coarse:hidden" />]} />
               </p>
             )}
           </section>
           {terminalShown && (
-            <ResizeHandle label="Terminal height" axis="y" direction={-1} size={terminalHeight} min={96} max={640}
+            <ResizeHandle label={tr("Terminal height")} axis="y" direction={-1} size={terminalHeight} min={96} max={640}
               onResize={(size) => writeStored("plenum:size:popout-terminal", size)} />
           )}
           {/* Hidden rather than removed, so its output stays. */}

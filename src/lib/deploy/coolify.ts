@@ -5,6 +5,7 @@ import type { Db } from "@/db";
 import { coolifyConnections } from "@/db/schema";
 import { guardedFetch } from "@/lib/agents/guarded-fetch";
 import { decrypt, encrypt } from "@/lib/crypto";
+import { msg } from "@/lib/i18n";
 
 const MAX_LOG = 20_000;
 const UUID = /^[a-z0-9-]{8,64}$/i;
@@ -61,14 +62,14 @@ export function coolify({ url, token }: Connection, send: typeof fetch = guarded
       method, headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
       signal: AbortSignal.timeout(20_000),
     }).catch((error: Error) => {
-      throw new CoolifyError(error.name === "BlockedAddressError" ? error.message : "Could not reach Coolify.");
+      throw new CoolifyError(error.name === "BlockedAddressError" ? error.message : msg("Could not reach Coolify."));
     });
     if (response.status === 401 || response.status === 403) {
-      throw new CoolifyError("Coolify refused the token. It needs the read and deploy permissions.");
+      throw new CoolifyError(msg("Coolify refused the token. It needs the read and deploy permissions."));
     }
-    if (!response.ok) throw new CoolifyError(`Coolify answered ${response.status}.`);
+    if (!response.ok) throw new CoolifyError(msg(`Coolify answered ${response.status}.`));
     return (await response.json().catch(() => {
-      throw new CoolifyError("That address does not answer like Coolify.");
+      throw new CoolifyError(msg("That address does not answer like Coolify."));
     })) as T;
   }
   const app = (a: Json): App => ({

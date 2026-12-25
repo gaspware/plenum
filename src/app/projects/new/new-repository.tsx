@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Card, field } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import type { Owner } from "@/lib/github-app";
@@ -13,6 +14,7 @@ import { KindPicker } from "./kind-picker";
 export function NewRepository(
   { owners, forge, claude, chat }: { owners: Owner[]; forge: string; claude: boolean; chat?: string },
 ) {
+  const tr = useT();
   // Starts on an account that works, when there is one.
   const [login, setLogin] = useState((owners.find((o) => o.canCreate) ?? owners[0]).login);
   const [creating, setCreating] = useState(false);
@@ -45,9 +47,9 @@ export function NewRepository(
         const conversation = data.conversationId ? `?conversation=${data.conversationId}` : "";
         return router.push(`/projects/${data.projectId}${conversation}`);
       }
-      setError(data.error ?? "Could not create the repository.");
+      setError(data.error ?? tr("Could not create the repository."));
     } catch {
-      setError("Lost the connection. Reload to check whether the repository was created.");
+      setError(tr("Lost the connection. Reload to check whether the repository was created."));
     }
     setCreating(false);
   }
@@ -59,7 +61,7 @@ export function NewRepository(
     <Card>
       <form onSubmit={create} className="space-y-4">
         <label className="block text-sm">
-          Owner
+          <T k="Owner" />
           <select value={login} onChange={(e) => { setLogin(e.target.value); setError(""); }} disabled={creating} className={field}>
             {owners.map((o) => <option key={o.login}>{o.login}</option>)}
           </select>
@@ -67,44 +69,44 @@ export function NewRepository(
         {owner.canCreate ? (
           <>
             <label className="block text-sm">
-              Repository name
+              <T k="Repository name" />
               <input
                 name="name" required maxLength={100} pattern="[A-Za-z0-9._\-]+"
-                title="Letters, numbers, dots, dashes and underscores" autoComplete="off" autoCapitalize="none"
+                title={tr("Letters, numbers, dots, dashes and underscores")} autoComplete="off" autoCapitalize="none"
                 spellCheck={false} className={field}
               />
             </label>
             <label className="block text-sm">
-              Description <span className="text-muted-foreground">(optional)</span>
+              <T k="Description <0>(optional)</0>" c={[<span key="0" className="text-muted-foreground" />]} />
               <input name="description" maxLength={350} className={field} />
             </label>
             <label className="block text-sm">
-              Template
+              <T k="Template" />
               <select name="template" disabled={creating} className={field}>
-                <option value="">None (README only)</option>
+                <option value="">{tr("None (README only)")}</option>
                 {Object.entries(TEMPLATES).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
               </select>
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" name="private" defaultChecked className="size-4" />
-              Private
+              <T k="Private" />
             </label>
             {claude && <KindPicker />}
-            <p className="text-muted-foreground text-sm">Starts with a README. Plenum works on a new branch; template files are added there, uncommitted, for you to review and publish.</p>
-            {error && <p role="alert" className="text-destructive text-sm break-words">{error}</p>}
-            <Button type="submit" disabled={creating}>{creating ? "Creating…" : "Create repository and project"}</Button>
+            <p className="text-muted-foreground text-sm"><T k="Starts with a README. Plenum works on a new branch; template files are added there, uncommitted, for you to review and publish." /></p>
+            {error && <p role="alert" className="text-destructive text-sm break-words">{tr(error)}</p>}
+            <Button type="submit" disabled={creating}>{creating ? <T k={"Creating…"} /> : <T k={"Create repository and project"} />}</Button>
           </>
         ) : (
           <div className="space-y-3 text-sm">
-            <p>Plenum does not have permission to create repositories for {owner.login} yet.</p>
+            <p><T k="Plenum does not have permission to create repositories for {login} yet." v={{ login: owner.login }} /></p>
             <ol className="text-muted-foreground list-decimal space-y-1 pl-5">
-              <li>In the GitHub App&apos;s settings, under Permissions → Repository permissions, set Repository creation to Read and write.</li>
-              <li>Accept the new permission on the <a className="underline" href={owner.settingsUrl} target="_blank" rel="noreferrer">installation for {owner.login}</a>, then reload.</li>
+              <li><T k="In the GitHub App’s settings, under Permissions → Repository permissions, set Repository creation to Read and write." /></li>
+              <li><T k="Accept the new permission on the <0>installation for {login}</0>, then reload." v={{ login: owner.login }} c={[<a key="0" className="underline" href={owner.settingsUrl} target="_blank" rel="noreferrer" />]} /></li>
             </ol>
             <p className="text-muted-foreground">
-              Or create it on GitHub, add it to the installation, and pick it under Existing repository.
+              <T k="Or create it on GitHub, add it to the installation, and pick it under Existing repository." />
             </p>
-            <Button asChild><a href={github} target="_blank" rel="noreferrer">Create on GitHub</a></Button>
+            <Button asChild><a href={github} target="_blank" rel="noreferrer"><T k="Create on GitHub" /></a></Button>
           </div>
         )}
       </form>

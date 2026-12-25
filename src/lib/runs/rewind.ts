@@ -7,6 +7,7 @@ import type { Mode } from "@/lib/commands";
 import { ChangesError, type ChangesSandbox } from "@/lib/changes";
 
 import { applyUndo } from "./checkpoints";
+import { msg } from "@/lib/i18n";
 
 type Project = { id: string; workspace?: string; workingBranch: string };
 
@@ -25,9 +26,9 @@ export async function rewind(
     eq(runEvents.type, "user"),
     sql`coalesce(${runEvents.payload}->>'steered', 'false') <> 'true'`,
   )).orderBy(desc(runEvents.id)).limit(1);
-  if (!message) throw new ChangesError("There is no message to edit.");
+  if (!message) throw new ChangesError(msg("There is no message to edit."));
   if (await db.$count(queuedMessages, eq(queuedMessages.conversationId, conversationId))) {
-    throw new ChangesError("Remove the queued messages first.");
+    throw new ChangesError(msg("Remove the queued messages first."));
   }
   const [run] = await db.select().from(runs).where(eq(runs.conversationId, conversationId))
     .orderBy(desc(runs.createdAt)).limit(1);

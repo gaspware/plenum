@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 
+import { msg } from "@/lib/i18n";
+import { getT } from "@/lib/i18n/server";
 import { AppHeader } from "@/components/app-header";
 import { Page } from "@/components/page";
 import { getDb } from "@/db";
@@ -10,9 +12,10 @@ import { listSharedProjects } from "@/lib/projects/sharing";
 import { Receive } from "./receive";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Shared with Plenum" };
+export const generateMetadata = async () => ({ title: (await getT())(msg("Shared with Plenum")) });
 
 export default async function ReceivePage() {
+  const tr = await getT();
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const db = getDb();
@@ -23,7 +26,7 @@ export default async function ReceivePage() {
   return (
     <>
       <AppHeader current="/" login={user.login} />
-      <Page title="Add to a task" intro="Pick a project. What you shared goes into its message box, unsent." back={{ href: "/", label: "Projects" }}>
+      <Page title={tr("Add to a task")} intro={tr("Pick a project. What you shared goes into its message box, unsent.")} back={{ href: "/", label: tr("Projects") }}>
         <Receive projects={projects} />
       </Page>
     </>

@@ -3,6 +3,7 @@ import { isRunActive } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 import { SandboxLimitError } from "@/sandbox/limit";
+import { msg } from "@/lib/i18n";
 
 const MAX_TEXT = 2 * 1024 * 1024;
 
@@ -21,7 +22,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   const sandbox = new Sandboxes();
   try {
     if (body?.kind === "update") {
-      if (isRunActive(checkout)) return new Response("Wait for the agent to finish first.", { status: 409 });
+      if (isRunActive(checkout)) return new Response(msg("Wait for the agent to finish first."), { status: 409 });
       await sandbox.upgrade(checkout);
       return new Response(null, { status: 204 });
     }

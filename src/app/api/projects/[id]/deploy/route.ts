@@ -4,6 +4,7 @@ import { projects } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { coolify, CoolifyError, getConnection, isAppId } from "@/lib/deploy/coolify";
 import { ownProject } from "@/lib/runs/own-project";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/deploy">;
 
@@ -11,7 +12,7 @@ async function connect(id: string) {
   const own = await ownProject(id);
   if (!own) return new Response("Not found", { status: 404 });
   const connection = await getConnection(own.db, own.user.id);
-  if (!connection) return new Response("Connect Coolify in Settings first.", { status: 409 });
+  if (!connection) return new Response(msg("Connect Coolify in Settings first."), { status: 409 });
   return { ...own, client: coolify(connection) };
 }
 
@@ -53,7 +54,7 @@ export async function POST(request: Request, { params }: Context) {
     return Response.json({});
   }
   const uuid = project.coolifyApp;
-  if (!uuid) return new Response("Choose an application first.", { status: 409 });
+  if (!uuid) return new Response(msg("Choose an application first."), { status: 409 });
   return answer(async () => {
     const id = await client.deploy(uuid);
     await recordAudit(db, project, "deploy", uuid);

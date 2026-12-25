@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { addTask, BoardError, clearFinished, moveTask, removeTask, setBoard } from "@/lib/board";
 import { kickBoard } from "@/lib/board/runner";
 import { appUrl } from "@/lib/config";
+import { msg } from "@/lib/i18n";
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
       case "start": {
         // Sent as an instant by the browser, which knows the user's time zone.
         const at = text("startsAt") ? new Date(text("startsAt")) : null;
-        if (at && Number.isNaN(at.getTime())) throw new BoardError("Choose a valid time.");
+        if (at && Number.isNaN(at.getTime())) throw new BoardError(msg("Choose a valid time."));
         await setBoard(db, user.id, true, at);
         kickBoard();
         break;

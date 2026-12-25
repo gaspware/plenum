@@ -8,14 +8,16 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 
+import { useT } from "@/lib/i18n/client";
 import { resolveReference } from "@/lib/assets/references";
 import { extension } from "@/lib/assets/shared";
 
 type Props = { path: string; url: (path: string) => string; paths: string[] };
 
 export default function ModelViewer({ path, url, paths }: Props) {
+  const tr = useT();
   const box = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState("Loading…");
+  const [status, setStatus] = useState(tr("Loading…"));
   const [clips, setClips] = useState(0);
   // Read through a ref: a new listing must not reload the model.
   const latest = useRef({ url, paths });
@@ -30,7 +32,7 @@ export default function ModelViewer({ path, url, paths }: Props) {
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     } catch {
-      queueMicrotask(() => setStatus("This browser cannot show 3D."));
+      queueMicrotask(() => setStatus(tr("This browser cannot show 3D.")));
       return;
     }
     renderer.setSize(element.clientWidth, element.clientHeight);
@@ -64,7 +66,7 @@ export default function ModelViewer({ path, url, paths }: Props) {
       setClips(animations.length);
       setStatus("");
     };
-    const fail = () => !gone && setStatus("Could not show this model. It may be damaged or use compression.");
+    const fail = () => !gone && setStatus(tr("Could not show this model. It may be damaged or use compression."));
 
     // The file is untrusted and can name other files: only ones in the repository are fetched.
     const manager = new THREE.LoadingManager();
@@ -100,13 +102,13 @@ export default function ModelViewer({ path, url, paths }: Props) {
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };
-  }, [path]);
+  }, [path, tr]);
 
   return (
     <div>
       <div ref={box} className="bg-muted relative h-80 w-full touch-none overflow-hidden rounded-md" />
       <p role="status" className="text-muted-foreground text-xs">
-        {status || `Drag to turn, scroll to zoom.${clips ? ` Playing the first of ${clips} animations.` : ""}`}
+        {status || tr("Drag to turn, scroll to zoom.{a0}", { a0: clips ? ` Playing the first of ${clips} animations.` : "" })}
       </p>
     </div>
   );

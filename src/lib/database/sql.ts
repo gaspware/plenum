@@ -1,3 +1,4 @@
+import { msg } from "@/lib/i18n";
 /** SQL for the database viewer, and reading what the command line clients print. No server code. */
 
 export type Engine = "sqlite" | "postgres" | "mariadb";
@@ -9,7 +10,7 @@ export type Result = { columns: string[]; rows: Cell[][]; changes?: number };
 export const MAX_CELL = 2_000;
 
 const nul = (text: string) => {
-  if (text.includes("\0")) throw new QueryError("Null bytes are not allowed");
+  if (text.includes("\0")) throw new QueryError(msg("Null bytes are not allowed"));
   return text;
 };
 
@@ -39,7 +40,7 @@ const pairs = (engine: Engine, values: Values) =>
 
 const where = (engine: Engine, key: Values) => {
   const terms = pairs(engine, key).map(([column, value]) => (value === "NULL" ? `${column} IS NULL` : `${column} = ${value}`));
-  if (!terms.length) throw new QueryError("This table has no primary key: change it with SQL");
+  if (!terms.length) throw new QueryError(msg("This table has no primary key: change it with SQL"));
   return terms.join(" AND ");
 };
 
@@ -53,7 +54,7 @@ export function changeSql(engine: Engine, table: Table, change: Change) {
   if (change.action === "delete") return `DELETE FROM ${name} WHERE ${where(engine, change.key)}`;
   const set = pairs(engine, change.set);
   if (change.action === "update") {
-    if (!set.length) throw new QueryError("Nothing to change");
+    if (!set.length) throw new QueryError(msg("Nothing to change"));
     return `UPDATE ${name} SET ${set.map((p) => p.join(" = ")).join(", ")} WHERE ${where(engine, change.key)}`;
   }
   if (!set.length) return `INSERT INTO ${name} ${engine === "mariadb" ? "() VALUES ()" : "DEFAULT VALUES"}`;
@@ -70,7 +71,7 @@ export function parseCsv(text: string, nullMarker: string): Result {
   const field = /("(?:[^"]|"")*"|[^,\n]*)(,|\n|$)/y;
   while (field.lastIndex < text.length) {
     const match = field.exec(text);
-    if (!match) throw new QueryError("Could not read the database's answer");
+    if (!match) throw new QueryError(msg("Could not read the database's answer"));
     const [, raw, end] = match;
     line.push(raw.startsWith('"') ? raw.slice(1, -1).replaceAll('""', '"') : raw === nullMarker ? null : raw);
     if (end !== ",") {

@@ -2,11 +2,12 @@
 import { and, asc, eq, notInArray, desc } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { alertSettings, projects, pushSubscriptions } from "@/db/schema";
+import { alertSettings, projects, pushSubscriptions, users } from "@/db/schema";
 import { sendChat } from "@/lib/chat";
 import { appUrl } from "@/lib/config";
 
 import { emailConfigured, sendEmail } from "./email";
+import { isLocale, translate, type Locale } from "@/lib/i18n";
 import { ALERTS, type Alert } from "./kinds";
 import { sendPush, type Payload, type Target } from "./push";
 
@@ -53,15 +54,21 @@ export async function removeDevice(db: Db, userId: string, by: { id: string } | 
   await db.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, userId), match));
 }
 
-async function deliver(db: Db, userId: string, email: string | null, payload: Payload, send: Senders) {
+async function deliver(db: Db, userId: string, email: string | null, payload: Payload, send: Senders, locale: Locale) {
   const devices = await listDevices(db, userId);
   const results = await Promise.all(devices.map(async (device) => {
     const result = await send.push(device, payload);
     if (result === "gone") await removeDevice(db, userId, { id: device.id });
     return result;
   }));
-  const emailed = email && emailConfigured() ? await send.email(email, payload) : null;
+  const emailed = email && emailConfigured() ? await send.email(email, payload, locale) : null;
   return { sent: results.filter((r) => r === "sent").length, failed: results.filter((r) => r !== "sent").length, emailed };
+}
+
+/** The language someone chose; alerts have no browser to ask. */
+export async function localeOf(db: Db, userId: string): Promise<Locale> {
+  const [user] = await db.select({ locale: users.locale }).from(users).where(eq(users.id, userId));
+  return isLocale(user?.locale) ? user.locale : "en";
 }
 
 type Event = { projectId: string; conversationId?: string | null; alert: Alert };
@@ -74,9 +81,10 @@ export async function sendAlert(db: Db, { projectId, conversationId, alert }: Ev
   if (!settings[category]) return;
   const kind = ALERTS[alert];
   const path = "path" in kind ? kind.path : `/projects/${projectId}${conversationId ? `?conversation=${conversationId}` : ""}`;
-  const payload = { title, body: project.repository, url: appUrl(path).href, tag: conversationId ?? projectId };
+  const locale = await localeOf(db, project.userId);
+  const payload = { title: translate(locale, title), body: project.repository, url: appUrl(path).href, tag: conversationId ?? projectId };
   const [result] = await Promise.all([
-    deliver(db, project.userId, settings.email, payload, send),
+    deliver(db, project.userId, settings.email, payload, send, locale),
     send.chat?.(db, project.userId, payload, { projectId, conversationId, plan: alert === "plan" }),
   ]);
   return result;
@@ -88,9 +96,10 @@ export async function alertOwner(db: Db, userId: string, alert: Alert, send = SE
   const kind = ALERTS[alert];
   if (!settings[kind.category]) return;
   const path = "path" in kind ? kind.path : "/backups";
-  const payload = { title: kind.title, body: "Open Plenum to see why.", url: appUrl(path).href, tag: alert };
+  const locale = await localeOf(db, userId);
+  const payload = { title: translate(locale, kind.title), body: translate(locale, "Open Plenum to see why."), url: appUrl(path).href, tag: alert };
   const [result] = await Promise.all([
-    deliver(db, userId, settings.email, payload, send), send.chat?.(db, userId, payload),
+    deliver(db, userId, settings.email, payload, send, locale), send.chat?.(db, userId, payload),
   ]);
   return result;
 }
@@ -102,7 +111,8 @@ export function alertInBackground(db: Db, event: Event) {
 
 export async function sendTest(db: Db, userId: string, send = SENDERS) {
   const { email } = await getAlertSettings(db, userId);
+  const locale = await localeOf(db, userId);
   return deliver(db, userId, email, {
-    title: "Test alert", body: "Alerts from Plenum work.", url: appUrl("/settings#alerts").href, tag: "test",
-  }, send);
+    title: translate(locale, "Test alert"), body: translate(locale, "Alerts from Plenum work."), url: appUrl("/settings#alerts").href, tag: "test",
+  }, send, locale);
 }

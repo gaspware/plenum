@@ -1,6 +1,7 @@
 /** Formats a file's text with the project's own formatter, without writing anything. */
 import type { Sandboxes } from "@/sandbox";
 import { workspacePath } from "@/sandbox/paths";
+import { msg } from "@/lib/i18n";
 
 const MAX_OUTPUT = 4 * 1024 * 1024;
 const NONE = 9;
@@ -37,11 +38,11 @@ export async function formatFile(sandbox: Pick<Sandboxes, "exec">, checkout: str
     stdin: input, timeoutSeconds: 30, maxOutputBytes: MAX_OUTPUT,
   });
   if (result.exitCode === NONE) {
-    throw new Error("No formatter found for this file. Install the project's formatter, such as Prettier, first.");
+    throw new Error(msg("No formatter found for this file. Install the project's formatter, such as Prettier, first."));
   }
-  if (result.timedOut) throw new Error("The formatter took too long.");
-  if (result.truncated) throw new Error("The formatted file is too large.");
-  if (result.exitCode !== 0) throw new Error(result.stderr.toString().trim().slice(0, 500) || "The formatter failed.");
+  if (result.timedOut) throw new Error(msg("The formatter took too long."));
+  if (result.truncated) throw new Error(msg("The formatted file is too large."));
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString().trim().slice(0, 500) || msg("The formatter failed."));
   // Some print nothing for a file they are set to skip.
   const output = result.stdout.toString();
   return output || !input.length ? bom + output : content;

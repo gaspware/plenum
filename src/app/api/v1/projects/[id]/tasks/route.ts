@@ -2,6 +2,7 @@ import { apiProject } from "@/lib/api-v1";
 import { listConversations } from "@/lib/runs/conversations";
 import { TerminalProjectError, RunActiveError, startRun } from "@/lib/runs/engine";
 import { parseMessage } from "@/lib/runs/request";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/v1/projects/[id]/tasks">;
 
@@ -22,7 +23,7 @@ export async function POST(request: Request, { params }: Context) {
   const input = await parseMessage(db, project.id, project.userId, body);
   if (input instanceof Response) return input;
   if (input.conversationId && !(await listConversations(db, project.id)).some((c) => c.id === input.conversationId)) {
-    return new Response("No such task", { status: 404 });
+    return new Response(msg("No such task"), { status: 404 });
   }
   try {
     const run = await startRun({ db }, { projectId: project.id, userId: project.userId, ...input });

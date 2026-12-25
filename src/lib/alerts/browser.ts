@@ -1,3 +1,4 @@
+import { msg } from "@/lib/i18n";
 /** This browser's side of push alerts. */
 
 /** "install" is iPhone or iPad Safari, which only allows alerts from a Home Screen app. */
@@ -9,7 +10,7 @@ async function api(body: object) {
   const response = await fetch("/api/alerts", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error((await response.text()) || "The request failed.");
+  if (!response.ok) throw new Error((await response.text()) || msg("The request failed."));
   return response.json();
 }
 
@@ -40,7 +41,7 @@ export async function turnOn(): Promise<DeviceState> {
   await navigator.serviceWorker.register("/sw.js");
   const registration = await navigator.serviceWorker.ready;
   const response = await fetch("/api/alerts");
-  if (!response.ok) throw new Error("The request failed.");
+  if (!response.ok) throw new Error(msg("The request failed."));
   const { publicKey } = (await response.json()) as { publicKey: string };
   // A subscription made with an older server key would be refused by the push service.
   await (await registration.pushManager.getSubscription())?.unsubscribe();

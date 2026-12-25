@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import type { GitStatus } from "@/lib/files/git";
 import { FILES_CHANGED } from "@/lib/files/signals";
@@ -33,6 +34,7 @@ function buildTree(paths: string[], folders: string[]) {
 type Listing = { paths: string[]; folders: string[]; truncated: boolean };
 
 export function useFiles(projectId: string, scope: string, ready: boolean) {
+  const tr = useT();
   const [listing, setListing] = useState<Listing>();
   const [error, setError] = useState("");
   const [status, setStatus] = useState<GitStatus>({});
@@ -45,7 +47,7 @@ export function useFiles(projectId: string, scope: string, ready: boolean) {
     };
     const load = async () => {
       const response = await fetch(scoped(`/api/projects/${projectId}/files`, scope)).catch(() => null);
-      if (!response?.ok) return setError(await problem(response, "Could not list the files"));
+      if (!response?.ok) return setError(await problem(response, tr("Could not list the files")));
       setListing(await response.json());
       setError("");
     };
@@ -61,7 +63,7 @@ export function useFiles(projectId: string, scope: string, ready: boolean) {
       window.removeEventListener(FILES_CHANGED, refresh);
       window.removeEventListener("focus", mark);
     };
-  }, [projectId, scope, ready]);
+  }, [projectId, scope, ready, tr]);
 
   // Another checkout's files must not show while its own list loads.
   const [shown, setShown] = useState(`${scope}:${ready}`);
@@ -86,6 +88,7 @@ type FileTreeProps = {
 };
 
 export function FileTree({ listing, error, selected, onOpen, onMenu, status = {} }: FileTreeProps) {
+  const tr = useT();
   /** Folders with a change somewhere inside. */
   const changed = useMemo(
     () => new Set(Object.keys(status).flatMap((path) => path.split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/")))),
@@ -102,11 +105,11 @@ export function FileTree({ listing, error, selected, onOpen, onMenu, status = {}
         onMenu({ path: "", folder: true }, e.clientX, e.clientY);
       })}
     >
-      {error && <p role="alert" className="text-destructive">{error}</p>}
-      {!listing && !error && <p>Loading files…</p>}
-      {listing?.truncated && <p className="italic">Too many files; the list is cut off.</p>}
+      {error && <p role="alert" className="text-destructive">{tr(error)}</p>}
+      {!listing && !error && <p><T k="Loading files…" /></p>}
+      {listing?.truncated && <p className="italic"><T k="Too many files; the list is cut off." /></p>}
       {listing?.paths.some(isWorkbookPath) && (
-        <p role="alert" className="text-destructive">This repository holds a workbook. {WORKBOOK_NOTICE}</p>
+        <p role="alert" className="text-destructive"><T k="This repository holds a workbook. {WORKBOOK_NOTICE}" v={{ WORKBOOK_NOTICE: WORKBOOK_NOTICE }} /></p>
       )}
       <Tree node={tree} prefix="" selected={selected} onOpen={onOpen} onMenu={onMenu} status={status} changed={changed} />
     </nav>
@@ -114,10 +117,11 @@ export function FileTree({ listing, error, selected, onOpen, onMenu, status = {}
 }
 
 export function NewButtons({ create }: { create: (kind: "create" | "mkdir") => void }) {
+  const tr = useT();
   return (
     <>
-      <Button type="button" variant="outline" size="sm" onClick={() => create("create")} title="New file">+ File</Button>
-      <Button type="button" variant="outline" size="sm" onClick={() => create("mkdir")} title="New folder">+ Folder</Button>
+      <Button type="button" variant="outline" size="sm" onClick={() => create("create")} title={tr("New file")}><T k="+ File" /></Button>
+      <Button type="button" variant="outline" size="sm" onClick={() => create("mkdir")} title={tr("New folder")}><T k="+ Folder" /></Button>
     </>
   );
 }
@@ -147,10 +151,11 @@ function menuProps(entry: Entry, onMenu: FileTreeProps["onMenu"]) {
 }
 
 function MenuButton({ entry, onMenu }: { entry: Entry; onMenu: FileTreeProps["onMenu"] }) {
+  const tr = useT();
   if (!onMenu) return null;
   return (
     <button
-      type="button" aria-label={`Actions for ${entry.path}`} aria-haspopup="menu"
+      type="button" aria-label={tr("Actions for {path}", { path: entry.path })} aria-haspopup="menu"
       onClick={(e) => {
         const box = e.currentTarget.getBoundingClientRect();
         onMenu(entry, box.left, box.bottom);
@@ -195,6 +200,7 @@ function Tree({ node, prefix, selected, onOpen, onMenu, status, changed }: TreeP
 
 /** Renders its children only once opened, so large repositories stay responsive. */
 function Folder({ name, ...props }: TreeProps & { name: string }) {
+  const tr = useT();
   const [opened, setOpened] = useState(false);
   const entry = { path: props.prefix.slice(0, -1), folder: true };
   return (
@@ -202,7 +208,7 @@ function Folder({ name, ...props }: TreeProps & { name: string }) {
       <summary className="group cursor-pointer px-1" {...menuProps(entry, props.onMenu)}>
         <span className="inline-flex w-[calc(100%-1.25rem)] items-center align-top">
           <span className="min-w-0 grow truncate">{name}/</span>
-          {props.changed.has(entry.path) && <span title="Has changes" className="text-muted-foreground px-1 text-xs">●</span>}
+          {props.changed.has(entry.path) && <span title={tr("Has changes")} className="text-muted-foreground px-1 text-xs">●</span>}
           <MenuButton entry={entry} onMenu={props.onMenu} />
         </span>
       </summary>

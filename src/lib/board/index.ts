@@ -5,6 +5,7 @@ import type { Db } from "@/db";
 import { boards, boardTasks, projects } from "@/db/schema";
 import { redact } from "@/lib/agents/redact";
 import { projectEnv } from "@/lib/variables";
+import { msg } from "@/lib/i18n";
 
 export const MAX_QUEUED = 50;
 export const MAX_TASK = 4_000;
@@ -38,14 +39,14 @@ export async function addTask(
   db: Db, userId: string, input: { projectId: string; prompt: string; openPullRequest: boolean; coordinator?: boolean },
 ) {
   const prompt = input.prompt.trim();
-  if (!prompt || prompt.length > MAX_TASK) throw new BoardError(`Describe the task in at most ${MAX_TASK} characters.`);
+  if (!prompt || prompt.length > MAX_TASK) throw new BoardError(msg(`Describe the task in at most ${MAX_TASK} characters.`));
   const [project] = /^[0-9a-f-]{36}$/i.test(input.projectId)
     ? await db.select().from(projects).where(and(eq(projects.id, input.projectId), eq(projects.userId, userId)))
     : [];
-  if (!project) throw new BoardError("Choose one of your projects.");
-  if (project.kind === "terminal") throw new BoardError("Plenum's agents do not run in a terminal project.");
+  if (!project) throw new BoardError(msg("Choose one of your projects."));
+  if (project.kind === "terminal") throw new BoardError(msg("Plenum's agents do not run in a terminal project."));
   if ((await db.$count(boardTasks, queuedBy(userId))) >= MAX_QUEUED) {
-    throw new BoardError(`The queue holds ${MAX_QUEUED} tasks.`);
+    throw new BoardError(msg(`The queue holds ${MAX_QUEUED} tasks.`));
   }
   const { scrub } = await projectEnv(db, project.id);
   const [last] = await db.select({ position: sql<number>`coalesce(max(${boardTasks.position}), 0)`.mapWith(Number) })

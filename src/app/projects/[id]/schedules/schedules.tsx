@@ -6,6 +6,7 @@ import {
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { LocalTime } from "@/components/local-time";
 import { Card } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -41,6 +42,7 @@ const edit = (s: ScheduleView): Draft => ({
 export function Schedules({ projectId, baseBranch, initial }: {
   projectId: string; baseBranch: string; initial: ScheduleView[];
 }) {
+  const tr = useT();
   const [schedules, setSchedules] = useState(initial);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -74,7 +76,7 @@ export function Schedules({ projectId, baseBranch, initial }: {
     }).catch(() => null);
     setBusy(false);
     if (!response?.ok) {
-      setError(await problem(response, "Could not save"));
+      setError(await problem(response, tr("Could not save")));
       return false;
     }
     setSchedules(await response.json());
@@ -88,7 +90,7 @@ export function Schedules({ projectId, baseBranch, initial }: {
       onCancel={() => open(null)}
       onSave={async (d) => {
         const body = { ...d, maxTokens: Number(d.maxTokens), maxUsd: d.maxUsd === "" ? null : Number(d.maxUsd) };
-        if (await send("POST", body, d.id ? "Schedule saved." : "Schedule created.")) setDraft(null);
+        if (await send("POST", body, d.id ? tr("Schedule saved.") : tr("Schedule created."))) setDraft(null);
       }}
     />
   );
@@ -96,26 +98,26 @@ export function Schedules({ projectId, baseBranch, initial }: {
   return (
     <div className="space-y-4">
       <p role="status" className="rounded-md border p-3 text-sm empty:hidden">{done}</p>
-      {error && !draft && <p role="alert" className="text-destructive text-sm">{error}</p>}
-      {draft && !draft.id ? form : schedules.length > 0 && <Button onClick={() => open(blank())}>New schedule</Button>}
+      {error && !draft && <p role="alert" className="text-destructive text-sm">{tr(error)}</p>}
+      {draft && !draft.id ? form : schedules.length > 0 && <Button onClick={() => open(blank())}><T k="New schedule" /></Button>}
       {!draft && (
         <div className="space-y-1">
-          <Button variant="outline" disabled={busy} onClick={() => send("PATCH", { writeTests: true }, "Writing tests.")}>
-            Write tests now
+          <Button variant="outline" disabled={busy} onClick={() => send("PATCH", { writeTests: true }, tr("Writing tests."))}>
+            <T k="Write tests now" />
           </Button>
           <p className="text-muted-foreground text-xs">
-            Adds tests for untested code and opens a pull request. It may change test files only.
+            <T k="Adds tests for untested code and opens a pull request. It may change test files only." />
           </p>
         </div>
       )}
 
       {schedules.length === 0 && !draft && (
         <Card className="space-y-3 border-dashed text-center">
-          <p className="font-medium">No schedules yet</p>
-          <p className="text-muted-foreground text-sm">Have agents do routine work at night, and find it ready in the morning.</p>
+          <p className="font-medium"><T k="No schedules yet" /></p>
+          <p className="text-muted-foreground text-sm"><T k="Have agents do routine work at night, and find it ready in the morning." /></p>
           <div className="flex flex-wrap justify-center gap-2">
-            {TEMPLATES.map((t) => <Button key={t.label} variant="outline" onClick={() => open(blank(t))}>{t.label}</Button>)}
-            <Button onClick={() => open(blank())}>Write your own</Button>
+            {TEMPLATES.map((t) => <Button key={t.label} variant="outline" onClick={() => open(blank(t))}>{tr(t.label)}</Button>)}
+            <Button onClick={() => open(blank())}><T k="Write your own" /></Button>
           </div>
         </Card>
       )}
@@ -128,22 +130,21 @@ export function Schedules({ projectId, baseBranch, initial }: {
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="min-w-0 font-semibold break-words">{s.name}</h2>
-                {!s.enabled && <span className="bg-muted rounded px-1.5 text-xs">Paused</span>}
+                {!s.enabled && <span className="bg-muted rounded px-1.5 text-xs"><T k="Paused" /></span>}
               </div>
               <p className="text-sm">{describe(s)} <span className="text-muted-foreground">({s.timeZone})</span></p>
               <p className="text-muted-foreground text-xs">
-                {s.enabled ? <>Next run <LocalTime iso={s.nextRunAt} />, your time</> : "No runs until you resume it"}
-                {" · "}{s.openPullRequest ? "Opens a pull request" : "Leaves changes for review"}
-                {" · "}up to {s.maxTokens.toLocaleString("en-US")} tokens{s.maxUsd !== null && ` or $${s.maxUsd}`} a run
+                {s.enabled ? <><T k="Next run <0/>, your time" c={[<LocalTime key="0" iso={s.nextRunAt} />]} /></> : <T k={"No runs until you resume it"} />}
+                {" "}<T k="· {a0} · up to {a1} tokens{a2} a run" v={{ a0: s.openPullRequest ? tr("Opens a pull request") : tr("Leaves changes for review"), a1: s.maxTokens.toLocaleString("en-US"), a2: s.maxUsd !== null && tr(" or ${maxUsd}", { maxUsd: s.maxUsd }) }} />
               </p>
             </div>
             <details className="text-sm">
-              <summary className="text-muted-foreground cursor-pointer">Instructions</summary>
+              <summary className="text-muted-foreground cursor-pointer"><T k="Instructions" /></summary>
               <p className="mt-1 break-words whitespace-pre-wrap">{s.prompt}</p>
             </details>
 
             {s.runs.length > 0 && (
-              <ul aria-label="Recent runs" className="divide-y rounded-md border">
+              <ul aria-label={tr("Recent runs")} className="divide-y rounded-md border">
                 {s.runs.map((run) => {
                   const [Icon, color] = ICONS[run.status];
                   return (
@@ -152,9 +153,9 @@ export function Schedules({ projectId, baseBranch, initial }: {
                       <span className="font-medium">{STATUS_LABELS[run.status]}</span>
                       <LocalTime iso={run.at} className="text-muted-foreground text-xs" />
                       <span className="ml-auto flex gap-3">
-                        {run.pullRequest && <a className="underline" href={run.pullRequest} target="_blank" rel="noreferrer">Pull request</a>}
+                        {run.pullRequest && <a className="underline" href={run.pullRequest} target="_blank" rel="noreferrer"><T k="Pull request" /></a>}
                         {run.conversationId && (
-                          <Link className="underline" href={`/projects/${projectId}?conversation=${run.conversationId}`}>Open task</Link>
+                          <Link className="underline" href={`/projects/${projectId}?conversation=${run.conversationId}`}><T k="Open task" /></Link>
                         )}
                       </span>
                       {run.reason && <p className="text-muted-foreground w-full text-xs">{run.reason}</p>}
@@ -166,31 +167,31 @@ export function Schedules({ projectId, baseBranch, initial }: {
 
             {deleting === s.id ? (
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="mr-auto">Delete this schedule? Its tasks and pull requests stay.</span>
+                <span className="mr-auto"><T k="Delete this schedule? Its tasks and pull requests stay." /></span>
                 <Button
                   size="sm" variant="destructive" disabled={busy}
-                  onClick={() => send("DELETE", { id: s.id }, "Schedule deleted.")}
+                  onClick={() => send("DELETE", { id: s.id }, tr("Schedule deleted."))}
                 >
-                  Delete
+                  <T k="Delete" />
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => setDeleting(null)}>Keep</Button>
+                <Button size="sm" variant="outline" onClick={() => setDeleting(null)}><T k="Keep" /></Button>
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm" variant="outline" disabled={busy || unfinished}
-                  onClick={() => send("PATCH", { id: s.id, run: true }, "Run queued. It starts when a sandbox is free.")}
+                  onClick={() => send("PATCH", { id: s.id, run: true }, tr("Run queued. It starts when a sandbox is free."))}
                 >
-                  Run now
+                  <T k="Run now" />
                 </Button>
                 <Button
                   size="sm" variant="outline" disabled={busy}
-                  onClick={() => send("PATCH", { id: s.id, enabled: !s.enabled }, s.enabled ? "Paused." : "Resumed.")}
+                  onClick={() => send("PATCH", { id: s.id, enabled: !s.enabled }, s.enabled ? tr("Paused.") : tr("Resumed."))}
                 >
-                  {s.enabled ? "Pause" : "Resume"}
+                  {s.enabled ? <T k={"Pause"} /> : <T k={"Resume"} />}
                 </Button>
-                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => open(edit(s))}>Edit</Button>
-                <Button size="sm" variant="ghost" onClick={() => setDeleting(s.id)}>Delete</Button>
+                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => open(edit(s))}><T k="Edit" /></Button>
+                <Button size="sm" variant="ghost" onClick={() => setDeleting(s.id)}><T k="Delete" /></Button>
               </div>
             )}
           </Card>

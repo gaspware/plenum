@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import type { Database, Page } from "@/lib/database";
 import type { Cell, Result, Table, Values } from "@/lib/database/sql";
@@ -15,13 +16,14 @@ const label = (cell: Cell) => (cell === null ? "NULL" : typeof cell === "object"
 function Grid({ columns, rows, onCell, onDelete }: {
   columns: string[]; rows: Cell[][]; onCell?: (row: number, column: number) => void; onDelete?: (row: number) => void;
 }) {
+  const tr = useT();
   return (
     <div className="bg-card max-w-full overflow-auto rounded-lg border">
       <table className="w-full text-left font-mono text-xs">
         <thead>
           <tr className="border-b">
             {columns.map((name, i) => <th key={i} className="px-2 py-1.5 font-semibold whitespace-nowrap">{name}</th>)}
-            {onDelete && <th><span className="sr-only">Delete</span></th>}
+            {onDelete && <th><span className="sr-only"><T k="Delete" /></span></th>}
           </tr>
         </thead>
         <tbody className="divide-y">
@@ -30,13 +32,13 @@ function Grid({ columns, rows, onCell, onDelete }: {
               {row.map((cell, c) => (
                 <td key={c} className="max-w-64 truncate px-2 py-1">
                   {onCell && !(cell !== null && typeof cell === "object") ? (
-                    <button type="button" title="Edit" className={`hover:bg-muted block w-full truncate text-left ${cell === null ? "text-muted-foreground" : ""}`} onClick={() => onCell(r, c)}>
+                    <button type="button" title={tr("Edit")} className={`hover:bg-muted block w-full truncate text-left ${cell === null ? "text-muted-foreground" : ""}`} onClick={() => onCell(r, c)}>
                       {label(cell) || "\u00a0"}
                     </button>
                   ) : <span className={cell === null ? "text-muted-foreground" : ""} title={label(cell).slice(0, 500)}>{label(cell)}</span>}
                 </td>
               ))}
-              {onDelete && <td className="px-2"><button type="button" className="text-destructive underline" onClick={() => onDelete(r)}>Delete</button></td>}
+              {onDelete && <td className="px-2"><button type="button" className="text-destructive underline" onClick={() => onDelete(r)}><T k="Delete" /></button></td>}
             </tr>
           ))}
         </tbody>
@@ -49,6 +51,7 @@ function Grid({ columns, rows, onCell, onDelete }: {
 type Editing = { row: number; column: number; value: string; isNull: boolean } | { added: Record<string, string> };
 
 export function DatabasePanel({ projectId, scope, active }: { projectId: string; scope: string; active: boolean }) {
+  const tr = useT();
   const url = scoped(`/api/projects/${projectId}/database`, scope);
   const [databases, setDatabases] = useState<Database[]>();
   const [database, setDatabase] = useState("");
@@ -70,10 +73,10 @@ export function DatabasePanel({ projectId, scope, active }: { projectId: string;
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     }).catch(() => null);
     const value = response?.ok ? ((await response.json()) as T) : undefined;
-    setError(value === undefined ? await problem(response, "Could not read the database") : "");
+    setError(value === undefined ? await problem(response, tr("Could not read the database")) : "");
     setBusy(false);
     return value;
-  }, [url]);
+  }, [url, tr]);
 
   const showRows = useCallback(async (db: string, next: Table, from: number) => {
     setEditing(undefined);
@@ -116,14 +119,14 @@ export function DatabasePanel({ projectId, scope, active }: { projectId: string;
     if (!editing) return;
     if ("added" in editing) return change({ action: "insert", set: Object.fromEntries(Object.entries(editing.added).filter(([, v]) => v !== "")) });
     const key = keyOf(editing.row);
-    if (!key) return setError("This row has no primary key to find it by: change it with SQL.");
+    if (!key) return setError(tr("This row has no primary key to find it by: change it with SQL."));
     await change({ action: "update", key, set: { [page!.columns[editing.column].name]: editing.isNull ? null : editing.value } });
   };
 
   const remove = async (row: number) => {
     const key = keyOf(row);
-    if (!key) return setError("This row has no primary key to find it by: delete it with SQL.");
-    if (window.confirm(`Delete the row ${Object.entries(key).map(([k, v]) => `${k} = ${v}`).join(", ")}?`)) await change({ action: "delete", key });
+    if (!key) return setError(tr("This row has no primary key to find it by: delete it with SQL."));
+    if (window.confirm(tr("Delete the row {a0}?", { a0: Object.entries(key).map(([k, v]) => `${k} = ${v}`).join(", ") }))) await change({ action: "delete", key });
   };
 
   const run = async () => {
@@ -137,11 +140,11 @@ export function DatabasePanel({ projectId, scope, active }: { projectId: string;
       <div className="flex flex-wrap items-center gap-2">
         {Boolean(databases?.length) && (
           <>
-            <select aria-label="Database" className={select} value={database} onChange={(e) => void pickDatabase(e.target.value)}>
+            <select aria-label={tr("Database")} className={select} value={database} onChange={(e) => void pickDatabase(e.target.value)}>
               {databases?.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
             </select>
             <select
-              aria-label="Table" className={select} value={table ? tables.findIndex((t) => t.name === table.name && t.schema === table.schema) : ""}
+              aria-label={tr("Table")} className={select} value={table ? tables.findIndex((t) => t.name === table.name && t.schema === table.schema) : ""}
               onChange={(e) => {
                 const next = tables[Number(e.target.value)];
                 setTable(next);
@@ -149,16 +152,16 @@ export function DatabasePanel({ projectId, scope, active }: { projectId: string;
                 void showRows(database, next, 0);
               }}
             >
-              <option value="" disabled>{tables.length ? "Pick a table" : "No tables"}</option>
+              <option value="" disabled>{tables.length ? <T k={"Pick a table"} /> : <T k={"No tables"} />}</option>
               {tables.map((t, i) => <option key={i} value={i}>{t.schema && t.schema !== "public" ? `${t.schema}.` : ""}{t.name}</option>)}
             </select>
           </>
         )}
-        <Button type="button" size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={() => void refresh()}>Refresh</Button>
+        <Button type="button" size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={() => void refresh()}><T k="Refresh" /></Button>
       </div>
-      {error && <p role="alert" className="text-destructive font-mono text-xs whitespace-pre-wrap">{error}</p>}
+      {error && <p role="alert" className="text-destructive font-mono text-xs whitespace-pre-wrap">{tr(error)}</p>}
       {databases && !databases.length && (
-        <p className="text-muted-foreground">No database found. Add PostgreSQL or MariaDB in the project settings, or create a .db or .sqlite file.</p>
+        <p className="text-muted-foreground"><T k="No database found. Add PostgreSQL or MariaDB in the project settings, or create a .db or .sqlite file." /></p>
       )}
       {page && (
         <>
@@ -175,7 +178,7 @@ export function DatabasePanel({ projectId, scope, active }: { projectId: string;
               {"added" in editing ? page.columns.map((c) => (
                 <label key={c.name} className="block">
                   {c.name}
-                  <input className={`${select} block w-full`} value={editing.added[c.name] ?? ""} placeholder="Default"
+                  <input className={`${select} block w-full`} value={editing.added[c.name] ?? ""} placeholder={tr("Default")}
                     onChange={(e) => setEditing({ added: { ...editing.added, [c.name]: e.target.value } })} />
                 </label>
               )) : (
@@ -187,38 +190,38 @@ export function DatabasePanel({ projectId, scope, active }: { projectId: string;
                   </label>
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={editing.isNull} onChange={(e) => setEditing({ ...editing, isNull: e.target.checked })} />
-                    NULL
+                    <T k="NULL" />
                   </label>
                 </>
               )}
               <div className="flex gap-2">
-                <Button type="submit" size="sm" disabled={busy}>Save</Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => setEditing(undefined)}>Cancel</Button>
+                <Button type="submit" size="sm" disabled={busy}><T k="Save" /></Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => setEditing(undefined)}><T k="Cancel" /></Button>
               </div>
             </form>
           )}
           <div className="flex items-center gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => setEditing({ added: {} })}>Add row</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setEditing({ added: {} })}><T k="Add row" /></Button>
             <span className="text-muted-foreground ml-auto">
-              {page.rows.length ? `Rows ${offset + 1}–${offset + page.rows.length}` : "No rows"}
+              {page.rows.length ? tr("Rows {a0}–{a1}", { a0: offset + 1, a1: offset + page.rows.length }) : <T k={"No rows"} />}
             </span>
-            <Button type="button" size="sm" variant="outline" disabled={busy || !offset} onClick={() => void showRows(database, table!, Math.max(0, offset - 50))}>Previous</Button>
-            <Button type="button" size="sm" variant="outline" disabled={busy || !page.more} onClick={() => void showRows(database, table!, offset + 50)}>Next</Button>
+            <Button type="button" size="sm" variant="outline" disabled={busy || !offset} onClick={() => void showRows(database, table!, Math.max(0, offset - 50))}><T k="Previous" /></Button>
+            <Button type="button" size="sm" variant="outline" disabled={busy || !page.more} onClick={() => void showRows(database, table!, offset + 50)}><T k="Next" /></Button>
           </div>
         </>
       )}
       {database && (
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void run(); }}>
           <textarea
-            aria-label="SQL" className={`${select} block w-full font-mono text-xs`} rows={3} value={sql} placeholder="SELECT …"
+            aria-label={tr("SQL")} className={`${select} block w-full font-mono text-xs`} rows={3} value={sql} placeholder={tr("SELECT …")}
             onChange={(e) => setSql(e.target.value)}
           />
-          <Button type="submit" size="sm" variant="outline" disabled={busy || !sql.trim()}>Run SQL</Button>
+          <Button type="submit" size="sm" variant="outline" disabled={busy || !sql.trim()}><T k="Run SQL" /></Button>
         </form>
       )}
       {result && (result.columns.length
         ? <Grid columns={result.columns} rows={result.rows} />
-        : <p role="status" className="text-muted-foreground">Done.{result.changes !== undefined && ` ${result.changes} rows changed.`}</p>)}
+        : <p role="status" className="text-muted-foreground"><T k="Done.{a0}" v={{ a0: result.changes !== undefined && tr(" {changes} rows changed.", { changes: result.changes }) }} /></p>)}
     </div>
   );
 }

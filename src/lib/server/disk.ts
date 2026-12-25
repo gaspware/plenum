@@ -8,6 +8,7 @@ import { ownBranch } from "@/lib/changes";
 import { holdCheckout, isRunActive, notifyIdle, RunActiveError } from "@/lib/runs/engine";
 import { Sandboxes } from "@/sandbox";
 import { sandboxConfig } from "@/sandbox/config";
+import { msg } from "@/lib/i18n";
 
 export type Checkout = {
   id: string;
@@ -79,21 +80,21 @@ export async function freeCheckout(
 ) {
   const [project] = await db.select().from(projects).where(eq(projects.id, id));
   const [workspace] = await db.select().from(workspaces).where(eq(workspaces.id, id));
-  if (action === "remove" && project) throw new Error("A project's first checkout cannot be removed.");
+  if (action === "remove" && project) throw new Error(msg("A project's first checkout cannot be removed."));
   const projectId = project?.id ?? workspace?.projectId;
   if (!projectId) {
     if (action !== "remove" || !await allow()) return false;
     await sandboxes.discard(id);
     return true;
   }
-  if (isRunActive(id)) throw new RunActiveError("Stop the task first.");
+  if (isRunActive(id)) throw new RunActiveError(msg("Stop the task first."));
   const release = await holdCheckout(projectId, id);
   try {
     if (!await allow()) return false;
     if (action === "prune") {
       await sandboxes.ensure(id);
       const result = await sandboxes.exec(id, ["sh", "-c", PRUNE]);
-      if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not clean up.");
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString() || msg("Could not clean up."));
     } else {
       await sandboxes.discard(id);
       // Cloned again on next use, from its own branch if that was pushed.
