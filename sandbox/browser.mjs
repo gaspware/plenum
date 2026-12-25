@@ -1,7 +1,7 @@
 // The agents' browser. A call takes one request as its argument and prints one JSON reply. It talks to a
 // daemon that keeps Chromium and the open page between calls, and that exits when unused.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { delimiter, join } from "node:path";
 
@@ -106,6 +106,24 @@ function prepare(ref, value) {
   return "ready";
 }
 
+/** Load times of the page as it is, then the accessibility rules of axe-core. */
+async function measure(axeSource) {
+  const lcp = await new Promise((resolve) => {
+    let last = 0;
+    new PerformanceObserver((list) => (last = list.getEntries().at(-1).startTime))
+      .observe({ type: "largest-contentful-paint", buffered: true });
+    setTimeout(() => resolve(last), 500);
+  });
+  const load = performance.getEntriesByType("navigation")[0]?.loadEventEnd ?? 0;
+  const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
+  (0, eval)(axeSource);
+  const { violations } = await window.axe.run(document, { resultTypes: ["violations"] });
+  return {
+    load: Math.round(load), fcp: Math.round(fcp), lcp: Math.round(lcp),
+    violations: violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, count: v.nodes.length })),
+  };
+}
+
 /* ---- The daemon ---- */
 
 function findChromium() {
@@ -156,6 +174,7 @@ async function daemon() {
   let screen = "desktop";
   const problems = [];
   const inflight = new Set();
+  let traffic = { requests: 0, bytes: 0 };
   const note = (line) => {
     if (problems.length < 20) problems.push(line.replace(/\s+/g, " ").slice(0, 300));
   };
@@ -190,8 +209,13 @@ async function daemon() {
     } else if (method === "Runtime.exceptionThrown") {
       const { exception, text } = params.exceptionDetails;
       note(`uncaught: ${exception?.description ?? text}`);
-    } else if (method === "Network.requestWillBeSent" && params.type !== "EventSource") inflight.add(params.requestId);
-    else if (method === "Network.loadingFinished") inflight.delete(params.requestId);
+    } else if (method === "Network.requestWillBeSent" && params.type !== "EventSource") {
+      inflight.add(params.requestId);
+      traffic.requests++;
+    } else if (method === "Network.loadingFinished") {
+      inflight.delete(params.requestId);
+      traffic.bytes += params.encodedDataLength;
+    }
     else if (method === "Network.loadingFailed") {
       inflight.delete(params.requestId);
       if (!params.canceled) note(`request failed: ${params.errorText}`);
@@ -270,6 +294,17 @@ async function daemon() {
     let done = "";
     const game = ["point", "hold", "look"].includes(input.action);
     if (input.screen) await resize(input.screen);
+    if (input.action === "audit") {
+      await send("Network.setCacheDisabled", { cacheDisabled: true });
+      traffic = { requests: 0, bytes: 0 };
+      const { errorText } = await send("Page.navigate", { url: input.url });
+      if (errorText) throw new Error(`Could not open the page: ${errorText}`);
+      // A development server can take far longer than one wait on its first load.
+      for (let i = 0; i < 4; i++) await settle();
+      const axe = readFileSync(process.env.PLENUM_AXE || "/usr/local/lib/plenum/ts/node_modules/axe-core/axe.min.js", "utf8");
+      const counted = { ...traffic };
+      return { ok: true, ...counted, ...(await run(measure, axe)) };
+    }
     if (input.action === "open") {
       problems.length = 0;
       const { errorText } = await send("Page.navigate", { url: input.url });

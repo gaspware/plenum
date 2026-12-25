@@ -1,10 +1,17 @@
 /** The few calls a release needs, on each forge. */
+import { requireForge } from "@/lib/forges/config";
 import { forgeRequest, optional, type Request } from "@/lib/forges/http";
 import { api, encodeRef, GitHubRequestError } from "@/lib/github-app";
 import type { Hub } from "@/lib/github-hub";
 
 export type FileChange = { path: string; content: string; isNew: boolean };
 export type NewRelease = { tag: string; sha: string; notes: string; prerelease: boolean };
+
+export type Made = {
+  url: string;
+  /** Adds a file for download. */
+  attach(name: string, data: Buffer): Promise<void>;
+};
 
 export type ReleaseForge = {
   defaultBranch(): Promise<string>;
@@ -15,8 +22,8 @@ export type ReleaseForge = {
   read(path: string, ref: string): Promise<string | null>;
   /** One commit on `branch`, which must still be at `parent`. Returns the new commit. */
   commit(branch: string, parent: string, message: string, files: FileChange[]): Promise<string>;
-  /** Makes the tag and the release. Returns its page. */
-  release(release: NewRelease): Promise<string>;
+  /** Makes the tag and the release. */
+  release(release: NewRelease): Promise<Made>;
 };
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- The forges' answers are read field by field. */
@@ -28,6 +35,18 @@ const missing = async <T>(request: Promise<T>): Promise<T | null> => {
     throw error;
   }
 };
+async function upload(url: string, token: string, method: string, body: Buffer | FormData) {
+  const response = await fetch(url, {
+    method,
+    body: body instanceof FormData ? body : new Uint8Array(body),
+    signal: AbortSignal.timeout(120_000),
+    headers: {
+      Authorization: `Bearer ${token}`, "User-Agent": "Plenum",
+      ...(!(body instanceof FormData) && { "Content-Type": "application/octet-stream" }),
+    },
+  });
+  if (!response.ok) throw new GitHubRequestError(`Upload failed: ${response.status}`);
+}
 const moved = () => new GitHubRequestError("The branch has new commits. Check the release again.");
 const filePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
@@ -62,7 +81,13 @@ function github({ token, repository }: Hub): ReleaseForge {
       return commit.sha;
     },
     async release({ tag, sha, notes, prerelease }) {
-      return (await call("/releases", "POST", { tag_name: tag, target_commitish: sha, name: tag, body: notes, prerelease })).html_url;
+      const made = await call("/releases", "POST", { tag_name: tag, target_commitish: sha, name: tag, body: notes, prerelease });
+      // GitHub takes the files at another host, which it names.
+      const to = String(made.upload_url ?? "").split("{")[0];
+      return {
+        url: made.html_url,
+        attach: (name, data) => upload(`${to}?name=${encodeURIComponent(name)}`, token, "POST", data),
+      };
     },
   };
 }
@@ -95,7 +120,16 @@ function gitea({ token, repository }: Hub): ReleaseForge {
     },
     async release({ tag, sha, notes, prerelease }) {
       const body = { tag_name: tag, target_commitish: sha, name: tag, body: notes, prerelease };
-      return (await call("/releases", { method: "POST", body })).html_url;
+      const made = await call("/releases", { method: "POST", body });
+      return {
+        url: made.html_url,
+        attach(name, data) {
+          const form = new FormData();
+          form.append("attachment", new Blob([new Uint8Array(data)]), name);
+          const to = `${requireForge("gitea").url}/api/v1/repos/${repository}/releases/${made.id}/assets`;
+          return upload(`${to}?name=${encodeURIComponent(name)}`, token, "POST", form);
+        },
+      };
     },
   };
 }
@@ -123,7 +157,16 @@ function gitlab({ token, repository }: Hub): ReleaseForge {
     async release({ tag, sha, notes }) {
       // GitLab has no pre-releases.
       const made = await call("/releases", { method: "POST", body: { tag_name: tag, ref: sha, name: tag, description: notes } });
-      return made._links.self;
+      return {
+        url: made._links.self,
+        // GitLab keeps files in the package registry and links them from the release.
+        async attach(name, data) {
+          const path = `/packages/generic/release/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
+          const to = `${requireForge("gitlab").url}/api/v4${project}${path}`;
+          await upload(to, token, "PUT", data);
+          await call(`/releases/${encodeURIComponent(tag)}/assets/links`, { method: "POST", body: { name, url: to } });
+        },
+      };
     },
   };
 }

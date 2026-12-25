@@ -309,6 +309,13 @@
       "when": 1798194065538,
       "tag": "0043_coordinator_rules_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798194644107,
+      "tag": "0044_packages_and_quality",
+      "breakpoints": true
     }
   ]
 }

@@ -30,6 +30,8 @@ export type Publish = {
   branch: string; head: string; version: string; tag: string; notes: string; prerelease: boolean;
   /** Whether to commit the changelog and version number first. */
   updateFiles: boolean;
+  /** Built files to attach, already read. */
+  assets?: { name: string; data: Buffer }[];
 };
 
 export async function publishRelease(forge: ReleaseForge, input: Publish, date = new Date().toISOString().slice(0, 10)) {
@@ -52,5 +54,14 @@ export async function publishRelease(forge: ReleaseForge, input: Publish, date =
     }
     if (files.length) sha = await forge.commit(branch, head, `Release ${version}`, files);
   }
-  return { url: await forge.release({ tag, sha, notes, prerelease }), sha };
+  const made = await forge.release({ tag, sha, notes, prerelease });
+  // The release exists by now, so a file that fails is reported and not thrown.
+  const failed: string[] = [];
+  for (const asset of input.assets ?? []) {
+    await made.attach(asset.name, asset.data).catch((error) => {
+      console.error("Release upload:", error instanceof Error ? error.message : error);
+      failed.push(asset.name);
+    });
+  }
+  return { url: made.url, sha, failed };
 }

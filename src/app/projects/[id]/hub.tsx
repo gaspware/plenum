@@ -40,7 +40,7 @@ export function useHub({ projectId, scope }: Props) {
   const post = async <T = object,>(payload: object): Promise<T | null> => {
     setBusy(true);
     setNotice("");
-    const response = await fetch(url, {
+    const response = await fetch(scoped(url, scope), {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
     }).catch(() => null);
     const result = response?.ok ? ((await response.json()) as T) : null;
