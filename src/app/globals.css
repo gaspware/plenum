@@ -177,3 +177,8 @@
   .markdown :is(th, td) { border: 1px solid var(--border); padding: 0.25rem 0.5rem; text-align: left; }
   .markdown hr { border-color: var(--border); }
 }
+
+/* Anchored sections stop below the header and the sticky section menu. */
+html:has([data-sticky-sections]) [id] {
+  scroll-margin-top: 8.5rem;
+}

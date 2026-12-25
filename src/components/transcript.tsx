@@ -27,7 +27,7 @@ export function Transcript({ events }: { events: StoredEvent[] }) {
           case "display":
             return <Display key={event.id} path={event.path} blocks={event.blocks} />;
           case "notice":
-            return <p key={event.id} className="text-muted-foreground border-l-2 pl-3 whitespace-pre-wrap">{event.text}</p>;
+            return <p key={event.id} className={`${event.failed ? "text-destructive border-destructive" : "text-muted-foreground"} border-l-2 pl-3 whitespace-pre-wrap`}>{event.text}</p>;
           case "status":
             return event.status === "stopped" || event.status === "failed"
               ? <p key={event.id} className="text-muted-foreground">Run {event.status}.</p>

@@ -30,9 +30,17 @@ export function Page({ title, intro, back, action, children }: PageProps) {
 }
 
 /** A row of links between related pages, or to the sections of one. */
-export function Tabs({ label, current, links }: { label: string; current?: string; links: readonly (readonly [string, string])[] }) {
+export function Tabs({ label, current, links, sticky }: {
+  label: string; current?: string; links: readonly (readonly [string, string])[];
+  /** For the section menu of a long page: it stays below the header, in one row on a phone. */
+  sticky?: boolean;
+}) {
   return (
-    <nav aria-label={label} className="bg-muted flex w-fit max-w-full flex-wrap gap-1 rounded-lg p-1 text-sm whitespace-nowrap">
+    <nav
+      aria-label={label} data-sticky-sections={sticky || undefined}
+      className={cn("bg-muted flex w-fit max-w-full flex-wrap gap-1 rounded-lg p-1 text-sm whitespace-nowrap",
+        sticky && "sticky top-14 z-20 shadow-sm max-sm:flex-nowrap max-sm:overflow-x-auto")}
+    >
       {links.map(([href, name]) => (
         <a
           key={href} href={href} aria-current={current === href ? "page" : undefined}
