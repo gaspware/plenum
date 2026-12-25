@@ -13,6 +13,7 @@ import { releaseForge } from "@/lib/release/forges";
 import { findConversation } from "@/lib/runs/engine";
 import { ownCheckout, ownProject } from "@/lib/runs/own-project";
 import { listAlerts } from "@/lib/security/alerts";
+import { scanFiles } from "@/lib/security/scan";
 import { overall } from "@/lib/ui/hub";
 import { checkoutOf } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
@@ -88,11 +89,12 @@ export function GET(request: Request, context: Context) {
     const number = Number(query.get("number"));
     const state = query.get("state") === "closed" ? "closed" : "open";
     const view = query.get("view");
-    if ((view === "pull" || view === "issue") && !(Number.isSafeInteger(number) && number > 0)) {
+    if ((view === "pull" || view === "issue" || view === "scan") && !(Number.isSafeInteger(number) && number > 0)) {
       return new Response("Invalid number", { status: 400 });
     }
     if (view === "pulls") return Response.json(await hubs.listPulls(hub, state));
     if (view === "pull") return Response.json(await hubs.getPull(hub, number, await viewer(own)));
+    if (view === "scan") return Response.json(scanFiles((await hubs.getPull(hub, number, await viewer(own))).files));
     if (view === "issues") {
       return Response.json(await hubs.listIssues(hub, state, (query.get("q") ?? "").slice(0, 200)));
     }
@@ -206,8 +208,15 @@ export function POST(request: Request, context: Context) {
       if (body.confirmed !== true || typeof body.sha !== "string" || !["merge", "squash", "rebase"].includes(body.method)) {
         return invalid();
       }
+      // Scanned here too, so that nothing is merged past a finding that was not shown.
+      if (body.anyway !== true) {
+        const { findings } = scanFiles((await hubs.getPull(hub, number, await viewer(own))).files);
+        if (findings.length) {
+          return new Response(msg("The security scan found something. Refresh, read it, and merge again."), { status: 409 });
+        }
+      }
       await hubs.mergePull(hub, number, body.sha, body.method);
-      await audit(`Merged #${number}`);
+      await audit(body.anyway === true ? `Merged #${number} despite security findings` : `Merged #${number}`);
     } else {
       return invalid();
     }

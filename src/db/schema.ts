@@ -772,6 +772,8 @@ export const schedules = pgTable(
     openPullRequest: boolean().notNull().default(false),
     /** The run adds tests, and may change nothing else. */
     testsOnly: boolean().notNull().default(false),
+    /** A package update: nothing is pushed unless the tests still pass. */
+    updatesPackages: boolean().notNull().default(false),
     maxTokens: integer().notNull(),
     maxUsd: doublePrecision(),
     nextRunAt: timestamp({ withTimezone: true }).notNull(),

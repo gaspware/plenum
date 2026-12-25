@@ -35,7 +35,7 @@ export async function listSchedules(db: Db, projectId: string): Promise<Schedule
       .orderBy(desc(scheduleRuns.createdAt)).limit(HISTORY);
     return {
       id: s.id, name: s.name, prompt: s.prompt, days: s.days, time: s.time, timeZone: s.timeZone,
-      openPullRequest: s.openPullRequest, testsOnly: s.testsOnly, maxTokens: s.maxTokens, maxUsd: s.maxUsd,
+      openPullRequest: s.openPullRequest, testsOnly: s.testsOnly, updatesPackages: s.updatesPackages, maxTokens: s.maxTokens, maxUsd: s.maxUsd,
       enabled: s.enabled, nextRunAt: s.nextRunAt.toISOString(),
       runs: history.map((r) => ({
         id: r.id, status: r.status, reason: r.reason, at: r.dueAt.toISOString(),

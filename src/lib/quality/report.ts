@@ -7,7 +7,7 @@ export type Report = {
   page?: Page | string;
   speed: boolean;
   accessibility: boolean;
-  security?: { secrets: string[]; advisories: string[]; problems: string[] };
+  security?: { secrets: string[]; code?: string[]; advisories: string[]; problems: string[] };
 };
 
 const SECRETS: [string, RegExp][] = [
@@ -78,7 +78,7 @@ export function markdown(report: Report, sha: string) {
     }
   }
   if (security) {
-    const found = [...security.secrets, ...security.advisories];
+    const found = [...security.secrets, ...security.code ?? [], ...security.advisories];
     lines.push("", `**Security**: ${found.length || security.problems.length ? "" : "nothing found"}`,
       ...list(found), ...list(security.problems));
   }
