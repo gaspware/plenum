@@ -159,6 +159,8 @@ export async function runTool(
   input: unknown,
   signal: AbortSignal,
   secrets?: Pick<ProjectEnv, "env" | "scrub">,
+  /** Folders of the task's further repositories. */
+  repositories: string[] = [],
 ): Promise<string> {
   // Before any truncation, which could otherwise cut a secret in half and let part of it through.
   const scrub = secrets?.scrub ?? ((value: string) => value);
@@ -182,6 +184,18 @@ export async function runTool(
     return encodeText(path, content, previous);
   };
 
+  /** A Git command in every repository of the task, each under its folder's name. */
+  const everywhere = async (args: string[]) => {
+    const main = await exec(["git", ...args]);
+    if (!repositories.length) return main;
+    const parts = [main && `== main repository\n${main}`];
+    for (const dir of repositories) {
+      const output = await exec(["git", "-C", dir, ...args]);
+      parts.push(output && `== ${dir}/\n${output}`);
+    }
+    return headTail(parts.filter(Boolean).join("\n"));
+  };
+
   switch (name) {
     case "list":
       return exec(["ls", "-Ap", "--", workspacePath(text(input, "path", "."))]);
@@ -200,9 +214,9 @@ export async function runTool(
       return found || "No matches.";
     }
     case "git_status":
-      return exec(["git", "status", "--short", "--branch"]);
+      return everywhere(["status", "--short", "--branch"]);
     case "git_diff":
-      return (await exec(["git", "diff", "HEAD"])) || "No changes to tracked files.";
+      return (await everywhere(["diff", "HEAD"])) || "No changes to tracked files.";
     case "edit": {
       const path = text(input, "path");
       const { data, content: before } = await read(path);

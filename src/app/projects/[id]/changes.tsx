@@ -8,10 +8,11 @@ import { FILES_CHANGED } from "@/lib/files/signals";
 import { anchorKey, anchors, diffPath, sideBySide, type Side } from "@/lib/ui/diff";
 import { problem } from "@/lib/ui/problem";
 import { useStored, writeStored } from "@/lib/ui/stored";
-import { scoped } from "@/lib/ui/scope";
+import { inRepo, scoped } from "@/lib/ui/scope";
 import { PREFILL } from "@/lib/files/signals";
 
 import { Finding, findingId, findingsAt, ReviewBar, useReview, type ReviewHandle } from "./review";
+import { RepoPicker } from "./repo-picker";
 import { SwipeReview } from "./swipe-review";
 
 type Diff = { diff: string; truncated: boolean; hash: string };
@@ -87,9 +88,20 @@ function UnifiedDiff({ diff, comments, review }: { diff: string; comments: Comme
   );
 }
 
-export function Changes(
-  { projectId, scope, active, reviewable }: { projectId: string; scope: string; active: boolean; reviewable: boolean },
-) {
+type Props = { projectId: string; scope: string; active: boolean; reviewable: boolean };
+
+export function Changes(props: Props) {
+  const [repo, setRepo] = useState("");
+  return (
+    <div className="space-y-2">
+      <RepoPicker projectId={props.projectId} value={repo} onChange={setRepo} />
+      {/* Reviews are about the main repository. */}
+      <RepositoryChanges key={repo} {...props} repo={repo} reviewable={props.reviewable && !repo} />
+    </div>
+  );
+}
+
+function RepositoryChanges({ projectId, scope, active, reviewable, repo }: Props & { repo: string }) {
   const split = useStored("plenum:diff-split", false);
   const [changes, setChanges] = useState<Diff>();
   const [message, setMessage] = useState("");
@@ -98,11 +110,11 @@ export function Changes(
   const [committing, setCommitting] = useState(false);
   const [stale, setStale] = useState(0);
   const [swiping, setSwiping] = useState<string>();
-  const url = scoped(`/api/projects/${projectId}/changes`, scope);
+  const url = inRepo(scoped(`/api/projects/${projectId}/changes`, scope), repo);
   const review = useReview(projectId, scope, active);
 
   // Comments whose line is in the diff sit under it; the rest are listed above.
-  const comments = findingsAt(review.state?.review?.findings ?? []);
+  const comments = findingsAt(repo ? [] : review.state?.review?.findings ?? []);
   const shown = new Set(anchors(changes?.diff ?? ""));
   const inline = new Set([...comments].filter(([key]) => shown.has(key)).flatMap(([, found]) => found.map((f) => f.id)));
 

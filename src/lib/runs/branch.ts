@@ -7,6 +7,7 @@ import type { Db } from "@/db";
 import { conversations, messageImages, runEvents, runs } from "@/db/schema";
 import { ChangesError } from "@/lib/changes";
 import { MAX_TITLE } from "@/lib/tasks";
+import { inRepository, listProjectRepositories } from "@/lib/repositories";
 import { checkoutOf, createConversation, prepareCheckout, type CloneDeps, type Project } from "@/lib/workspaces";
 import { withWriteLock } from "@/sandbox/lock";
 
@@ -83,6 +84,10 @@ export async function branchConversation(
       }
     }
     await carryFiles(sandbox, from.workspace, to.workspace, before);
+    // Further repositories have no checkpoint per step: they come over as they are now.
+    for (const repository of await listProjectRepositories(db, project.id)) {
+      await carryFiles(inRepository(sandbox, repository), from.workspace, to.workspace);
+    }
   } catch (error) {
     console.error("Could not carry files to the branch:", error);
     note = "The files of the original task could not be copied, so this branch starts from the project's branch.";

@@ -12,14 +12,15 @@ import { github, type GitHubClient } from "@/lib/github";
 import { withForge } from "@/lib/forges";
 import { cloneUrl } from "@/lib/forges/config";
 import { githubApp, type GitHubAppClient } from "@/lib/github-app";
-import { cloneRepository } from "@/sandbox/clone";
+import { cloneRepository, type runGit } from "@/sandbox/clone";
+import { ensureRepositories } from "@/lib/repositories";
 import { markBusy } from "@/sandbox/limit";
 
 export type Project = typeof projects.$inferSelect;
 /** A project seen from one checkout: `id` stays the project's, `workspace` names the sandbox. */
 export type Checkout = Project & { workspace: string };
 
-export type CloneDeps = { github?: GitHubClient; app?: GitHubAppClient; clone?: typeof cloneRepository; setup?: typeof runSetup };
+export type CloneDeps = { github?: GitHubClient; app?: GitHubAppClient; clone?: typeof cloneRepository; setup?: typeof runSetup; git?: typeof runGit };
 
 /** The sandbox of a checkout: the project's own id stands for its first one. */
 export const box = (project: { id: string; workspace?: string }) => project.workspace ?? project.id;
@@ -61,7 +62,14 @@ const shared = globalThis as { plenumClones?: Map<string, Promise<void>> };
 const cloning = (shared.plenumClones ??= new Map());
 
 /** Clones a new checkout on first use. Callers that arrive meanwhile wait for the same clone. */
-export function prepareCheckout(db: Db, checkout: Checkout, deps: CloneDeps = {}) {
+export async function prepareCheckout(db: Db, checkout: Checkout, deps: CloneDeps = {}) {
+  await prepareMain(db, checkout, deps);
+  // A repository that cannot be cloned must not lock the owner out of the project; a run reports it.
+  await ensureRepositories(db, checkout, deps)
+    .catch((error: Error) => console.error("Could not add a repository to the checkout:", error.message));
+}
+
+function prepareMain(db: Db, checkout: Checkout, deps: CloneDeps) {
   const id = checkout.workspace;
   if (id === checkout.id) return Promise.resolve();
   let pending = cloning.get(id);

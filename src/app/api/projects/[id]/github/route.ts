@@ -5,11 +5,12 @@ import { withForge } from "@/lib/forges";
 import { isOtherForge } from "@/lib/forges/config";
 import { github } from "@/lib/github";
 import { githubApp, GitHubConfigError, GitHubRequestError } from "@/lib/github-app";
-import { branchStatus, describeWork, openPullRequest, pushBranch, startFresh, updateBranch } from "@/lib/publish";
+import { branchStatus, describeWork, linkPullRequests, openPullRequest, pushBranch, startFresh, updateBranch } from "@/lib/publish";
 import { writeText } from "@/lib/publish-text";
 import { dropCheckpoints } from "@/lib/runs/checkpoints";
 import { startFromIssue } from "@/lib/issues/start";
 import { isRunActive, TerminalProjectError, RunActiveError } from "@/lib/runs/engine";
+import { findProjectRepository, listProjectRepositories, repositoryDeps, repositoryView } from "@/lib/repositories";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { listAlerts } from "@/lib/security/alerts";
 import { startFix } from "@/lib/security/fix";
@@ -19,7 +20,12 @@ import { Sandboxes } from "@/sandbox";
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/github">) {
   const own = await ownCheckout((await params).id, request);
   if (!own) return new Response("Not found", { status: 404 });
-  const { db, user, project } = own;
+  const { db, user } = own;
+  // `?repo=` works on one of the project's further repositories.
+  const dir = new URL(request.url).searchParams.get("repo");
+  const extra = dir ? await findProjectRepository(db, own.project.id, dir) : undefined;
+  if (dir && !extra) return new Response("Not found", { status: 404 });
+  const project = extra ? repositoryView(own.project, extra) : own.project;
   const body = await request.json().catch(() => null);
   const action = body?.action;
   const confirmed = body?.confirmed === true;
@@ -39,12 +45,17 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     return new Response("Wait for the run to finish, or stop it.", { status: 409 });
   }
 
+  if (extra && ["start", "issues", "fix-alert"].includes(action)) {
+    return new Response("Invalid action", { status: 400 });
+  }
+
   const number = body?.number;
   if (action === "start" && !(Number.isSafeInteger(number) && number > 0)) {
     return new Response("Invalid number", { status: 400 });
   }
 
-  const deps = { db, github, app: githubApp, sandbox: new Sandboxes() };
+  const base = { db, github, app: githubApp, sandbox: new Sandboxes() };
+  const deps = extra ? repositoryDeps(base, extra) : base;
   const forge = withForge(deps, project.forge, user.id);
   try {
     if (action === "start") {
@@ -83,6 +94,11 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     if (action === "pull-request") {
       const opened = await openPullRequest(deps, project, title, description);
       await recordAudit(db, project, "pull_request", opened.pullRequest);
+      const others = (await listProjectRepositories(db, project.id)).filter((r) => r.id !== extra?.id)
+        .map((r) => repositoryView(own.project, r));
+      if (others.length || extra) {
+        await linkPullRequests(base, { project, url: opened.pullRequest }, extra ? [own.project, ...others] : others);
+      }
       return Response.json(opened);
     }
     const author = await commitAuthor(db, user.id, forge.github);

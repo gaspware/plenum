@@ -34,6 +34,7 @@ import { Network } from "./network";
 import { ProjectType } from "./project-type";
 import { SettingsForm } from "./settings-form";
 import { SftpDeploy } from "./sftp";
+import { Repositories } from "./repositories";
 import { Sharing } from "./sharing";
 import { Variables } from "./variables";
 
@@ -184,6 +185,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       </SettingsForm>
       {!claude && <Memory projectId={project.id} initial={await listNotes(db, project.id)} />}
       {!claude && <ClaudeImport projectId={project.id} documents={await listDocuments(db, project.id)} />}
+      <Repositories projectId={project.id} main={project.repository} />
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       {!claude && <McpServers projectId={project.id} initial={await listServers(db, project.id)} />}
       {placement && <Computer projectId={project.id} current={project.runnerId} computers={computers} />}
