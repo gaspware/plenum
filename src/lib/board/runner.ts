@@ -11,6 +11,7 @@ import { boards, boardTasks, modelUsage, projects, runs, workspaces } from "@/db
 import { getAccountLimits, getMemberLimits, monthStart } from "@/lib/agents/budget";
 import { mayRunFor } from "@/lib/auth/access";
 import { ownBranch } from "@/lib/changes";
+import { reportTasks } from "@/lib/coordinator/report";
 import { allowedLogins } from "@/lib/config";
 import { github } from "@/lib/github";
 import { githubApp } from "@/lib/github-app";
@@ -47,18 +48,27 @@ export async function startQueuedTasks(deps: BoardDeps, now = new Date()) {
   const started: Promise<void>[] = [];
   const due = await db.select().from(boards)
     .where(and(eq(boards.running, true), or(isNull(boards.startsAt), lte(boards.startsAt, now))));
-  for (const { userId } of due) {
+  const on = new Set(due.map((b) => b.userId));
+  // A coordinator's tasks were asked for in its chat, so they do not wait for the board to be turned on.
+  const asked = await db.selectDistinct({ userId: boardTasks.userId }).from(boardTasks)
+    .where(and(eq(boardTasks.status, "pending"), eq(boardTasks.coordinator, true)));
+  for (const userId of new Set([...on, ...asked.map((t) => t.userId)])) {
     if (await capReached(deps, userId)) {
-      await db.update(boards).set({ running: false, reason: "The monthly cap was reached." }).where(eq(boards.userId, userId));
+      if (on.has(userId)) {
+        await db.update(boards).set({ running: false, reason: "The monthly cap was reached." }).where(eq(boards.userId, userId));
+      }
       continue;
     }
     while (!atCapacity() && (await taskSlots(db, userId))) {
       const [next] = await db.select().from(boardTasks)
-        .where(and(eq(boardTasks.userId, userId), eq(boardTasks.status, "pending")))
+        .where(and(
+          eq(boardTasks.userId, userId), eq(boardTasks.status, "pending"),
+          on.has(userId) ? undefined : eq(boardTasks.coordinator, true),
+        ))
         .orderBy(asc(boardTasks.position)).limit(1);
       if (!next) {
         // Done, so that a task added later does not start by surprise.
-        await db.update(boards).set({ running: false, startsAt: null }).where(eq(boards.userId, userId));
+        if (on.has(userId)) await db.update(boards).set({ running: false, startsAt: null }).where(eq(boards.userId, userId));
         break;
       }
       // Claimed, so that two callers cannot start the same task.
@@ -74,6 +84,7 @@ export async function startQueuedTasks(deps: BoardDeps, now = new Date()) {
         }
         const reason = error instanceof Error ? error.message : String(error);
         await update(deps, claimed.id, { status: "failed", reason, finishedAt: new Date() });
+        if (claimed.coordinator) await reportTasks(db, claimed.projectId);
       }
     }
   }
@@ -136,6 +147,7 @@ async function close(deps: BoardDeps, id: string, runId: string, checkout: Check
     : ran.status !== "done" ? "failed"
     : task.pullRequest ? "opened" : changed === false ? "unchanged" : "changes";
   await update(deps, id, { status, reason: status === "failed" ? "Open the task to see why." : null, finishedAt: new Date() });
+  if (task.coordinator) await reportTasks(db, task.projectId);
   if (task.pullRequest || changed === false) await free(deps, checkout, Boolean(task.pullRequest));
 }
 

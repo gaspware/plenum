@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `/playtest`: an agent plays a web, desktop or Godot game and reports crashes, slow spots and dead ends.
+- `GAMES=1` adds a window view for desktop programs and games to the Preview tab, and Godot (needs the rebuilt sandbox image).
+- **Releases** (repository tab): suggests the version and notes, updates the changelog and version number, then tags and publishes.
+- **Deploy by SFTP** (project settings) uploads a folder to ordinary web hosting, after you review the file list and confirm the server's key.
+- An **Assets** tab shows a project's images, sounds and 3D models, and replaces them.
+- Agents and the Assets tab can make images (your OpenAI or Google key) and sound effects (an ElevenLabs key, added in **Settings**). They count toward budgets and member limits.
+- The preview can show phone, tablet and desktop sizes at once.
+- **Reports**: your own apps can send errors (a JavaScript tag or `plenum.php`), and testers can send bugs with a screenshot. Repeats are grouped, and a report can become a plan for a fix.
 - Run a project's sandboxes on your own PC or a second server (**Settings > Your computers**). The computer connects out to Plenum and needs only Docker.
 - PHP 8.4 with Composer and the usual extensions is in the default sandbox image, so rebuild it.
 - A project can use an image of its own: a ready-made Go, Rust, Java, .NET or Ruby one, or any from a public registry (**Settings > Image and services**).

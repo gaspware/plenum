@@ -35,7 +35,7 @@ export async function getBoard(db: Db, userId: string) {
 
 /** Puts a task at the end of the queue. Only in the user's own projects: their keys pay for it. */
 export async function addTask(
-  db: Db, userId: string, input: { projectId: string; prompt: string; openPullRequest: boolean },
+  db: Db, userId: string, input: { projectId: string; prompt: string; openPullRequest: boolean; coordinator?: boolean },
 ) {
   const prompt = input.prompt.trim();
   if (!prompt || prompt.length > MAX_TASK) throw new BoardError(`Describe the task in at most ${MAX_TASK} characters.`);
@@ -50,10 +50,11 @@ export async function addTask(
   const { scrub } = await projectEnv(db, project.id);
   const [last] = await db.select({ position: sql<number>`coalesce(max(${boardTasks.position}), 0)`.mapWith(Number) })
     .from(boardTasks).where(eq(boardTasks.userId, userId));
-  await db.insert(boardTasks).values({
+  const [task] = await db.insert(boardTasks).values({
     userId, projectId: project.id, prompt: redact(scrub(prompt)), openPullRequest: input.openPullRequest,
-    position: last.position + 1,
-  });
+    coordinator: input.coordinator, position: last.position + 1,
+  }).returning({ id: boardTasks.id });
+  return task.id;
 }
 
 /** Swaps a queued task with its neighbour. */

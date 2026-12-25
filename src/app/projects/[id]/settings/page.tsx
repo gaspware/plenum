@@ -14,11 +14,14 @@ import { listHosts } from "@/lib/network/policy";
 import { enabledAgents } from "@/sandbox/config";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getConnection } from "@/lib/deploy/coolify";
+import { listDocuments } from "@/lib/claude-project";
 import { listServers } from "@/lib/mcp";
 import { listRunners } from "@/lib/runners";
 import { listNotes } from "@/lib/memory";
+import { listConversations } from "@/lib/runs/conversations";
 import { listVariables } from "@/lib/variables";
 
+import { ClaudeImport } from "./claude-import";
 import { Computer } from "./computer";
 import { DeleteProject } from "./delete";
 import { Deploy } from "./deploy";
@@ -30,6 +33,7 @@ import { ModelPicker } from "./model-picker";
 import { Network } from "./network";
 import { ProjectType } from "./project-type";
 import { SettingsForm } from "./settings-form";
+import { SftpDeploy } from "./sftp";
 import { Sharing } from "./sharing";
 import { Variables } from "./variables";
 
@@ -74,10 +78,10 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
     <Page title={`${project.repository} settings`} back={{ href: `/projects/${project.id}`, label: "Back to project" }}>
       <Tabs
         label="Project settings sections"
-        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#network", "Network"], ["#sharing", "Sharing"]] : [
-          ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
-          ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sharing", "Sharing"],
-          [`/projects/${project.id}/schedules`, "Schedules →"],
+        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#network", "Network"], ["#sharing", "Sharing"], [`/projects/${project.id}/reports`, "Reports →"]] : [
+          ["#general", "Agents"], ["#memory", "Memory"], ["#import", "Import"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
+          ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#sharing", "Sharing"],
+          [`/projects/${project.id}/schedules`, "Schedules →"], [`/projects/${project.id}/reports`, "Reports →"],
         ]}
       />
       {justSaved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Settings saved.</p>}
@@ -179,12 +183,14 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
         </>}
       </SettingsForm>
       {!claude && <Memory projectId={project.id} initial={await listNotes(db, project.id)} />}
+      {!claude && <ClaudeImport projectId={project.id} documents={await listDocuments(db, project.id)} />}
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       {!claude && <McpServers projectId={project.id} initial={await listServers(db, project.id)} />}
       {placement && <Computer projectId={project.id} current={project.runnerId} computers={computers} />}
       <Environment projectId={project.id} image={project.sandboxImage} services={project.services} />
       <DevEnvironment projectId={project.id} initial={project.devSetup} />
       <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />
+      <SftpDeploy projectId={project.id} tasks={await listConversations(db, project.id)} />
       {(claude || enabledAgents().length > 0) && <ProjectType projectId={project.id} kind={project.kind} />}
       <Network projectId={project.id} ask={project.networkAsk} initial={await listHosts(db, project.id)} />
       <Sharing projectId={project.id} ownerId={user.id} />
