@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import { MAX_TOOLS_ON, suggestName, toolTokens, type McpServer } from "@/lib/mcp/rules";
 import { problem } from "@/lib/ui/problem";
@@ -16,6 +17,7 @@ const blank: Draft = { name: "", url: "", auth: "none", header: "X-API-Key", val
 type Send = (method: "POST" | "PATCH" | "DELETE", body: object) => Promise<string | null>;
 
 export function McpServers({ projectId, initial }: { projectId: string; initial: McpServer[] }) {
+  const tr = useT();
   const [servers, setServers] = useState(initial);
   const [draft, setDraft] = useState<Draft | null>(null);
   /** The server whose tool list is open. */
@@ -28,7 +30,7 @@ export function McpServers({ projectId, initial }: { projectId: string; initial:
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     }).catch(() => null);
-    if (!response?.ok) return problem(response, "Could not save");
+    if (!response?.ok) return problem(response, tr("Could not save"));
     const next: McpServer[] = await response.json();
     // A new server opens on its tools, which all start off.
     const added = next.find((s) => !servers.some((old) => old.id === s.id));
@@ -42,21 +44,19 @@ export function McpServers({ projectId, initial }: { projectId: string; initial:
 
   return (
     <section id="mcp" aria-labelledby="mcp-title" className="scroll-mt-4 space-y-3 rounded-lg border p-4">
-      <h2 id="mcp-title" className="font-semibold">MCP servers</h2>
+      <h2 id="mcp-title" className="font-semibold"><T k="MCP servers" /></h2>
       <p className="text-muted-foreground text-sm">
-        Connect the agents to tools such as a database, documentation or an issue tracker. Only remote servers
-        (streamable HTTP or SSE) are supported, not local commands. Changes apply from the next run.
+        <T k="Connect the agents to tools such as a database, documentation or an issue tracker. Only remote servers (streamable HTTP or SSE) are supported, not local commands. Changes apply from the next run." />
       </p>
       {active.length > 0 && (
         <p className="bg-muted rounded-md p-3 text-sm">
-          <strong>{active.length} of {MAX_TOOLS_ON} tools on</strong>, about {count(tokens)} extra tokens on each
-          step of an agent that gets them all. Fewer tools cost less.
+          <T k="<0>{length} of {MAX_TOOLS_ON} tools on</0>, about {a2} extra tokens on each step of an agent that gets them all. Fewer tools cost less." v={{ length: active.length, MAX_TOOLS_ON: MAX_TOOLS_ON, a2: count(tokens) }} c={[<strong key="0" />]} />
         </p>
       )}
 
       {servers.length === 0 && !draft && (
         <p className="text-muted-foreground rounded-md border border-dashed p-4 text-center text-sm">
-          No servers yet. Add one with the address from its documentation.
+          <T k="No servers yet. Add one with the address from its documentation." />
         </p>
       )}
       <ul className="space-y-2 empty:hidden">
@@ -82,7 +82,7 @@ export function McpServers({ projectId, initial }: { projectId: string; initial:
       {draft && !draft.id ? (
         <div className="rounded-md border"><ServerForm draft={draft} setDraft={setDraft} send={send} /></div>
       ) : (
-        <Button type="button" variant="outline" onClick={() => setDraft(blank)}>Add server</Button>
+        <Button type="button" variant="outline" onClick={() => setDraft(blank)}><T k="Add server" /></Button>
       )}
     </section>
   );
@@ -91,6 +91,7 @@ export function McpServers({ projectId, initial }: { projectId: string; initial:
 function ServerForm({ draft, setDraft, send, saved }: {
   draft: Draft; setDraft: (draft: Draft | null) => void; send: Send; saved?: McpServer;
 }) {
+  const tr = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const headerName = { none: "", bearer: "Authorization", header: draft.header.trim() }[draft.auth];
@@ -110,35 +111,35 @@ function ServerForm({ draft, setDraft, send, saved }: {
   return (
     <form onSubmit={submit} className="space-y-2 p-3" noValidate>
       <label className="block text-sm">
-        Server address
+        <T k="Server address" />
         <input
           type="url" value={draft.url} autoFocus spellCheck={false} autoComplete="off"
-          placeholder="https://mcp.example.com/mcp" className={field}
+          placeholder={tr("https://mcp.example.com/mcp")} className={field}
           onChange={(e) => setDraft({ ...draft, url: e.target.value })}
         />
       </label>
       <label className="block text-sm">
-        Name
+        <T k="Name" />
         <input
           value={draft.name} spellCheck={false} autoComplete="off" maxLength={20}
-          placeholder={suggestName(draft.url) || "tracker"} className={field}
+          placeholder={suggestName(draft.url) || tr("tracker")} className={field}
           onChange={(e) => setDraft({ ...draft, name: e.target.value })}
         />
       </label>
       <label className="block text-sm">
-        Sign-in
+        <T k="Sign-in" />
         <select
           value={draft.auth} className={field}
           onChange={(e) => setDraft({ ...draft, auth: e.target.value as Auth })}
         >
-          <option value="none">None</option>
-          <option value="bearer">Access token</option>
-          <option value="header">API key in a custom header</option>
+          <option value="none">{tr("None")}</option>
+          <option value="bearer">{tr("Access token")}</option>
+          <option value="header">{tr("API key in a custom header")}</option>
         </select>
       </label>
       {draft.auth === "header" && (
         <label className="block text-sm">
-          Header name
+          <T k="Header name" />
           <input
             value={draft.header} spellCheck={false} autoComplete="off" className={field}
             onChange={(e) => setDraft({ ...draft, header: e.target.value })}
@@ -147,24 +148,23 @@ function ServerForm({ draft, setDraft, send, saved }: {
       )}
       {draft.auth !== "none" && (
         <label className="block text-sm">
-          {draft.auth === "bearer" ? "Access token" : "API key"}
+          {draft.auth === "bearer" ? <T k={"Access token"} /> : <T k={"API key"} />}
           <input
             type="password" value={draft.value} autoComplete="new-password" className={field}
-            placeholder={keeps ? "Leave empty to keep the saved one" : ""}
+            placeholder={keeps ? tr("Leave empty to keep the saved one") : ""}
             onChange={(e) => setDraft({ ...draft, value: e.target.value })}
           />
           <span className="text-muted-foreground mt-1 block text-xs">
-            Stored encrypted and never shown again. Use a token with only the access the agents need.
-            Signing in through the server&apos;s own login page (OAuth) is not supported.
+            <T k="Stored encrypted and never shown again. Use a token with only the access the agents need. Signing in through the server’s own login page (OAuth) is not supported." />
           </span>
         </label>
       )}
-      {error && <p role="alert" className="text-destructive text-sm break-words">{error}</p>}
+      {error && <p role="alert" className="text-destructive text-sm break-words">{tr(error)}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={busy || !draft.url.trim()}>
-          {busy ? "Connecting…" : saved ? "Save and reconnect" : "Connect"}
+          {busy ? <T k={"Connecting…"} /> : saved ? <T k={"Save and reconnect"} /> : <T k={"Connect"} />}
         </Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => setDraft(null)}>Cancel</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setDraft(null)}><T k="Cancel" /></Button>
       </div>
     </form>
   );
@@ -173,6 +173,7 @@ function ServerForm({ draft, setDraft, send, saved }: {
 function Server({ server, send, open, toggle, edit }: {
   server: McpServer; send: Send; open: boolean; toggle: () => void; edit: () => void;
 }) {
+  const tr = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
@@ -192,7 +193,7 @@ function Server({ server, send, open, toggle, edit }: {
     else setDone(message);
   }
 
-  const choose = (names: string[]) => change("PATCH", { on: names }, "Saved.");
+  const choose = (names: string[]) => change("PATCH", { on: names }, tr("Saved."));
 
   return (
     <div>
@@ -204,29 +205,28 @@ function Server({ server, send, open, toggle, edit }: {
         <label className="flex items-center gap-1 text-sm">
           <input
             type="checkbox" role="switch" checked={server.enabled} disabled={busy}
-            aria-label={`Use ${server.name}`}
-            onChange={(e) => change("PATCH", { enabled: e.target.checked }, "Saved.")}
+            aria-label={tr("Use {name}", { name: server.name })}
+            onChange={(e) => change("PATCH", { enabled: e.target.checked }, tr("Saved."))}
           />
-          {server.enabled ? "On" : "Off"}
+          {server.enabled ? <T k={"On"} /> : <T k={"Off"} />}
         </label>
         <Button type="button" size="sm" variant="outline" aria-expanded={open} onClick={toggle}>
-          {open ? "Hide tools" : `Tools: ${on.length} of ${server.tools.length} on`}
+          {open ? <T k={"Hide tools"} /> : tr("Tools: {length} of {length1} on", { length: on.length, length1: server.tools.length })}
         </Button>
       </div>
       {open && (
         <div className="space-y-2 border-t p-3">
           {server.tools.length === 0 ? (
-            <p className="text-muted-foreground text-sm">This server offers no tools.</p>
+            <p className="text-muted-foreground text-sm"><T k="This server offers no tools." /></p>
           ) : (
             <>
               <p className="text-muted-foreground text-xs">
-                Tick what the agents need. Builder gets every ticked tool. Scout, Reviewer and plan mode only get
-                those the server marks read-only, so connect servers whose labels you trust.
+                <T k="Tick what the agents need. Builder gets every ticked tool. Scout, Reviewer and plan mode only get those the server marks read-only, so connect servers whose labels you trust." />
               </p>
               {server.tools.length > 6 && (
                 <input
                   type="search" value={filter} onChange={(e) => setFilter(e.target.value)}
-                  placeholder="Filter tools" aria-label={`Filter ${server.name} tools`} className={field}
+                  placeholder={tr("Filter tools")} aria-label={tr("Filter {name} tools", { name: server.name })} className={field}
                 />
               )}
               <div className="flex flex-wrap gap-2">
@@ -234,12 +234,12 @@ function Server({ server, send, open, toggle, edit }: {
                   type="button" size="sm" variant="outline" disabled={busy}
                   onClick={() => choose([...new Set([...on, ...matches.filter((t) => t.readOnly).map((t) => t.name)])])}
                 >
-                  Tick read-only
+                  <T k="Tick read-only" />
                 </Button>
                 <Button
                   type="button" size="sm" variant="outline" disabled={busy || !on.length} onClick={() => choose([])}
                 >
-                  Untick all
+                  <T k="Untick all" />
                 </Button>
               </div>
               <ul className="max-h-96 divide-y overflow-y-auto rounded-md border">
@@ -254,9 +254,9 @@ function Server({ server, send, open, toggle, edit }: {
                         <span className="flex flex-wrap items-center gap-x-2">
                           <code className="text-sm font-medium break-all">{t.name}</code>
                           <span className="bg-muted rounded px-1.5 text-xs">
-                            {t.readOnly ? "Read-only" : "Can change data"}
+                            {t.readOnly ? <T k={"Read-only"} /> : <T k={"Can change data"} />}
                           </span>
-                          <span className="text-muted-foreground text-xs">≈{count(toolTokens(t))} tokens</span>
+                          <span className="text-muted-foreground text-xs"><T k="≈{a0} tokens" v={{ a0: count(toolTokens(t)) }} /></span>
                         </span>
                         <span className="text-muted-foreground line-clamp-2 text-xs" title={t.description}>
                           {t.description}
@@ -265,37 +265,37 @@ function Server({ server, send, open, toggle, edit }: {
                     </label>
                   </li>
                 ))}
-                {!matches.length && <li className="text-muted-foreground p-2 text-sm">No tool matches.</li>}
+                {!matches.length && <li className="text-muted-foreground p-2 text-sm"><T k="No tool matches." /></li>}
               </ul>
             </>
           )}
           <div className="flex flex-wrap gap-2">
             <Button
               type="button" size="sm" variant="ghost" disabled={busy}
-              onClick={() => change("PATCH", { refresh: true }, "Tool list updated.")}
+              onClick={() => change("PATCH", { refresh: true }, tr("Tool list updated."))}
             >
-              Refresh tools
+              <T k="Refresh tools" />
             </Button>
-            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={edit}>Edit</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={edit}><T k="Edit" /></Button>
             {deleting ? (
               <span className="flex items-center gap-2 text-sm">
-                Delete {server.name}?
+                <T k="Delete {name}?" v={{ name: server.name }} />
                 <Button
                   type="button" size="sm" variant="destructive" disabled={busy}
                   onClick={() => change("DELETE", {})}
                 >
-                  Delete
+                  <T k="Delete" />
                 </Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => setDeleting(false)}>Keep</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => setDeleting(false)}><T k="Keep" /></Button>
               </span>
             ) : (
-              <Button type="button" size="sm" variant="ghost" onClick={() => setDeleting(true)}>Delete</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setDeleting(true)}><T k="Delete" /></Button>
             )}
           </div>
         </div>
       )}
-      {error && <p role="alert" className="text-destructive px-3 pb-2 text-sm break-words">{error}</p>}
-      <p role="status" className="text-muted-foreground px-3 pb-2 text-xs empty:hidden">{busy ? "Working…" : done}</p>
+      {error && <p role="alert" className="text-destructive px-3 pb-2 text-sm break-words">{tr(error)}</p>}
+      <p role="status" className="text-muted-foreground px-3 pb-2 text-xs empty:hidden">{busy ? <T k={"Working…"} /> : done}</p>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { getDb } from "@/db";
 import { createApiToken, deleteApiToken, listApiTokens } from "@/lib/api-tokens";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { msg } from "@/lib/i18n";
 
 const forbidden = () => new Response("Forbidden", { status: 403 });
 
@@ -8,10 +9,10 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return forbidden();
   const name = String((await request.json().catch(() => null))?.name ?? "").trim().slice(0, 80);
-  if (!name) return new Response("Enter a name.", { status: 400 });
+  if (!name) return new Response(msg("Enter a name."), { status: 400 });
   const db = getDb();
   const token = await createApiToken(db, user.id, name);
-  if (!token) return new Response("Delete a token first.", { status: 409 });
+  if (!token) return new Response(msg("Delete a token first."), { status: 409 });
   return Response.json({ token, tokens: await listApiTokens(db, user.id) });
 }
 

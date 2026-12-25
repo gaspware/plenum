@@ -9,6 +9,7 @@ import { appChecks, liveApps, projects, reports } from "@/db/schema";
 import { guardedProbe } from "@/lib/agents/guarded-fetch";
 import { sendAlert } from "@/lib/alerts";
 import { every } from "@/lib/schedule/ticker";
+import { msg } from "@/lib/i18n";
 
 const EVERY_MS = 5 * 60_000;
 const WEEK_MS = 7 * 24 * 60 * 60_000;
@@ -22,7 +23,7 @@ export class AppError extends Error {}
 export function appAddress(value: string) {
   const url = value.length <= 500 ? URL.parse(value.trim()) : null;
   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-    throw new AppError("Write the app's address as https://example.com.");
+    throw new AppError(msg("Write the app's address as https://example.com."));
   }
   return url.toString();
 }

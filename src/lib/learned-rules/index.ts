@@ -11,6 +11,7 @@ import type { ModelClient } from "@/lib/agents/client";
 import { MAX_CUSTOM_CHARS } from "@/lib/agents/instructions";
 import { redact } from "@/lib/agents/redact";
 import { projectEnv } from "@/lib/variables";
+import { msg } from "@/lib/i18n";
 
 export const MAX_RULE_CHARS = 300;
 const MAX_DETAIL = 6_000;
@@ -104,17 +105,17 @@ export async function answerRule(db: Db, projectId: string, id: string, text: st
   const mine = and(eq(ruleSuggestions.projectId, projectId), eq(ruleSuggestions.id, id),
     notInArray(ruleSuggestions.dismissed, [true]));
   const [waiting] = /^[0-9a-f-]{36}$/i.test(id) ? await db.select().from(ruleSuggestions).where(mine) : [];
-  if (!waiting) throw new RuleError("That suggestion is gone.");
+  if (!waiting) throw new RuleError(msg("That suggestion is gone."));
   if (text === null) {
     await db.update(ruleSuggestions).set({ dismissed: true }).where(mine);
     return;
   }
   const rule = redact((await projectEnv(db, projectId)).scrub(text)).replace(/\s+/g, " ").trim();
-  if (!rule || rule.length > MAX_RULE_CHARS) throw new RuleError(`A rule has 1 to ${MAX_RULE_CHARS} characters.`);
+  if (!rule || rule.length > MAX_RULE_CHARS) throw new RuleError(msg(`A rule has 1 to ${MAX_RULE_CHARS} characters.`));
   const [project] = await db.select({ instructions: projects.instructions }).from(projects).where(eq(projects.id, projectId));
   const current = project.instructions.project ?? { disabled: [], custom: "" };
   const custom = `${current.custom}${current.custom && "\n"}- ${rule}`;
-  if (custom.length > MAX_CUSTOM_CHARS) throw new RuleError("The project instructions are full. Shorten them first.");
+  if (custom.length > MAX_CUSTOM_CHARS) throw new RuleError(msg("The project instructions are full. Shorten them first."));
   await db.update(projects).set({ instructions: { ...project.instructions, project: { ...current, custom } } })
     .where(eq(projects.id, projectId));
   await db.delete(ruleSuggestions).where(mine);

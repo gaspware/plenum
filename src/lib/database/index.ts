@@ -10,6 +10,7 @@ import { withWriteLock } from "@/sandbox/lock";
 import { dockerFor } from "@/sandbox/placement";
 
 import { type Change, changeSql, type Engine, identifier, literal, MAX_CELL, parseCsv, parseXml, QueryError, type Result, shown, type Table, tableName } from "./sql";
+import { msg } from "@/lib/i18n";
 
 const PAGE = 50;
 /** Rows kept of a query the user typed. */
@@ -56,7 +57,7 @@ type Target = { engine: Engine; run: (sql: string, rows: number) => Promise<Resu
 
 /** Only a database that `listDatabases` names can be opened. */
 async function open(checkout: string, id: string): Promise<Target> {
-  if (!(await listDatabases(checkout)).some((d) => d.id === id)) throw new QueryError("There is no such database");
+  if (!(await listDatabases(checkout)).some((d) => d.id === id)) throw new QueryError(msg("There is no such database"));
   if (id.startsWith("sqlite:")) {
     const file = id.slice("sqlite:".length);
     return {
@@ -71,7 +72,7 @@ async function open(checkout: string, id: string): Promise<Target> {
       },
     };
   }
-  if (!isServiceId(id) || id === "redis") throw new QueryError("There is no such database");
+  if (!isServiceId(id) || id === "redis") throw new QueryError(msg("There is no such database"));
   const postgres = id === "postgres";
   const command = postgres
     ? { Cmd: ["psql", "-h", "127.0.0.1", "-U", "app", "-d", "app", "--csv", "-q", "-v", "ON_ERROR_STOP=1", "-P", `null=${NULL}`, "-c"],
@@ -82,7 +83,7 @@ async function open(checkout: string, id: string): Promise<Target> {
     engine: id,
     run: async (sql, rows) => {
       // As an argument: an exec's stdin is never closed. A leading backslash would be a command to psql itself.
-      if (sql.trimStart().startsWith("\\")) throw new QueryError("Only SQL is run here");
+      if (sql.trimStart().startsWith("\\")) throw new QueryError(msg("Only SQL is run here"));
       const exec = { ...command, Cmd: [...command.Cmd, sql] };
       const result = await (await dockerFor(checkout, sandboxConfig())).exec(serviceNames(id, checkout).container, exec, {
         maxOutputBytes: MAX_OUTPUT, signal: AbortSignal.timeout((SECONDS + 10) * 1000),
@@ -95,8 +96,8 @@ async function open(checkout: string, id: string): Promise<Target> {
 }
 
 function check({ exitCode, stderr, truncated }: { exitCode: number; stderr: Buffer; truncated: boolean }) {
-  if (truncated) throw new QueryError("The answer is too large. Add a LIMIT or pick fewer columns.");
-  if (exitCode !== 0) throw new QueryError(stderr.toString().trim().slice(0, 2_000) || "The query did not finish in time");
+  if (truncated) throw new QueryError(msg("The answer is too large. Add a LIMIT or pick fewer columns."));
+  if (exitCode !== 0) throw new QueryError(stderr.toString().trim().slice(0, 2_000) || msg("The query did not finish in time"));
 }
 
 const TABLES: Record<Engine, string> = {

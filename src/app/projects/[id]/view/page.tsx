@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
+import { T } from "@/lib/i18n/client";
+import { getT } from "@/lib/i18n/server";
 import { AppHeader } from "@/components/app-header";
 import { Page } from "@/components/page";
 import { Transcript } from "@/components/transcript";
@@ -13,6 +15,7 @@ export const dynamic = "force-dynamic";
 
 /** What a viewer of a shared project sees: its conversations. */
 export default async function ProjectView({ params, searchParams }: PageProps<"/projects/[id]/view">) {
+  const tr = await getT();
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const db = getDb();
@@ -25,15 +28,15 @@ export default async function ProjectView({ params, searchParams }: PageProps<"/
     <>
       <AppHeader login={user.login} />
       <Page title={open?.title ?? project.repository} back={open
-        ? { href: `/projects/${project.id}/view`, label: "All conversations" }
-        : { href: "/", label: "Back to projects" }}
+        ? { href: `/projects/${project.id}/view`, label: tr("All conversations") }
+        : { href: "/", label: tr("Back to projects") }}
       >
         {open ? <Transcript events={await transcript(db, open.id)} /> : (
           <ul className="space-y-2 text-sm">
             {conversations.map((c) => (
               <li key={c.id}><Link className="underline" href={`/projects/${project.id}/view?conversation=${c.id}`}>{c.title}</Link></li>
             ))}
-            {!conversations.length && <li className="text-muted-foreground">No conversations yet.</li>}
+            {!conversations.length && <li className="text-muted-foreground"><T k="No conversations yet." /></li>}
           </ul>
         )}
       </Page>

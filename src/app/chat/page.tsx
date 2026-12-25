@@ -1,6 +1,9 @@
 import Link from "next/link";
+import { msg } from "@/lib/i18n";
 import { redirect } from "next/navigation";
 
+import { T } from "@/lib/i18n/client";
+import { getT } from "@/lib/i18n/server";
 import { AppHeader } from "@/components/app-header";
 import { LocalTime } from "@/components/local-time";
 import { Card, field, homeTabs, Page, Tabs } from "@/components/page";
@@ -12,9 +15,10 @@ import { listInbox } from "@/lib/inbox";
 import { listChats } from "@/lib/quick-chat";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Quick chat" };
+export const generateMetadata = async () => ({ title: (await getT())(msg("Quick chat")) });
 
 export default async function QuickChats() {
+  const tr = await getT();
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const db = getDb();
@@ -28,22 +32,22 @@ export default async function QuickChats() {
   return (
     <>
       <AppHeader current="/" login={user.login} />
-      <Page title="Quick chat" intro="Ask or plan without a repository. You can move a chat into a project later.">
-        <Tabs label="Your work" current="/chat" links={homeTabs(inbox.length)} />
+      <Page title={tr("Quick chat")} intro={tr("Ask or plan without a repository. You can move a chat into a project later.")}>
+        <Tabs label={tr("Your work")} current="/chat" links={homeTabs(tr, inbox.length)} />
         {models.length ? (
           <Card>
             <form method="post" action="/api/quick" className="flex flex-wrap items-end gap-3">
               <label className="min-w-0 flex-1 text-sm">
-                Model
+                <T k="Model" />
                 <select name="model" defaultValue={last && models.includes(last) ? last : models[0]} className={field}>
                   {models.map((m) => <option key={m} value={m}>{m.replace("|", " / ")}</option>)}
                 </select>
               </label>
-              <Button type="submit">New chat</Button>
+              <Button type="submit"><T k="New chat" /></Button>
             </form>
           </Card>
         ) : (
-          <Card className="text-sm"><Link className="underline" href="/settings">Add a model key</Link> to chat.</Card>
+          <Card className="text-sm"><T k="<0>Add a model key</0> to chat." c={[<Link key="0" className="underline" href="/settings" />]} /></Card>
         )}
         <ul className="space-y-3">
           {chats.map((chat) => (

@@ -15,6 +15,7 @@ import { githubApp, type GitHubAppClient } from "@/lib/github-app";
 import { cloneRepository, type runGit } from "@/sandbox/clone";
 import { ensureRepositories } from "@/lib/repositories";
 import { markBusy } from "@/sandbox/limit";
+import { msg } from "@/lib/i18n";
 
 export type Project = typeof projects.$inferSelect;
 /** A project seen from one checkout: `id` stays the project's, `workspace` names the sandbox. */
@@ -29,7 +30,7 @@ export async function checkoutOf(db: Db, project: Project, workspaceId?: string 
   if (!workspaceId || workspaceId === project.id) return { ...project, workspace: project.id };
   const [row] = await db.select().from(workspaces)
     .where(and(eq(workspaces.id, workspaceId), eq(workspaces.projectId, project.id)));
-  if (!row) throw new Error("That checkout was deleted.");
+  if (!row) throw new Error(msg("That checkout was deleted."));
   return { ...project, workspace: row.id, workingBranch: row.branch };
 }
 
@@ -89,7 +90,7 @@ async function clone(db: Db, checkout: Checkout, deps: CloneDeps) {
   const run = deps.clone ?? cloneRepository;
   const userToken = await getUserToken(db, checkout.userId, client);
   const repository = (await app.listRepositories(userToken)).find((r) => r.fullName === checkout.repository);
-  if (!repository) throw new Error(`You or Plenum no longer have access to ${checkout.repository}.`);
+  if (!repository) throw new Error(msg(`You or Plenum no longer have access to ${checkout.repository}.`));
   const token = await app.createCloneToken(repository.installationId, repository.id);
   const done = markBusy(row.id);
   try {

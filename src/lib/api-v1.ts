@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { findTokenUser } from "@/lib/api-tokens";
 import { allowedLogins } from "@/lib/config";
 import { findProject, type ProjectRole } from "@/lib/projects/sharing";
+import { msg } from "@/lib/i18n";
 
 export async function apiUser(request: Request) {
   const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
@@ -11,7 +12,7 @@ export async function apiUser(request: Request) {
   return user ? { db, user } : null;
 }
 
-export const unauthorized = () => new Response("Send a valid API token as a Bearer token.", { status: 401 });
+export const unauthorized = () => new Response(msg("Send a valid API token as a Bearer token."), { status: 401 });
 export const notFound = () => new Response("Not found", { status: 404 });
 
 /** The token's user and a project they have the role `need` in, or the response to send instead. */

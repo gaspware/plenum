@@ -4,6 +4,7 @@ import { Pin, PinOff, Settings } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Card, field } from "@/components/page";
 import { Button } from "@/components/ui/button";
 
@@ -15,6 +16,7 @@ export type ListedProject = {
 const REFRESH_MS = 10_000;
 
 export function ProjectList({ projects }: { projects: ListedProject[] }) {
+  const tr = useT();
   const router = useRouter();
   const [filter, setFilter] = useState("");
   const wanted = filter.trim().toLowerCase();
@@ -29,11 +31,11 @@ export function ProjectList({ projects }: { projects: ListedProject[] }) {
     <>
       {projects.length > 3 && (
         <input
-          type="search" aria-label="Filter projects" placeholder="Filter projects" value={filter}
+          type="search" aria-label={tr("Filter projects")} placeholder={tr("Filter projects")} value={filter}
           onChange={(e) => setFilter(e.target.value)} className={field}
         />
       )}
-      {!shown.length && <p role="status" className="text-muted-foreground text-sm">No projects match.</p>}
+      {!shown.length && <p role="status" className="text-muted-foreground text-sm"><T k="No projects match." /></p>}
       <ul className="grid gap-3 sm:grid-cols-2">
         {shown.map((project) => (
           <li key={project.id}>
@@ -48,22 +50,22 @@ export function ProjectList({ projects }: { projects: ListedProject[] }) {
                     {project.repository}
                   </a>
                   <p className="text-muted-foreground font-mono text-xs wrap-anywhere">
-                    {project.workingBranch} from {project.baseBranch}
+                    <T k="{workingBranch} from {baseBranch}" v={{ workingBranch: project.workingBranch, baseBranch: project.baseBranch }} />
                   </p>
                 </div>
                 <div className="-mt-1 -mr-2 flex shrink-0">
                 <form method="post" action={`/api/projects/${project.id}/pin`} className="relative">
                   <input type="hidden" name="pinned" value={project.pinned ? "0" : "1"} />
                   <Button
-                    type="submit" size="sm" variant="ghost" title={project.pinned ? "Unpin" : "Pin to the top"}
-                    aria-label={`${project.pinned ? "Unpin" : "Pin"} ${project.repository}`}
+                    type="submit" size="sm" variant="ghost" title={project.pinned ? tr("Unpin") : tr("Pin to the top")}
+                    aria-label={`${project.pinned ? tr("Unpin") : tr("Pin")} ${project.repository}`}
                     className={project.pinned ? "text-primary" : "text-muted-foreground"}
                   >
                     {project.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
                   </Button>
                 </form>
                 <Button asChild size="sm" variant="ghost" className="text-muted-foreground relative">
-                  <a href={`/projects/${project.id}/settings`} title="Settings" aria-label={`Settings for ${project.repository}`}>
+                  <a href={`/projects/${project.id}/settings`} title={tr("Settings")} aria-label={tr("Settings for {repository}", { repository: project.repository })}>
                     <Settings aria-hidden />
                   </a>
                 </Button>
@@ -73,12 +75,12 @@ export function ProjectList({ projects }: { projects: ListedProject[] }) {
                 <p className="mt-auto flex flex-wrap gap-2 text-xs">
                   {project.running && (
                     <span className="bg-muted flex items-center gap-1.5 rounded-full px-2 py-0.5">
-                      <span aria-hidden className="size-2 animate-pulse rounded-full bg-green-500" />Running
+                      <span aria-hidden className="size-2 animate-pulse rounded-full bg-green-500" /><T k="Running" />
                     </span>
                   )}
                   {project.needs && (
                     <span className="flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2 py-0.5">
-                      <span aria-hidden className="size-2 rounded-full bg-amber-500" />Needs you: {project.needs}
+                      <span aria-hidden className="size-2 rounded-full bg-amber-500" /><T k="Needs you: {needs}" v={{ needs: project.needs }} />
                     </span>
                   )}
                 </p>

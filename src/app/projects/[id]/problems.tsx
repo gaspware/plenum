@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { useCommands } from "@/lib/ui/commands";
 import { useProblems } from "@/lib/ui/problems";
 
@@ -11,13 +12,14 @@ const ICONS = { error: ["✕", "text-destructive"], warning: ["▲", "text-amber
 
 /** The problems in the open files, shown once something is checking them. */
 export function Problems({ checkout, onOpen }: { checkout: string; onOpen: (path: string, place: Place) => void }) {
+  const tr = useT();
   const files = useProblems(checkout);
   const [shown, setShown] = useState(false);
   const rows = Object.entries(files).sort(([a], [b]) => a.localeCompare(b))
     .flatMap(([path, problems]) => problems.map((problem) => ({ path, ...problem })));
   const count = (severity: string) => rows.filter((row) => row.severity === severity).length;
   const checking = Object.keys(files).length > 0;
-  useCommands(() => (checking ? [{ title: shown ? "Hide problems" : "Show problems", run: () => setShown(!shown) }] : []));
+  useCommands(() => (checking ? [{ title: shown ? tr("Hide problems") : tr("Show problems"), run: () => setShown(!shown) }] : []));
   if (!checking) return null;
 
   const errors = count("error");
@@ -26,17 +28,17 @@ export function Problems({ checkout, onOpen }: { checkout: string; onOpen: (path
     errors && `${errors} ${errors === 1 ? "error" : "errors"}`,
     warnings && `${warnings} ${warnings === 1 ? "warning" : "warnings"}`,
     count("info") && `${count("info")} info`,
-  ].filter(Boolean).join(", ") || "No problems in open files";
+  ].filter(Boolean).join(", ") || tr("No problems in open files");
 
   return (
     <div className="shrink-0 rounded-md border text-xs">
       <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)} className="flex w-full items-center gap-2 px-2 py-1 text-left">
         <span aria-hidden="true">{shown ? "▾" : "▸"}</span>
-        <span className="font-medium">Problems</span>
+        <span className="font-medium"><T k="Problems" /></span>
         <span role="status" className="text-muted-foreground">{summary}</span>
       </button>
       {shown && rows.length > 0 && (
-        <ul aria-label="Problems" className="max-h-40 overflow-auto border-t">
+        <ul aria-label={tr("Problems")} className="max-h-40 overflow-auto border-t">
           {rows.map((row, i) => (
             <li key={i}>
               <button

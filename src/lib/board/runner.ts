@@ -20,6 +20,7 @@ import { every } from "@/lib/schedule/ticker";
 import { commitAndOpen, free, hasChanges, type ScheduleDeps } from "@/lib/schedules/runner";
 import { addWorkspace, checkoutOf, createConversation, type Checkout } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 export type BoardDeps = ScheduleDeps;
 type Task = typeof boardTasks.$inferSelect;
@@ -104,7 +105,7 @@ const title = (task: Task) => task.prompt.split("\n")[0].slice(0, 72);
 async function start(deps: BoardDeps, task: Task) {
   const { db, sandbox } = deps;
   const [project] = await db.select().from(projects).where(eq(projects.id, task.projectId));
-  if (!(await mayRunFor(db, project.userId, allowedLogins()))) throw new Error("The project's user no longer has access.");
+  if (!(await mayRunFor(db, project.userId, allowedLogins()))) throw new Error(msg("The project's user no longer has access."));
   const id = randomUUID();
   await addWorkspace(db, project.id, id, ownBranch(id), project.baseBranch);
   const conversation = await createConversation(db, project.id, { title: title(task) }, id);

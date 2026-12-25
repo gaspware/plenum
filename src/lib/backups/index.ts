@@ -9,6 +9,7 @@ import { decrypt } from "@/lib/crypto";
 
 import { BACKUP_NAME, backupName } from "./names";
 import { getRemote, removeObject, upload } from "./remote";
+import { msg } from "@/lib/i18n";
 
 const run = promisify(execFile);
 const SCRATCH = "plenum_restore_test";
@@ -47,7 +48,7 @@ export const MAX_KEEP = 90;
 const directory = () => process.env.BACKUP_DIR || path.join(process.cwd(), ".backups");
 
 export const backupPath = (name: string) => {
-  if (!BACKUP_NAME.test(name)) throw new Error("Not a backup name");
+  if (!BACKUP_NAME.test(name)) throw new Error(msg("Not a backup name"));
   return path.join(/* turbopackIgnore: true */ directory(), name);
 };
 
@@ -204,7 +205,7 @@ export async function testRestore(url: string, name: string, now = new Date()): 
   const file = backupPath(name);
   await stat(file);
   const scratch = new URL(url);
-  if (decodeURIComponent(scratch.pathname.slice(1)) === SCRATCH) throw new Error("The live database has the test database's name");
+  if (decodeURIComponent(scratch.pathname.slice(1)) === SCRATCH) throw new Error(msg("The live database has the test database's name"));
   scratch.pathname = `/${SCRATCH}`;
   const drop = () => connect(url, (c) => c.query(`drop database if exists ${SCRATCH} with (force)`));
   const test: RestoreTest = { at: now.toISOString() };

@@ -4,6 +4,7 @@ import { SESSION_COOKIE } from "@/lib/auth/session";
 import { grantedProject } from "@/lib/preview/ticket";
 import { ownProject } from "@/lib/runs/own-project";
 import { clampSize, closeTerminal, resizeTerminal, isAgentTerminal, terminalProject, watchTerminal, writeTerminal } from "@/lib/terminal/sessions";
+import { msg } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ const HEARTBEAT_MS = 25_000;
 /** A browser this far behind is cut off. It reconnects and gets the recent output again. */
 const MAX_QUEUED_BYTES = 2 * 1024 * 1024;
 
-const gone = () => new Response("This terminal has ended.", { status: 404 });
+const gone = () => new Response(msg("This terminal has ended."), { status: 404 });
 
 /** The signed-in user's terminal in their own project, or null. */
 async function ownTerminal({ params }: Context) {
@@ -91,7 +92,7 @@ export async function POST(request: Request, context: Context) {
   if (!own) return gone();
   const body = await request.json().catch(() => null);
   if (typeof body?.data === "string") {
-    if (body.data.length > MAX_INPUT) return new Response("Too much input at once", { status: 413 });
+    if (body.data.length > MAX_INPUT) return new Response(msg("Too much input at once"), { status: 413 });
     return writeTerminal(own.terminal, body.data) ? new Response(null, { status: 204 }) : gone();
   }
   if (body?.cols === undefined) return new Response("Invalid request", { status: 400 });

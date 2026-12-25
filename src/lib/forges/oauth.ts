@@ -3,6 +3,7 @@ import { GitHubAuthError, type GitHubClient, type UserTokens } from "@/lib/githu
 
 import { FORGE_NAMES, requireForge, type OtherForge } from "./config";
 import { forgeRequest } from "./http";
+import { msg } from "@/lib/i18n";
 
 export type ForgeClient = GitHubClient & { forge: OtherForge; redirectUri: string; authorizeUrl(state: string): URL };
 
@@ -30,7 +31,7 @@ export function forgeClient(forge: OtherForge): ForgeClient {
     }
     if (!response.ok) throw new Error(`${FORGE_NAMES[forge]} token request failed: ${response.status}`);
     const body = await response.json();
-    if (!body.access_token || !body.refresh_token) throw new GitHubAuthError("No refresh token was returned");
+    if (!body.access_token || !body.refresh_token) throw new GitHubAuthError(msg("No refresh token was returned"));
     const inSeconds = (seconds: number) => new Date(Date.now() + seconds * 1000);
     return {
       accessToken: body.access_token,

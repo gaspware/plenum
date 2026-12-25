@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { allowedLogins } from "@/lib/config";
 import { findRunner } from "@/lib/runners";
 import { linkOf, type Frame } from "@/lib/runners/hub";
+import { msg } from "@/lib/i18n";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
@@ -12,7 +13,7 @@ export async function POST(request: Request) {
   if (!runner) return new Response("Unknown token", { status: 401 });
   const link = linkOf(runner.id);
   if (!link || link.session !== new URL(request.url).searchParams.get("session")) {
-    return new Response("The connection is gone", { status: 409 });
+    return new Response(msg("The connection is gone"), { status: 409 });
   }
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BYTES) return new Response("Too large", { status: 413 });
   let frames: Frame[];

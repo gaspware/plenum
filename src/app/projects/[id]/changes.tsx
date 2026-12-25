@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useState, type FormEvent } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import type { ReviewFinding } from "@/db/schema";
 import { FILES_CHANGED } from "@/lib/files/signals";
@@ -103,6 +104,7 @@ export function Changes(props: Props) {
 }
 
 function RepositoryChanges({ projectId, scope, active, reviewable, repo }: Props & { repo: string }) {
+  const tr = useT();
   const split = useStored("plenum:diff-split", false);
   const [changes, setChanges] = useState<Diff>();
   const [message, setMessage] = useState("");
@@ -128,7 +130,7 @@ function RepositoryChanges({ projectId, scope, active, reviewable, repo }: Props
   async function request(init?: RequestInit) {
     const response = await fetch(url, init).catch(() => null);
     if (response?.ok) return response;
-    setNotice(await problem(response, "Request failed"));
+    setNotice(await problem(response, tr("Request failed")));
     return null;
   }
 
@@ -151,14 +153,14 @@ function RepositoryChanges({ projectId, scope, active, reviewable, repo }: Props
     void fetch(url)
       .then(async (response) => {
         if (closed) return;
-        if (!response.ok) return setNotice(await problem(response, "Could not load the changes"));
+        if (!response.ok) return setNotice(await problem(response, tr("Could not load the changes")));
         const diff = (await response.json()) as Diff;
         setNotice("");
         setChanges(diff);
       })
       .catch(async () => setNotice(await problem(null, "")));
     return () => { closed = true; };
-  }, [active, url, stale]);
+  }, [active, url, stale, tr]);
 
   // An open tab follows runs, undo and saves.
   useEffect(() => {
@@ -168,7 +170,7 @@ function RepositoryChanges({ projectId, scope, active, reviewable, repo }: Props
   }, []);
 
   const discard = () => act(async () => {
-    if (!window.confirm("Discard all uncommitted changes? This cannot be undone.")) return;
+    if (!window.confirm(tr("Discard all uncommitted changes? This cannot be undone."))) return;
     if (!(await request({ method: "DELETE" }))) return;
     window.dispatchEvent(new Event(CORRECTION_EVENT));
     window.dispatchEvent(new Event(FILES_CHANGED));
@@ -187,7 +189,7 @@ function RepositoryChanges({ projectId, scope, active, reviewable, repo }: Props
       });
       setCommitting(false);
       if (!response) return;
-      setNotice(`Committed ${(await response.json()).commit}. Push it from the GitHub tab.`);
+      setNotice(tr("Committed {commit}. Push it from the GitHub tab.", { commit: (await response.json()).commit }));
       setMessage("");
       // A commit ends what can be undone.
       window.dispatchEvent(new Event(FILES_CHANGED));
@@ -199,22 +201,22 @@ function RepositoryChanges({ projectId, scope, active, reviewable, repo }: Props
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void act(load)}><T k="Refresh" /></Button>
         <Button
           type="button" variant="outline" size="sm" aria-pressed={split}
           onClick={() => writeStored("plenum:diff-split", !split)}
         >
-          {split ? "Unified view" : "Side-by-side view"}
+          {split ? <T k={"Unified view"} /> : <T k={"Side-by-side view"} />}
         </Button>
         {changes?.diff && (
           <Button type="button" variant="outline" size="sm" className="lg:hidden" onClick={() => setSwiping(changes.diff)}>
-            Swipe review
+            <T k="Swipe review" />
           </Button>
         )}
       </div>
       {notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
-      {!changes && !notice && <p className="text-muted-foreground text-sm">Loading changes…</p>}
-      {changes && !changes.diff && <p className="text-muted-foreground text-sm">No uncommitted changes. Edits by you or the agents show up here.</p>}
+      {!changes && !notice && <p className="text-muted-foreground text-sm"><T k="Loading changes…" /></p>}
+      {changes && !changes.diff && <p className="text-muted-foreground text-sm"><T k="No uncommitted changes. Edits by you or the agents show up here." /></p>}
       {/* The diff as it was when opened, so that a running agent does not shuffle the files under a finger. */}
       {swiping && (
         <SwipeReview
@@ -235,14 +237,14 @@ function RepositoryChanges({ projectId, scope, active, reviewable, repo }: Props
               <UnifiedDiff diff={changes.diff} comments={comments} review={review} />
             )}
           </div>
-          {changes.truncated && <p className="text-sm italic">The diff is too large to show in full.</p>}
+          {changes.truncated && <p className="text-sm italic"><T k="The diff is too large to show in full." /></p>}
           <form onSubmit={commit} className="flex flex-wrap items-end gap-2">
             <textarea
-              aria-label="Commit message" placeholder="Commit message" required rows={2}
+              aria-label={tr("Commit message")} placeholder={tr("Commit message")} required rows={2}
               value={message} onChange={(e) => setMessage(e.target.value)} className="min-w-48 grow rounded-md border p-2"
             />
-            <Button type="submit" disabled={busy}>{committing ? "Committing…" : "Commit"}</Button>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => void discard()}>Discard</Button>
+            <Button type="submit" disabled={busy}>{committing ? <T k={"Committing…"} /> : <T k={"Commit"} />}</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void discard()}><T k="Discard" /></Button>
           </form>
         </>
       )}

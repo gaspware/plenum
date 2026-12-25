@@ -20,6 +20,7 @@ import { ANDROID_IMAGE, DOCKER_ENV, serviceEnv } from "@/lib/environment/catalog
 import { allowsDocker } from "@/lib/runners/hub";
 import { PathError, WORKSPACE, workspacePath } from "./paths";
 import { TREE_OPS } from "./tree-ops";
+import { msg } from "@/lib/i18n";
 
 const FSOP = "/usr/local/lib/plenum/fsop.mjs";
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -84,7 +85,7 @@ export type TreeOp =
   | { op: "rename"; path: string; to: string };
 
 export function sandboxNames(projectId: string) {
-  if (!UUID.test(projectId)) throw new Error("Invalid project id");
+  if (!UUID.test(projectId)) throw new Error(msg("Invalid project id"));
   const id = projectId.toLowerCase();
   return {
     container: `plenum-sandbox-${id}`,
@@ -147,7 +148,7 @@ export class Sandboxes {
   /** Creates whatever is missing and starts the container. */
   ensure(projectId: string): Promise<void> {
     return lifecycle(projectId, () => {
-      if (removed.has(projectId)) throw new Error("The project was deleted.");
+      if (removed.has(projectId)) throw new Error(msg("The project was deleted."));
       return this.admit(projectId);
     });
   }
@@ -155,7 +156,7 @@ export class Sandboxes {
   /** Recreates the container from the current image. The workspace volume stays; other files do not. */
   upgrade(projectId: string): Promise<void> {
     return lifecycle(projectId, async () => {
-      if (removed.has(projectId)) throw new Error("The project was deleted.");
+      if (removed.has(projectId)) throw new Error(msg("The project was deleted."));
       const { container } = sandboxNames(projectId);
       await (await this.on(projectId)).call("DELETE", `/containers/${container}?force=true`, undefined, [404]);
       await this.admit(projectId);
@@ -246,7 +247,7 @@ export class Sandboxes {
         maxOutputBytes: 1024, signal: AbortSignal.timeout(20_000),
       });
       const answer = result.stdout.toString().trim();
-      if (answer !== "blocked" && answer !== "open") throw new Error("The firewall check gave no answer.");
+      if (answer !== "blocked" && answer !== "open") throw new Error(msg("The firewall check gave no answer."));
       return answer;
     } finally {
       await docker.call("DELETE", `/containers/${names.container}?force=true`, undefined, [404]).catch(() => {});
@@ -274,7 +275,7 @@ export class Sandboxes {
     const network = await createNetwork(docker, names, projectId, Labels);
     const { image: chosen, services, dockerOn } = await environmentOf(projectId);
     if (dockerOn && !allowsDocker(dockerOn)) {
-      throw new RunnerError("This project needs Docker: start the runner on its computer with PLENUM_ALLOW_DOCKER=1.");
+      throw new RunnerError(msg("This project needs Docker: start the runner on its computer with PLENUM_ALLOW_DOCKER=1."));
     }
     const android = chosen === ANDROID_IMAGE;
     const image = android ? null : chosen;
@@ -449,11 +450,11 @@ export class Sandboxes {
   /** Creates, renames or deletes a file or folder. */
   async changeTree(projectId: string, change: TreeOp): Promise<void> {
     const paths = [change.path, ...(change.op === "rename" ? [change.to] : [])].map(workspacePath);
-    if (paths.includes(".")) throw new PathError("The workspace itself cannot be changed");
+    if (paths.includes(".")) throw new PathError(msg("The workspace itself cannot be changed"));
     await withWriteLock(projectId, async () => {
       const result = await this.exec(projectId, ["node", "-e", TREE_OPS, change.op, WORKSPACE, ...paths]);
       if (result.exitCode === 3) throw new ConflictError(result.stderr.toString());
-      if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not change the file");
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString() || msg("Could not change the file"));
     });
   }
 
@@ -482,7 +483,7 @@ export class Sandboxes {
       ["node", FSOP, "read", WORKSPACE, workspacePath(file), String(maxBytes)],
       { maxOutputBytes: maxBytes },
     );
-    if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not read the file");
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString() || msg("Could not read the file"));
     return result.stdout;
   }
 
@@ -491,7 +492,7 @@ export class Sandboxes {
     projectId: string, file: string, content: string | Buffer, expected?: string, maxBytes = MAX_FILE_BYTES,
   ): Promise<void> {
     const data = Buffer.from(content);
-    if (data.length > maxBytes) throw new Error("File is too large");
+    if (data.length > maxBytes) throw new Error(msg("File is too large"));
     const command = ["node", FSOP, "write", WORKSPACE, workspacePath(file), String(data.length)];
     await withWriteLock(projectId, async () => {
       if (expected !== undefined) {
@@ -499,7 +500,7 @@ export class Sandboxes {
         if (!current || fileVersion(current) !== expected) throw new ConflictError();
       }
       const result = await this.exec(projectId, command, { stdin: data });
-      if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not write the file");
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString() || msg("Could not write the file"));
     });
   }
 }

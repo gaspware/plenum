@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 
+import { getT } from "@/lib/i18n/server";
 import { getDb } from "@/db";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { findConversation } from "@/lib/runs/engine";
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: PageProps<"/projects/[id]/editor">) {
   const user = await getCurrentUser();
   const project = user && (await findProject(getDb(), (await params).id, user.id, "editor"));
-  return { title: project && `Editor · ${project.repository}` };
+  return { title: project && (await getT())("Editor · {repository}", { repository: project.repository }) };
 }
 
 /** The editor in a window of its own. `?conversation=` picks a task's checkout, as in the panels. */

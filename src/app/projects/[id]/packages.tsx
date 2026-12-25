@@ -3,6 +3,7 @@
 /** Publishing a built package to npm or PyPI, after a look at it and a confirmation. */
 import { useCallback, useEffect, useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import { ASK_AI } from "@/lib/files/signals";
 import { BUILD_REQUEST, REGISTRIES, registryFor, type Registry } from "@/lib/packages/rules";
@@ -29,6 +30,7 @@ export function useBuiltFiles(url: string) {
 }
 
 export function Packages({ projectId, scope, files }: Props & { files: string[] }) {
+  const tr = useT();
   const url = `/api/projects/${projectId}/packages`;
   const [saved, setSaved] = useState<Registry[]>([]);
   const [registry, setRegistry] = useState<Registry>("npm");
@@ -53,7 +55,7 @@ export function Packages({ projectId, scope, files }: Props & { files: string[] 
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
     }).catch(() => null);
     const result = response?.ok ? ((await response.json()) as T) : null;
-    if (!response?.ok) setNotice(await problem(response, "Request failed"));
+    if (!response?.ok) setNotice(await problem(response, tr("Request failed")));
     setBusy(false);
     return result;
   }
@@ -63,7 +65,7 @@ export function Packages({ projectId, scope, files }: Props & { files: string[] 
     const found = await post<{ name: string; version: string; sha256: string; registry: Registry }>({ action: "inspect", path });
     if (!found) return;
     const where = REGISTRIES[found.registry];
-    if (!window.confirm(`Publish ${found.name} ${found.version} to ${where}? A published version cannot be replaced.`)) return;
+    if (!window.confirm(tr("Publish {name} {version} to {where}? A published version cannot be replaced.", { name: found.name, version: found.version, where: where }))) return;
     const made = await post<{ url: string }>({ action: "publish", path, sha256: found.sha256, confirmed: true });
     if (made) setPublished(made.url);
   }
@@ -71,16 +73,16 @@ export function Packages({ projectId, scope, files }: Props & { files: string[] 
   const packages = files.filter((path) => registryFor(path));
   return (
     <section className="space-y-3 text-sm">
-      <h3 className="text-base font-semibold">Packages</h3>
+      <h3 className="text-base font-semibold"><T k="Packages" /></h3>
       <Button size="sm" variant="outline" onClick={() => window.dispatchEvent(new CustomEvent(ASK_AI, { detail: BUILD_REQUEST }))}>
-        Ask the agents to build release files
+        <T k="Ask the agents to build release files" />
       </Button>
-      {packages.length === 0 && <p className="text-muted-foreground">No .tgz, .whl or .tar.gz in the build folders yet.</p>}
+      {packages.length === 0 && <p className="text-muted-foreground"><T k="No .tgz, .whl or .tar.gz in the build folders yet." /></p>}
       {packages.map((path) => (
         <div key={path} className="flex items-center justify-between gap-2">
           <span className="break-all">{path}</span>
           <Button size="sm" disabled={busy || !saved.includes(registryFor(path)!)} onClick={() => publish(path)}>
-            Publish to {REGISTRIES[registryFor(path)!]}
+            <T k="Publish to {a0}" v={{ a0: REGISTRIES[registryFor(path)!] }} />
           </Button>
         </div>
       ))}
@@ -95,31 +97,31 @@ export function Packages({ projectId, scope, files }: Props & { files: string[] 
         }}
       >
         <label className="block">
-          Registry
+          <T k="Registry" />
           <select className={field} value={registry} onChange={(e) => setRegistry(e.target.value as Registry)}>
             {(Object.keys(REGISTRIES) as Registry[]).map((id) => (
-              <option key={id} value={id}>{REGISTRIES[id]}{saved.includes(id) ? " (token saved)" : ""}</option>
+              <option key={id} value={id}>{REGISTRIES[id]}{saved.includes(id) ? <T k={" (token saved)"} /> : ""}</option>
             ))}
           </select>
         </label>
         <label className="block">
-          Publish token (stored encrypted; agents never see it)
+          <T k="Publish token (stored encrypted; agents never see it)" />
           <input type="password" autoComplete="off" className={field} value={token} onChange={(e) => setToken(e.target.value)} />
         </label>
         <div className="flex gap-2">
-          <Button type="submit" size="sm" disabled={busy || !token}>Save token</Button>
+          <Button type="submit" size="sm" disabled={busy || !token}><T k="Save token" /></Button>
           {saved.includes(registry) && (
             <Button
               type="button" size="sm" variant="outline" disabled={busy}
               onClick={async () => void ((await post({ action: "remove", registry })) && (await load()))}
             >
-              Remove token
+              <T k="Remove token" />
             </Button>
           )}
         </div>
       </form>
       {notice && <p role="status" className="text-destructive whitespace-pre-wrap">{notice}</p>}
-      {published && <p role="status">Published: <a className="underline" href={published} target="_blank" rel="noreferrer">{published}</a></p>}
+      {published && <p role="status"><T k="Published: <0>{published}</0>" v={{ published: published }} c={[<a key="0" className="underline" href={published} target="_blank" rel="noreferrer" />]} /></p>}
     </section>
   );
 }

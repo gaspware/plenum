@@ -8,6 +8,7 @@ import { hoverTooltip, keymap } from "@codemirror/view";
 import { EditorView } from "codemirror";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
 import type { Completion, Diagnostic, Location } from "@/lib/lsp/server";
@@ -51,6 +52,7 @@ type Props = {
 };
 
 export function Intelligence({ projectId, scope, path, view, loaded, configure, unsaved, onOpen, focused }: Props) {
+  const tr = useT();
   // Each language is switched on by itself, as each server takes memory of its own.
   const python = /\.pyi?$/i.test(path);
   const language = python ? "Python" : "TypeScript";
@@ -90,7 +92,7 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
         .catch(() => null);
       if (closed) return null;
       if (!response?.ok) {
-        const text = response ? await response.text() : "Could not reach the server.";
+        const text = response ? await response.text() : tr("Could not reach the server.");
         setOutdated(response?.status === 412);
         report(text);
         return null;
@@ -136,7 +138,7 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
 
     const problems = linter(
       async (target) => {
-        if (!ready) setBusy(`Starting ${language}…`);
+        if (!ready) setBusy(tr("Starting {language}…", { language: language }));
         const result = await ask<{ diagnostics: Diagnostic[] }>("diagnostics", target, 0);
         if (!closed) setBusy("");
         const { doc } = target.state;
@@ -173,17 +175,17 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
     const open = (found: Location) =>
       latest.current.onOpen(found.path, { line: found.line + 1, column: found.character, length: found.length });
     const nothing = (outside: boolean) =>
-      setMessage(outside ? "That is outside the project's files." : "Nothing found here.");
+      setMessage(outside ? tr("That is outside the project's files.") : tr("Nothing found here."));
 
     async function definition() {
-      const result = await navigate<{ locations: Location[]; outside: boolean }>("Finding the definition…", "definition");
+      const result = await navigate<{ locations: Location[]; outside: boolean }>(tr("Finding the definition…"), "definition");
       if (!result) return;
       if (result.locations.length === 1) return open(result.locations[0]);
       if (result.locations.length) return setReferences(result.locations);
       nothing(result.outside);
     }
     async function findReferences() {
-      const result = await navigate<{ locations: Location[]; outside: boolean }>("Finding references…", "references");
+      const result = await navigate<{ locations: Location[]; outside: boolean }>(tr("Finding references…"), "references");
       if (!result) return;
       if (result.locations.length) return setReferences(result.locations);
       nothing(result.outside);
@@ -193,24 +195,24 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
       if (!target) return;
       const { head } = target.state.selection.main;
       const word = target.state.wordAt(head);
-      if (!word) return setMessage("Put the cursor on a name first.");
+      if (!word) return setMessage(tr("Put the cursor on a name first."));
       setMessage("");
       setRenaming({ at: head, name: target.state.sliceDoc(word.from, word.to) });
     }
     async function apply(newName: string, at: number) {
-      const result = await navigate<{ renamed: string[] }>("Renaming…", "rename", { newName, unsaved: latest.current.unsaved }, at);
+      const result = await navigate<{ renamed: string[] }>(tr("Renaming…"), "rename", { newName, unsaved: latest.current.unsaved }, at);
       if (!result || closed) return;
       setRenaming(undefined);
-      setMessage(`Renamed in ${result.renamed.length === 1 ? "1 file" : `${result.renamed.length} files`}.`);
+      setMessage(tr("Renamed in {a0}.", { a0: result.renamed.length === 1 ? "1 file" : `${result.renamed.length} files` }));
       window.dispatchEvent(new Event(FILES_CHANGED));
     }
     async function update() {
-      if (!window.confirm("Update the sandbox? Your files stay, and open terminals restart.")) return;
-      setBusy("Updating the sandbox…");
+      if (!window.confirm(tr("Update the sandbox? Your files stay, and open terminals restart."))) return;
+      setBusy(tr("Updating the sandbox…"));
       const response = await post({ kind: "update" }).catch(() => null);
       if (closed) return;
       setBusy("");
-      if (!response?.ok) return setMessage(response ? await response.text() : "Could not reach the server.");
+      if (!response?.ok) return setMessage(response ? await response.text() : tr("Could not reach the server."));
       setOutdated(false);
       setProblem("");
       check();
@@ -263,14 +265,14 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
       setReferences(undefined);
       setRenaming(undefined);
     };
-  }, [enabled, loaded, projectId, scope, path, view, configure, language]);
+  }, [enabled, loaded, projectId, scope, path, view, configure, language, tr]);
 
   useCommands(() => (focused ? [
     { title: `${language} ${enabled ? "off" : "on"}`, run: () => writeStored(key, !enabled) },
     ...(enabled ? [
-      { title: "Go to definition", keys: "F12", run: () => actions.current?.definition() },
-      { title: "Find references", keys: "Shift+F12", run: () => actions.current?.references() },
-      { title: "Rename symbol", keys: "F2", run: () => actions.current?.rename() },
+      { title: tr("Go to definition"), keys: "F12", run: () => actions.current?.definition() },
+      { title: tr("Find references"), keys: "Shift+F12", run: () => actions.current?.references() },
+      { title: tr("Rename symbol"), keys: "F2", run: () => actions.current?.rename() },
     ] : []),
   ] : []));
 
@@ -284,16 +286,16 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
       <div className="flex flex-wrap items-center gap-1 sm:gap-2">
         <Button
           type="button" size="sm" variant={enabled ? "secondary" : "outline"} aria-pressed={enabled} className="max-sm:px-1.5"
-          title={`Code intelligence for ${python ? "Python" : "TypeScript and JavaScript"}: errors, completion and navigation. Uses up to ${python ? "a few hundred" : "500"} MB in the sandbox.`}
+          title={tr("Code intelligence for {a0}: errors, completion and navigation. Uses up to {a1} MB in the sandbox.", { a0: python ? "Python" : "TypeScript and JavaScript", a1: python ? "a few hundred" : "500" })}
           onClick={() => writeStored(key, !enabled)}
         >
-          {language} {enabled ? "on" : "off"}
+          {language} {enabled ? <T k={"on"} /> : <T k={"off"} />}
         </Button>
         {enabled && (
           <>
-            <Button type="button" size="sm" variant="ghost" className="max-sm:px-1.5" title="F12, or Ctrl+click" onClick={() => actions.current?.definition()}>Definition</Button>
-            <Button type="button" size="sm" variant="ghost" className="max-sm:px-1.5" title="Shift+F12" onClick={() => actions.current?.references()}>References</Button>
-            <Button type="button" size="sm" variant="ghost" className="max-sm:px-1.5" title="F2" onClick={() => actions.current?.rename()}>Rename</Button>
+            <Button type="button" size="sm" variant="ghost" className="max-sm:px-1.5" title={tr("F12, or Ctrl+click")} onClick={() => actions.current?.definition()}><T k="Definition" /></Button>
+            <Button type="button" size="sm" variant="ghost" className="max-sm:px-1.5" title={tr("Shift+F12")} onClick={() => actions.current?.references()}><T k="References" /></Button>
+            <Button type="button" size="sm" variant="ghost" className="max-sm:px-1.5" title="F2" onClick={() => actions.current?.rename()}><T k="Rename" /></Button>
           </>
         )}
         {busy && <span role="status" className="text-muted-foreground text-xs">{busy}</span>}
@@ -301,27 +303,27 @@ export function Intelligence({ projectId, scope, path, view, loaded, configure, 
       {(message || problem) && (
         <div role="status" className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
           <span>{message || problem}</span>
-          {outdated && <Button type="button" size="sm" variant="outline" onClick={() => actions.current?.update()}>Update sandbox</Button>}
+          {outdated && <Button type="button" size="sm" variant="outline" onClick={() => actions.current?.update()}><T k="Update sandbox" /></Button>}
         </div>
       )}
       {renaming && (
         <form onSubmit={submit} className="flex gap-2" onKeyDown={(e) => e.key === "Escape" && setRenaming(undefined)}>
           <input
-            autoFocus aria-label="New name" value={renaming.name} onFocus={(e) => e.target.select()}
+            autoFocus aria-label={tr("New name")} value={renaming.name} onFocus={(e) => e.target.select()}
             onChange={(e) => setRenaming({ ...renaming, name: e.target.value })}
             className="min-w-0 grow rounded-md border px-2 font-mono text-xs"
           />
-          <Button type="submit" size="sm" disabled={!renaming.name.trim() || Boolean(busy)}>Rename everywhere</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setRenaming(undefined)}>Cancel</Button>
+          <Button type="submit" size="sm" disabled={!renaming.name.trim() || Boolean(busy)}><T k="Rename everywhere" /></Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setRenaming(undefined)}><T k="Cancel" /></Button>
         </form>
       )}
       {references && (
         <div className="rounded-md border">
           <div className="flex items-center justify-between border-b px-2 text-xs">
-            <span>{references.length === 1 ? "1 reference" : `${references.length} references`}</span>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setReferences(undefined)}>Close</Button>
+            <span>{references.length === 1 ? <T k={"1 reference"} /> : tr("{length} references", { length: references.length })}</span>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setReferences(undefined)}><T k="Close" /></Button>
           </div>
-          <ul aria-label="References" className="max-h-40 overflow-auto">
+          <ul aria-label={tr("References")} className="max-h-40 overflow-auto">
             {references.map((found) => (
               <li key={`${found.path}:${found.line}:${found.character}`}>
                 <button

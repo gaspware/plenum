@@ -16,6 +16,7 @@ import { agentNames, hostConfig, KILL_MARKED, KILL_TERMINALS, lifecycle, removed
 import * as sandboxUse from "./limit";
 import { withWriteLock } from "./lock";
 import { WORKSPACE } from "./paths";
+import { msg } from "@/lib/i18n";
 
 const CHAT_SCRIPT = "/usr/local/lib/plenum/claude-chat.mjs";
 export const CONFIG_DIR = AGENTS.claude.dir;
@@ -45,13 +46,13 @@ export const agentKey = (checkout: string, agent: AgentId) => `${agent}:${checko
 export const claudeKey = (checkout: string) => agentKey(checkout, "claude");
 export function parseKey(key: string): { agent: AgentId; checkout: string } {
   const [agent, checkout] = key.split(":");
-  if (!isAgentId(agent) || !checkout) throw new Error("Invalid agent container key");
+  if (!isAgentId(agent) || !checkout) throw new Error(msg("Invalid agent container key"));
   return { agent, checkout };
 }
 const container = (key: string) => agentNames(parseKey(key).checkout, parseKey(key).agent).container;
 
 export function loginVolume(userId: string, agent: AgentId = "claude") {
-  if (!/^[0-9a-z-]+$/i.test(userId)) throw new Error("Invalid user id");
+  if (!/^[0-9a-z-]+$/i.test(userId)) throw new Error(msg("Invalid user id"));
   return `plenum-${agent}-login-${userId.toLowerCase()}`;
 }
 
@@ -74,7 +75,7 @@ export class ClaudeSandboxes {
       if (!enabledAgents().includes(agent) && !(agent === "claude" && this.claude.enabled)) {
         throw new Error(`${AGENTS[agent].name} is not turned on.`);
       }
-      if (removed.has(checkout)) throw new Error("The project was deleted.");
+      if (removed.has(checkout)) throw new Error(msg("The project was deleted."));
       sandboxUse.touch(key);
       return (async () => {
         const docker = await dockerFor(checkout, this.sandbox);

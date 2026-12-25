@@ -19,6 +19,7 @@ import {
   MANIFEST_FILE, MAX_MANIFEST, MAX_PLUGIN_TOOLS, MAX_PLUGINS, parseManifest, PluginError,
   type Plugin, type PluginTool,
 } from "./rules";
+import { msg } from "@/lib/i18n";
 
 export { PluginError };
 
@@ -32,17 +33,17 @@ export async function listPlugins(db: Db, projectId: string): Promise<Plugin[]> 
 /** A repository on GitHub means the description file at its root; a file's page means the file itself. */
 export function manifestUrl(address: string) {
   const trimmed = address.trim();
-  if (trimmed.length > 500 || !URL.canParse(trimmed)) throw new PluginError("Enter a full address.");
+  if (trimmed.length > 500 || !URL.canParse(trimmed)) throw new PluginError(msg("Enter a full address."));
   const url = new URL(trimmed);
   if (url.username || url.password || (url.protocol !== "https:" && !isAllowed(url))) {
-    throw new PluginError("The address must start with https:// and hold no user name or password.");
+    throw new PluginError(msg("The address must start with https:// and hold no user name or password."));
   }
   if (url.hostname !== "github.com") return url.href;
   const [owner, repo, kind, ...rest] = url.pathname.split("/").filter(Boolean);
   const raw = `https://raw.githubusercontent.com/${owner}/${repo?.replace(/\.git$/, "")}`;
   if (owner && repo && !kind) return `${raw}/HEAD/${MANIFEST_FILE}`;
   if (kind === "blob" && rest.length > 1) return `${raw}/${rest.join("/")}`;
-  throw new PluginError("Enter the repository's address, or the address of the description file.");
+  throw new PluginError(msg("Enter the repository's address, or the address of the description file."));
 }
 
 /** The description file at an address, without credentials, so public ones only. */
@@ -50,19 +51,19 @@ export async function fetchManifest(address: string) {
   const url = manifestUrl(address);
   try {
     const response = await guardedFetch(url, { signal: AbortSignal.timeout(15_000) });
-    if (!response.ok) throw new PluginError(`The address answered HTTP ${response.status}. It must be public.`);
+    if (!response.ok) throw new PluginError(msg(`The address answered HTTP ${response.status}. It must be public.`));
     const chunks: Uint8Array[] = [];
     let size = 0;
     for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
       size += chunk.length;
-      if (size > MAX_MANIFEST) throw new PluginError("The description file is too large.");
+      if (size > MAX_MANIFEST) throw new PluginError(msg("The description file is too large."));
       chunks.push(chunk);
     }
     return Buffer.concat(chunks).toString();
   } catch (error) {
     if (error instanceof PluginError) throw error;
     if (error instanceof BlockedAddressError) throw new PluginError(error.message);
-    throw new PluginError("Could not read that address. Use the address of the file itself, without redirects.");
+    throw new PluginError(msg("Could not read that address. Use the address of the file itself, without redirects."));
   }
 }
 
@@ -71,9 +72,9 @@ export async function installPlugin(db: Db, projectId: string, content: string, 
   const manifest = parseManifest(content);
   const all = await listPlugins(db, projectId);
   const others = all.filter((p) => p.manifest.name !== manifest.name);
-  if (others.length >= MAX_PLUGINS) throw new PluginError(`A project can have ${MAX_PLUGINS} plugins.`);
+  if (others.length >= MAX_PLUGINS) throw new PluginError(msg(`A project can have ${MAX_PLUGINS} plugins.`));
   const tools = others.reduce((sum, p) => sum + p.manifest.tools.length, manifest.tools.length);
-  if (tools > MAX_PLUGIN_TOOLS) throw new PluginError(`A project's plugins can have ${MAX_PLUGIN_TOOLS} tools in all.`);
+  if (tools > MAX_PLUGIN_TOOLS) throw new PluginError(msg(`A project's plugins can have ${MAX_PLUGIN_TOOLS} tools in all.`));
   const set = { manifest, source: source ? manifestUrl(source) : null };
   await db.insert(plugins).values({ projectId, name: manifest.name, ...set })
     .onConflictDoUpdate({ target: [plugins.projectId, plugins.name], set });
@@ -101,7 +102,7 @@ export async function runPluginCommand(
   { sandbox, checkout, signal, scrub }: CommandContext, command: string, input?: unknown,
 ) {
   const json = input === undefined ? undefined : JSON.stringify(input);
-  if (json && json.length > 64_000) throw new Error("The input is too large.");
+  if (json && json.length > 64_000) throw new Error(msg("The input is too large."));
   const result = await withWriteLock(checkout, () => sandbox.exec(checkout, ["sh", "-c", command], {
     signal, env: json === undefined ? undefined : [`PLUGIN_INPUT=${json}`],
   }));
@@ -137,7 +138,7 @@ export async function openPlugins(db: Db, projectId: string) {
     /** Failures are thrown, for the model to read. */
     async call(name: string, input: unknown, context: CommandContext) {
       const found = tools.get(name);
-      if (!found) throw new Error(`You do not have the tool "${name}"`);
+      if (!found) throw new Error(msg(`You do not have the tool "${name}"`));
       const { ok, output } = await runPluginCommand(context, found.command, input ?? {});
       if (!ok) throw new Error(output);
       return output;

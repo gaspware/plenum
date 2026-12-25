@@ -8,6 +8,7 @@ import { isIP } from "node:net";
 import { fetch as undiciFetch } from "undici";
 
 import { BlockedAddressError, isPublicAddress, publicOnly } from "@/lib/agents/guarded-fetch";
+import { msg } from "@/lib/i18n";
 
 const MAX_BYTES = 2_000_000;
 const PAGE_CHARS = 15_000;
@@ -31,9 +32,9 @@ type Hit = { title?: unknown; url?: unknown; description?: unknown; content?: un
 
 export async function webSearch(query: string, signal: AbortSignal): Promise<Found> {
   const name = provider();
-  if (!name) throw new Error("Web search is not configured on this server.");
+  if (!name) throw new Error(msg("Web search is not configured on this server."));
   const q = query.trim().slice(0, 400);
-  if (!q) throw new Error("The query is empty.");
+  if (!q) throw new Error(msg("The query is empty."));
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]);
   // These addresses come from the operator, so a SearXNG on a private network is fine.
   const response = name === "brave"
@@ -47,7 +48,7 @@ export async function webSearch(query: string, signal: AbortSignal): Promise<Fou
       })
       : await fetch(`${process.env.SEARXNG_URL!.replace(/\/$/, "")}/search?${new URLSearchParams({ q, format: "json" })}`,
         { signal: timeout });
-  if (!response.ok) throw new Error(`The search provider answered ${response.status}.`);
+  if (!response.ok) throw new Error(msg(`The search provider answered ${response.status}.`));
   const body = await response.json() as { web?: { results?: Hit[] }; results?: Hit[] };
   const hits = ((name === "brave" ? body.web?.results : body.results) ?? [])
     .flatMap((hit) => {
@@ -131,8 +132,8 @@ export function htmlToText(html: string, base: URL) {
 /** What a page may be: http or https on their usual ports, without a user name in the address. */
 export function webUrl(value: string, base?: URL) {
   const url = URL.parse(value, base);
-  if (!url || !/^https?:$/.test(url.protocol)) throw new Error("Only http and https addresses can be read.");
-  if (url.port || url.username || url.password) throw new Error("The address may not name a port or a user.");
+  if (!url || !/^https?:$/.test(url.protocol)) throw new Error(msg("Only http and https addresses can be read."));
+  if (url.port || url.username || url.password) throw new Error(msg("The address may not name a port or a user."));
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (isIP(host) && !isPublicAddress(host)) throw new BlockedAddressError(url.host);
   url.hash = "";
@@ -173,7 +174,7 @@ export async function webFetch(
     const response = await request(url, hop ? timeout : AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]))
       .catch((error: unknown) => {
         const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
-        throw cause instanceof Error ? cause : new Error("The page could not be read.");
+        throw cause instanceof Error ? cause : new Error(msg("The page could not be read."));
       });
     const location = response.headers.get("location");
     if (response.status >= 300 && response.status < 400 && location) {
@@ -193,5 +194,5 @@ export async function webFetch(
     const more = content.length > end ? `\n\n[${content.length - end} more characters. Read on with start=${end}.]` : "";
     return { sources: [url.href], output: `${url.href}\n\n${content.slice(from, end) || "(no more text)"}${more}` };
   }
-  throw new Error("Too many redirects.");
+  throw new Error(msg("Too many redirects."));
 }

@@ -1,14 +1,16 @@
 "use client";
 
+import { DATE_LOCALES, type Locale } from "@/lib/i18n";
 import { useState } from "react";
 
+import { T, useLocale, useT } from "@/lib/i18n/client";
 import { formatExact, formatTokens, formatUsd } from "@/lib/usage/format";
 
 type Day = { date: string; inputTokens: number; outputTokens: number; costUsd: number; calls: number };
 type Metric = "cost" | "tokens";
 
-const dayName = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const label = (date: string) => dayName.format(new Date(date));
+const dayName = (locale: Locale) => new Intl.DateTimeFormat(DATE_LOCALES[locale], { month: "short", day: "numeric", timeZone: "UTC" });
+const label = (date: string, locale: Locale) => dayName(locale).format(new Date(date));
 
 /** The next round number at or above the largest value. */
 function ceiling(max: number) {
@@ -17,6 +19,8 @@ function ceiling(max: number) {
 }
 
 export function DailyChart({ days, initial }: { days: Day[]; initial: Metric }) {
+  const tr = useT();
+  const locale = useLocale();
   const [metric, setMetric] = useState<Metric>(initial);
   const [active, setActive] = useState<number | null>(null);
   const value = (d: Day) => (metric === "cost" ? d.costUsd : d.inputTokens + d.outputTokens);
@@ -28,8 +32,8 @@ export function DailyChart({ days, initial }: { days: Day[]; initial: Metric }) 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Per day</h2>
-        <div role="group" aria-label="Chart measure" className="bg-secondary flex rounded-md p-0.5 text-sm">
+        <h2 className="font-semibold"><T k="Per day" /></h2>
+        <div role="group" aria-label={tr("Chart measure")} className="bg-secondary flex rounded-md p-0.5 text-sm">
           {(["cost", "tokens"] as const).map((m) => (
             <button
               key={m} type="button" aria-pressed={metric === m} onClick={() => setMetric(m)}
@@ -43,10 +47,10 @@ export function DailyChart({ days, initial }: { days: Day[]; initial: Metric }) 
       <p className="text-muted-foreground min-h-10 text-sm sm:min-h-5" aria-live="polite">
         {day ? (
           <>
-            <span className="text-foreground font-medium">{label(day.date)}</span>
-            {`: ${formatUsd(day.costUsd)}, ${formatExact(day.inputTokens + day.outputTokens)} tokens, ${day.calls} ${day.calls === 1 ? "call" : "calls"}`}
+            <span className="text-foreground font-medium">{label(day.date, locale)}</span>
+            {tr(": {a0}, {a1} tokens, {calls} {a3}", { a0: formatUsd(day.costUsd), a1: formatExact(day.inputTokens + day.outputTokens), calls: day.calls, a3: day.calls === 1 ? "call" : "calls" })}
           </>
-        ) : "Point at or tap a day for its figures."}
+        ) : <T k={"Point at or tap a day for its figures."} />}
       </p>
       <div className="flex gap-2">
         <div className="text-muted-foreground flex h-40 flex-col justify-between text-right text-xs tabular-nums">
@@ -60,7 +64,7 @@ export function DailyChart({ days, initial }: { days: Day[]; initial: Metric }) 
                 // A plain element: the global touch rule would make a button 44px wide.
                 <div
                   key={d.date} tabIndex={0} role="img"
-                  aria-label={`${label(d.date)}: ${format(value(d))}`}
+                  aria-label={`${label(d.date, locale)}: ${format(value(d))}`}
                   onPointerEnter={() => setActive(i)} onPointerDown={() => setActive(i)} onFocus={() => setActive(i)}
                   className={`flex h-full min-w-0 flex-1 items-end justify-center ${active === i ? "bg-muted" : ""}`}
                 >
@@ -73,21 +77,21 @@ export function DailyChart({ days, initial }: { days: Day[]; initial: Metric }) 
             </div>
           </div>
           <div className="text-muted-foreground mt-1 flex justify-between text-xs">
-            {[0, Math.floor(days.length / 2), days.length - 1].map((i) => <span key={i}>{label(days[i].date)}</span>)}
+            {[0, Math.floor(days.length / 2), days.length - 1].map((i) => <span key={i}>{label(days[i].date, locale)}</span>)}
           </div>
         </div>
       </div>
       <details className="text-sm">
-        <summary className="text-muted-foreground cursor-pointer">Show as table</summary>
+        <summary className="text-muted-foreground cursor-pointer"><T k="Show as table" /></summary>
         <div className="mt-2 max-h-64 overflow-auto">
           <table className="w-full text-right tabular-nums">
             <thead className="text-muted-foreground">
-              <tr><th className="text-left font-normal">Day</th><th className="font-normal">Cost</th><th className="font-normal">Tokens</th><th className="font-normal">Calls</th></tr>
+              <tr><th className="text-left font-normal"><T k="Day" /></th><th className="font-normal"><T k="Cost" /></th><th className="font-normal"><T k="Tokens" /></th><th className="font-normal"><T k="Calls" /></th></tr>
             </thead>
             <tbody>
               {days.filter((d) => d.calls > 0).map((d) => (
                 <tr key={d.date} className="border-t">
-                  <td className="py-1 text-left">{label(d.date)}</td>
+                  <td className="py-1 text-left">{label(d.date, locale)}</td>
                   <td>{formatUsd(d.costUsd)}</td>
                   <td>{formatExact(d.inputTokens + d.outputTokens)}</td>
                   <td>{d.calls}</td>

@@ -8,6 +8,7 @@ import {
 } from "@/db/schema";
 import { findOwner, pendingRequests } from "@/lib/auth/access";
 import { listSharedProjects } from "@/lib/projects/sharing";
+import { msg } from "@/lib/i18n";
 
 export type InboxItem = {
   /** Names the exact event, for dismissing it. */
@@ -88,9 +89,9 @@ export async function listInbox(db: Db, userId: string): Promise<InboxItem[]> {
       if (!conversationId) continue;
       const shared = { detail: titles.get(conversationId) ?? "", at: run.createdAt, conversationId };
       const plan = plans.get(conversationId);
-      if (run.status === "done" && plan) add(run.projectId, { ...shared, key: `plan:${plan}`, title: "Plan waiting for approval" });
+      if (run.status === "done" && plan) add(run.projectId, { ...shared, key: `plan:${plan}`, title: msg("Plan waiting for approval") });
       else if (run.status === "failed" && !covered.has(conversationId)) {
-        add(run.projectId, { ...shared, key: `failed:${run.id}`, title: "Run failed" });
+        add(run.projectId, { ...shared, key: `failed:${run.id}`, title: msg("Run failed") });
       }
     }
 
@@ -102,7 +103,7 @@ export async function listInbox(db: Db, userId: string): Promise<InboxItem[]> {
       if (seen.has(m.conversationId)) continue;
       seen.add(m.conversationId);
       add(m.projectId, {
-        key: `held:${m.id}`, title: "Message waiting for you to send it", detail: m.text.slice(0, 160), at: m.createdAt,
+        key: `held:${m.id}`, title: msg("Message waiting for you to send it"), detail: m.text.slice(0, 160), at: m.createdAt,
         conversationId: m.conversationId,
       });
     }
@@ -111,7 +112,7 @@ export async function listInbox(db: Db, userId: string): Promise<InboxItem[]> {
       .where(and(inArray(ciFailures.projectId, ids), inArray(ciFailures.status, ["stopped", "failed", "limit"])))
       .orderBy(desc(ciFailures.createdAt)).limit(50);
     for (const f of failures) {
-      add(f.projectId, { key: `ci:${f.id}`, title: "CI repair needs you", detail: f.reason ?? f.check, at: f.createdAt });
+      add(f.projectId, { key: `ci:${f.id}`, title: msg("CI repair needs you"), detail: f.reason ?? f.check, at: f.createdAt });
     }
   }
   // Only the owner answers these.
@@ -129,20 +130,20 @@ export async function listInbox(db: Db, userId: string): Promise<InboxItem[]> {
     const hosts = await db.select().from(networkHosts)
       .where(and(inArray(networkHosts.projectId, ownIds), eq(networkHosts.status, "pending")));
     for (const h of hosts) {
-      add(h.projectId, { key: `host:${h.id}`, title: "Website waiting for approval", detail: h.host, at: h.createdAt });
+      add(h.projectId, { key: `host:${h.id}`, title: msg("Website waiting for approval"), detail: h.host, at: h.createdAt });
     }
   }
   const [board] = await db.select().from(boards).where(eq(boards.userId, userId));
   if (board?.reason) {
     items.push({
-      key: `board:${board.reason}:${new Date().toISOString().slice(0, 7)}`, title: "Task queue paused",
-      repository: "Task board", detail: board.reason, href: "/board", at: new Date(),
+      key: `board:${board.reason}:${new Date().toISOString().slice(0, 7)}`, title: msg("Task queue paused"),
+      repository: msg("Task board"), detail: board.reason, href: "/board", at: new Date(),
     });
   }
   if ((await findOwner(db))?.id === userId) {
     for (const r of await pendingRequests(db)) {
       items.push({
-        key: `access:${r.provider}:${r.externalId}`, title: "Someone asks for access", repository: "Server",
+        key: `access:${r.provider}:${r.externalId}`, title: msg("Someone asks for access"), repository: msg("Server"),
         detail: r.login, href: "/", at: r.createdAt,
       });
     }

@@ -1,6 +1,7 @@
 /** Minimal Docker Engine API client, used through the socket proxy. */
 import { request, type IncomingMessage, type RequestOptions } from "node:http";
 import { Duplex, type Readable } from "node:stream";
+import { msg } from "@/lib/i18n";
 
 export class DockerError extends Error {
   constructor(
@@ -138,7 +139,7 @@ export class Docker {
     for (let attempt = 0; ; attempt++) {
       const state = await this.call<{ Running: boolean; ExitCode: number }>("GET", `/exec/${Id}/json`);
       if (!state.Running) return { exitCode: state.ExitCode, ...output.result() };
-      if (attempt === 50) throw new Error("The command's output closed while it was still running");
+      if (attempt === 50) throw new Error(msg("The command's output closed while it was still running"));
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }

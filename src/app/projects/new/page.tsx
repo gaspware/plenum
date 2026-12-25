@@ -1,6 +1,10 @@
 import Link from "next/link";
+import { browserT } from "@/lib/i18n";
 import { redirect } from "next/navigation";
 
+import { msg } from "@/lib/i18n";
+import { T } from "@/lib/i18n/client";
+import { getT } from "@/lib/i18n/server";
 import { AppHeader } from "@/components/app-header";
 import { Alert, Card, Page, Tabs } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -24,28 +28,29 @@ import { Repositories } from "./repositories";
 import { Source } from "./source";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "New project" };
+export const generateMetadata = async () => ({ title: (await getT())(msg("New project")) });
 
 const errors: Record<string, string> = {
-  repository: "That repository is not available to you.",
-  branch: "Enter a valid branch name.",
-  "default-branch": "Plenum does not push to the default branch. Start a new branch from it instead.",
-  "branch-exists": "That branch already exists. Pick it in the Branch list, or use another name.",
-  "missing-branch": "That branch does not exist in the repository.",
-  clone: "Could not clone the repository. Check that Docker is running on the server. The server log has the reason.",
-  github: "The request to GitHub failed. Try again. If it keeps failing, the server log has the reason.",
-  setup: "The GitHub App is not set up correctly on the server. The server log has the reason.",
-  reauth: "Sign in with GitHub again.",
+  repository: msg("That repository is not available to you."),
+  branch: msg("Enter a valid branch name."),
+  "default-branch": msg("Plenum does not push to the default branch. Start a new branch from it instead."),
+  "branch-exists": msg("That branch already exists. Pick it in the Branch list, or use another name."),
+  "missing-branch": msg("That branch does not exist in the repository."),
+  clone: msg("Could not clone the repository. Check that Docker is running on the server. The server log has the reason."),
+  github: msg("The request to GitHub failed. Try again. If it keeps failing, the server log has the reason."),
+  setup: msg("The GitHub App is not set up correctly on the server. The server log has the reason."),
+  reauth: msg("Sign in with GitHub again."),
 };
 
 /** The same messages where they would name GitHub. */
 const forgeErrors = (name: string): Record<string, string> => ({
   ...errors,
-  github: `The request to ${name} failed. Try again. If it keeps failing, the server log has the reason.`,
-  reauth: `Connect ${name} again in Settings.`,
+  github: browserT("The request to {name} failed. Try again. If it keeps failing, the server log has the reason.", { name: name }),
+  reauth: browserT("Connect {name} again in Settings.", { name: name }),
 });
 
 export default async function NewProject({ searchParams }: PageProps<"/projects/new">) {
+  const tr = await getT();
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const query = await searchParams;
@@ -67,6 +72,7 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
     const reauth = e instanceof ReauthRequiredError || e instanceof GitHubAuthError;
     message = texts[reauth ? "reauth" : "github"];
   }
+  message &&= tr(message);
   // Asked here so that wrong app settings show before a repository is picked.
   let installUrl = "https://github.com/settings/installations";
   try {
@@ -83,27 +89,22 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
     <>
       {repositories.length > 0 && <Repositories key={forge} repositories={repositories} forge={forge} claude={claude} chat={chat} />}
       {!message && repositories.length === 0 && other && (
-        <Card className="text-sm">No repository on {FORGE_NAMES[forge]} that you can push to.</Card>
+        <Card className="text-sm"><T k="No repository on {a0} that you can push to." v={{ a0: FORGE_NAMES[forge] }} /></Card>
       )}
       {!message && !noHost && repositories.length === 0 && !other && (
         <Card className="space-y-3 text-sm">
-          <h2 className="text-base font-semibold">No repositories yet</h2>
-          <p>Plenum only sees repositories where your GitHub App is installed.</p>
+          <h2 className="text-base font-semibold"><T k="No repositories yet" /></h2>
+          <p><T k="Plenum only sees repositories where your GitHub App is installed." /></p>
           <p>
-            For an organization&apos;s repositories, the app must be public. A private app can only be installed on
-            the account that owns it. Change this under the app&apos;s settings, in Advanced.
+            <T k="For an organization’s repositories, the app must be public. A private app can only be installed on the account that owns it. Change this under the app’s settings, in Advanced." />
           </p>
-          <Button asChild><a href={installUrl} target="_blank" rel="noreferrer">Install the GitHub App</a></Button>
-          <p className="text-muted-foreground">Reload this page afterwards.</p>
+          <Button asChild><a href={installUrl} target="_blank" rel="noreferrer"><T k="Install the GitHub App" /></a></Button>
+          <p className="text-muted-foreground"><T k="Reload this page afterwards." /></p>
         </Card>
       )}
       {repositories.length > 0 && !other && (
         <p className="text-muted-foreground text-sm">
-          Missing a repository?{" "}
-          <a className="underline" href={installUrl} target="_blank" rel="noreferrer">
-            Change the GitHub App installation
-          </a>
-          , then reload. For an organization, the app must be public.
+          <T k="Missing a repository? <0>Change the GitHub App installation</0>, then reload. For an organization, the app must be public." c={[<a key="0" className="underline" href={installUrl} target="_blank" rel="noreferrer" />]} />
         </p>
       )}
     </>
@@ -111,23 +112,22 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
   return (
     <>
       <AppHeader login={user.login} />
-      <Page title="New project" intro="Pick a repository or create one. Plenum clones it and works there.">
+      <Page title={tr("New project")} intro={tr("Pick a repository or create one. Plenum clones it and works there.")}>
         {noModels && (
           <Alert>
-            <strong>No models available.</strong> You can create the project, but agents cannot run until you{" "}
-            <Link className="underline" href="/settings">add a model key</Link>.
+            <T k="<0>No models available.</0> You can create the project, but agents cannot run until you <1>add a model key</1>." c={[<strong key="0" />, <Link key="1" className="underline" href="/settings" />]} />
           </Alert>
         )}
         {noHost && (
           <Card className="space-y-3 text-sm">
-            <h2 className="text-base font-semibold">Connect a code host first</h2>
-            <p>Projects live in a GitHub, GitLab or Gitea repository.</p>
+            <h2 className="text-base font-semibold"><T k="Connect a code host first" /></h2>
+            <p><T k="Projects live in a GitHub, GitLab or Gitea repository." /></p>
             {githubSignIn()
-              ? <Button asChild><a href="/api/auth/login">Connect GitHub</a></Button>
-              : <p>Set up GitHub, GitLab or Gitea on the server (see docs/install.md), then restart Plenum.</p>}
+              ? <Button asChild><a href="/api/auth/login"><T k="Connect GitHub" /></a></Button>
+              : <p><T k="Set up GitHub, GitLab or Gitea on the server (see docs/install.md), then restart Plenum." /></p>}
             {(forgeConfig("gitlab") || forgeConfig("gitea")) && (
               <p className="text-muted-foreground">
-                GitLab and Gitea are connected in <Link className="underline" href="/settings#connections">Settings</Link>.
+                <T k="GitLab and Gitea are connected in <0>Settings</0>." c={[<Link key="0" className="underline" href="/settings#connections" />]} />
               </p>
             )}
           </Card>
@@ -137,14 +137,14 @@ export default async function NewProject({ searchParams }: PageProps<"/projects/
             {message}{" "}
             {message === texts.reauth && (
               <a className="underline" href={other ? `/api/forges/${forge}/connect` : "/api/auth/login"}>
-                {other ? "Connect again" : "Sign in again"}
+                {other ? <T k={"Connect again"} /> : <T k={"Sign in again"} />}
               </a>
             )}
           </Alert>
         )}
         {connected.length > 0 && (
           <Tabs
-            label="Where the repository is" current={`${other ? `/projects/new?forge=${forge}` : "/projects/new"}${chat ? `${other ? "&" : "?"}chat=${chat}` : ""}`}
+            label={tr("Where the repository is")} current={`${other ? `/projects/new?forge=${forge}` : "/projects/new"}${chat ? `${other ? "&" : "?"}chat=${chat}` : ""}`}
             links={[
               [`/projects/new${chat ? `?chat=${chat}` : ""}`, "GitHub"],
               ...connected.map((id) =>

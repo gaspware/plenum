@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import type { StoredEvent } from "@/lib/runs/events";
 import { KINDS, type Note } from "@/lib/memory/rules";
@@ -31,6 +32,7 @@ type Props = ReturnType<typeof useNotes> & { projectId: string; event: Extract<S
 
 /** Tells the user that an agent saved a note, and lets them take it back. */
 export function MemoryCard({ projectId, event, notes, setNotes }: Props) {
+  const tr = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const note = notes?.find((n) => n.id === event.noteId);
@@ -46,29 +48,29 @@ export function MemoryCard({ projectId, event, notes, setNotes }: Props) {
       body: JSON.stringify({ id, ...previous }),
     }).catch(() => null);
     setBusy(false);
-    if (!response?.ok) return setError(await problem(response, "Could not change the note"));
+    if (!response?.ok) return setError(await problem(response, tr("Could not change the note")));
     setNotes(await response.json());
   }
 
   return (
     <li className="space-y-1 rounded-md border border-dashed p-3 text-sm">
       <p className="text-muted-foreground text-xs">
-        {event.agent} {event.previous ? "updated" : "saved"} a note · {KINDS[event.kind]}
+        <T k="{agent} {a1} a note · {a2}" v={{ agent: event.agent, a1: event.previous ? tr("updated") : tr("saved"), a2: KINDS[event.kind] }} />
       </p>
       <p className="break-words">{event.text}</p>
       {event.previous && <p className="text-muted-foreground text-xs break-words line-through">{event.previous.text}</p>}
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        {notes && !note && <span className="text-muted-foreground">Since deleted.</span>}
-        {changed && <span className="text-muted-foreground">Since changed to: {note.text}</span>}
+        {notes && !note && <span className="text-muted-foreground"><T k="Since deleted." /></span>}
+        {changed && <span className="text-muted-foreground"><T k="Since changed to: {text}" v={{ text: note.text }} /></span>}
         <span className="ml-auto" />
-        <a className="underline" href={`/projects/${projectId}/settings#memory`}>Manage memory</a>
+        <a className="underline" href={`/projects/${projectId}/settings#memory`}><T k="Manage memory" /></a>
         {note && !changed && (
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={takeBack}>
-            {event.previous ? "Restore previous" : "Forget"}
+            {event.previous ? <T k={"Restore previous"} /> : <T k={"Forget"} />}
           </Button>
         )}
       </div>
-      {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
+      {error && <p role="alert" className="text-destructive text-xs">{tr(error)}</p>}
     </li>
   );
 }

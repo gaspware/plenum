@@ -33,6 +33,7 @@ import { Sandboxes } from "@/sandbox";
 import type { runGit } from "@/sandbox/clone";
 
 import type { RunStatus } from "./rules";
+import { msg } from "@/lib/i18n";
 
 export type ScheduleDeps = {
   db: Db;
@@ -146,7 +147,7 @@ async function start(deps: ScheduleDeps, entry: ScheduleRun) {
   const { db, sandbox } = deps;
   const [schedule] = await db.select().from(schedules).where(eq(schedules.id, entry.scheduleId));
   const [project] = await db.select().from(projects).where(eq(projects.id, entry.projectId));
-  if (!(await mayRunFor(db, project.userId, allowedLogins()))) throw new Error("The project's user no longer has access.");
+  if (!(await mayRunFor(db, project.userId, allowedLogins()))) throw new Error(msg("The project's user no longer has access."));
   // A retry after every sandbox was busy reuses nothing: the unused checkout went with it.
   const id = randomUUID();
   await addWorkspace(db, project.id, id, ownBranch(id), project.baseBranch);
@@ -208,7 +209,7 @@ async function requireTestsOnly(
   const now = await takeStep(sandbox, workspace, entry.id, 0);
   const { stdout } = await run(sandbox, workspace, [...GIT, "diff", "--no-renames", "--name-only", "-z", base, now, "--"]);
   const others = stdout.toString().split("\0").filter((path) => path && !isTestFile(path));
-  if (others.length) throw new NotDoneError(`It may change tests only, but also changed ${others.slice(0, 10).join(", ")}.`);
+  if (others.length) throw new NotDoneError(msg(`It may change tests only, but also changed ${others.slice(0, 10).join(", ")}.`));
   const problems = await weakened(sandbox, workspace, base, now);
   if (problems.length) throw new NotDoneError(problems.join(" "));
   const tests = await runTests({ db, sandbox, projectId: checkout.id, workspace, runId: "", conversationId: "", signal });

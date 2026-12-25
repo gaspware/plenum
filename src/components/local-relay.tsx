@@ -3,6 +3,7 @@
 /** While this page is open, makes the server's model requests to Ollama or LM Studio on this PC. */
 import { useEffect } from "react";
 
+import { msg } from "@/lib/i18n";
 import {
   LOCAL_PROVIDERS, LOCAL_SETTING, LOCAL_URLS,
   type LocalModelList, type LocalProvider, type RelayMessage, type RelayReply,
@@ -60,7 +61,7 @@ async function run(relay: string, job: string, provider: LocalProvider, body: st
     flush();
     await send({ done: true });
   } catch {
-    if (!controller.signal.aborted) await send({ error: "Could not reach the model server on your PC." });
+    if (!controller.signal.aborted) await send({ error: msg("Could not reach the model server on your PC.") });
   } finally {
     clearInterval(flusher);
     clearInterval(ping);

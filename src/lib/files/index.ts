@@ -2,6 +2,7 @@
 import { fileVersion, type Sandboxes } from "@/sandbox";
 
 import { decodeText, encodeText, isWorkbookPath, WORKBOOK_NOTICE } from "./vba";
+import { msg } from "@/lib/i18n";
 
 type Files = Pick<Sandboxes, "exec" | "readFile">;
 
@@ -13,7 +14,7 @@ export async function listFiles(sandbox: Files, projectId: string) {
   const result = await sandbox.exec(projectId, [
     "git", "ls-files", "-t", "-z", "--cached", "--others", "--deleted", "--exclude-standard",
   ]);
-  if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not list the files");
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString() || msg("Could not list the files"));
   const entries = result.stdout.toString().split("\0").slice(0, -1);
   const deleted = new Set(entries.filter((e) => e.startsWith("R ")).map((e) => e.slice(2)));
   const paths = new Set(entries.map((e) => e.slice(2)));

@@ -1,7 +1,9 @@
 "use client";
 
+import { msg } from "@/lib/i18n";
 import { useRef, useState, type RefObject } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import { useCommands } from "@/lib/ui/commands";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
@@ -23,10 +25,11 @@ type Props = {
   onSearch: () => void;
 };
 
-const VIEWS = ["files", "search"] as const;
+const VIEWS = [msg("files"), msg("search")] as const;
 
 /** The file tree and the search, one at a time. */
 export function Sidebar({ projectId, scope, tabs, files, actions, onOpen, onReveal, onQuickOpen, onSearch }: Props) {
+  const tr = useT();
   const [view, setView] = useState<(typeof VIEWS)[number]>("files");
   const input: RefObject<HTMLInputElement | null> = useRef(null);
 
@@ -37,10 +40,10 @@ export function Sidebar({ projectId, scope, tabs, files, actions, onOpen, onReve
   }
   useShortcut("search", search);
   useCommands(() => [
-    { title: "Find a file", keys: SHORTCUTS.quickOpen.label, run: onQuickOpen },
-    { title: "Search in files", keys: SHORTCUTS.search.label, run: search },
-    { title: "New file", run: () => actions.create("create") },
-    { title: "New folder", run: () => actions.create("mkdir") },
+    { title: tr("Find a file"), keys: SHORTCUTS.quickOpen.label, run: onQuickOpen },
+    { title: tr("Search in files"), keys: SHORTCUTS.search.label, run: search },
+    { title: tr("New file"), run: () => actions.create("create") },
+    { title: tr("New folder"), run: () => actions.create("mkdir") },
   ]);
 
   return (
@@ -52,14 +55,14 @@ export function Sidebar({ projectId, scope, tabs, files, actions, onOpen, onReve
             title={name === "search" ? SHORTCUTS.search.label : undefined}
             className="aria-pressed:border-primary font-medium text-muted-foreground aria-pressed:text-foreground grow border-b-2 border-transparent text-sm capitalize"
           >
-            {name}
+            {tr(name)}
           </button>
         ))}
       </div>
       <div className={view === "files" ? "flex min-h-0 flex-1 flex-col gap-2" : "hidden"}>
         <div className="grid grid-cols-2 gap-1">
           <Button type="button" variant="outline" size="sm" className="col-span-2" title={SHORTCUTS.quickOpen.label} onClick={onQuickOpen}>
-            Quick open
+            <T k="Quick open" />
           </Button>
           <NewButtons create={actions.create} />
           <ImportFolder projectId={projectId} scope={scope} />

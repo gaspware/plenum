@@ -4,6 +4,7 @@ import { withForge } from "@/lib/forges";
 import { github } from "@/lib/github";
 import { githubApp } from "@/lib/github-app";
 import { listBranches, ProjectError } from "@/lib/projects/create";
+import { msg } from "@/lib/i18n";
 
 export async function GET(request: Request, { params }: RouteContext<"/api/repositories/[id]/branches">) {
   const user = await getCurrentUser();
@@ -16,6 +17,6 @@ export async function GET(request: Request, { params }: RouteContext<"/api/repos
   } catch (error) {
     if (error instanceof ProjectError) return new Response("Not found", { status: 404 });
     console.error("Listing branches failed:", error instanceof Error ? error.message : error);
-    return new Response("Could not list branches", { status: 502 });
+    return new Response(msg("Could not list branches"), { status: 502 });
   }
 }

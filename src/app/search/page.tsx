@@ -3,6 +3,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { msg } from "@/lib/i18n";
+import { T } from "@/lib/i18n/client";
+import { getT } from "@/lib/i18n/server";
 import { AppHeader } from "@/components/app-header";
 import { Card, field, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -11,7 +14,7 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { searchAll } from "@/lib/search";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Search" };
+export const metadata: Metadata = { title: msg("Search") };
 
 type Hit = { projectId: string; repository: string; viewOnly: boolean; conversationId?: string | null };
 
@@ -24,6 +27,7 @@ function href({ projectId, viewOnly, conversationId }: Hit, file?: string) {
 }
 
 export default async function SearchPage({ searchParams }: PageProps<"/search">) {
+  const tr = await getT();
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const { q } = await searchParams;
@@ -33,23 +37,23 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
   return (
     <>
       <AppHeader login={user.login} />
-      <Page title="Search" intro="Chats, plans, tasks and files in all your projects. Files are as the last run left them.">
+      <Page title={tr("Search")} intro={tr("Chats, plans, tasks and files in all your projects. Files are as the last run left them.")}>
         <form role="search" action="/search" className="flex items-end gap-2">
           <input
             type="search" name="q" defaultValue={query} key={query} autoFocus required minLength={2} maxLength={200}
-            aria-label="Search" placeholder="At least two characters" className={field}
+            aria-label={tr("Search")} placeholder={tr("At least two characters")} className={field}
           />
-          <Button type="submit">Search</Button>
+          <Button type="submit"><T k="Search" /></Button>
         </form>
-        {none && <p role="status" className="text-muted-foreground text-sm">No matches.</p>}
+        {none && <p role="status" className="text-muted-foreground text-sm"><T k="No matches." /></p>}
         {found && (
           <>
-            <Group title="Chats">
+            <Group title={tr("Chats")}>
               {found.chats.map((hit) => (
                 <Row key={hit.id} href={href({ ...hit, conversationId: hit.id })} title={hit.title} project={hit.repository} text={hit.snippet} />
               ))}
             </Group>
-            <Group title="Plans">
+            <Group title={tr("Plans")}>
               {found.plans.map((hit) => hit.conversationId ? (
                 <Row key={hit.id} href={href(hit)} title={hit.title} project={hit.repository} text={hit.snippet} />
               ) : (
@@ -62,12 +66,12 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
                 </li>
               ))}
             </Group>
-            <Group title="Tasks">
+            <Group title={tr("Tasks")}>
               {found.tasks.map((hit) => (
                 <Row key={hit.id} href={hit.conversationId ? href(hit) : "/board"} title={hit.snippet} project={hit.repository} />
               ))}
             </Group>
-            <Group title="Files">
+            <Group title={tr("Files")}>
               {found.files.map((hit) => (
                 <Row
                   key={`${hit.projectId}:${hit.path}`} href={href(hit, hit.path)} project={hit.repository}
@@ -89,7 +93,7 @@ function Group({ title, children }: { title: string; children: ReactNode[] }) {
       <h2 className="font-semibold">{title}</h2>
       {/* Each group stops at twenty. */}
       <ul className="mt-3 space-y-3 text-sm">{children}</ul>
-      {children.length >= 20 && <p className="text-muted-foreground mt-3 text-xs">Only the first 20 are shown.</p>}
+      {children.length >= 20 && <p className="text-muted-foreground mt-3 text-xs"><T k="Only the first 20 are shown." /></p>}
     </Card>
   );
 }

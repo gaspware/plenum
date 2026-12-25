@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 
 import { WORKSPACE, workspacePath } from "@/sandbox/paths";
+import { msg } from "@/lib/i18n";
 
 export const MAX_FILES = 5_000;
 export const MAX_BYTES = 200 * 1024 * 1024;
@@ -43,13 +44,13 @@ export function parseFiles(data: Buffer): LocalFile[] {
   let at = 0;
   for (;;) {
     const end = data.indexOf(10, at);
-    if (end < 0) throw new UploadError("Could not read the files.");
+    if (end < 0) throw new UploadError(msg("Could not read the files."));
     const head = JSON.parse(data.subarray(at, end).toString()) as { p?: string; n?: number; done?: boolean; error?: string };
     if (head.error) throw new UploadError(head.error);
     if (head.done) return files;
     at = end + 1;
     if (!head.p || !isSafePath(head.p) || !(Number.isInteger(head.n) && head.n! >= 0) || at + head.n! > data.length) {
-      throw new UploadError("Could not read the files.");
+      throw new UploadError(msg("Could not read the files."));
     }
     const content = data.subarray(at, at + head.n!);
     files.push({ path: head.p, content, sha: createHash("sha256").update(content).digest("hex") });
@@ -70,7 +71,7 @@ export async function readFolder(sandbox: Sandbox, checkout: string, folder: str
   let size = 0;
   for await (const chunk of stream) {
     size += chunk.length;
-    if (size > MAX_BYTES * 1.1) throw new UploadError("Too much to upload.");
+    if (size > MAX_BYTES * 1.1) throw new UploadError(msg("Too much to upload."));
     chunks.push(chunk as Buffer);
   }
   return parseFiles(Buffer.concat(chunks));

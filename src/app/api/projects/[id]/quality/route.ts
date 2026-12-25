@@ -9,6 +9,7 @@ import { CHECKS, type Check, type QualityChecks } from "@/lib/quality/rules";
 import { ownCheckout, ownProject } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 import { SandboxLimitError } from "@/sandbox/limit";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/quality">;
 
@@ -35,7 +36,7 @@ export async function POST(request: Request, { params }: Context) {
   } catch (error) {
     if (error instanceof SandboxLimitError) return new Response(error.message, { status: 503 });
     if (error instanceof ReauthRequiredError || error instanceof GitHubAuthError) {
-      return new Response("Sign in again.", { status: 401 });
+      return new Response(msg("Sign in again."), { status: 401 });
     }
     if (error instanceof GitHubRequestError) return new Response(error.message, { status: 409 });
     throw error;

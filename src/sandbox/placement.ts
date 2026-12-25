@@ -8,6 +8,7 @@ import * as hub from "@/lib/runners/hub";
 import type { SandboxConfig } from "./config";
 import { Docker } from "./docker";
 import * as sandboxUse from "./limit";
+import { msg } from "@/lib/i18n";
 
 /** How long a running task waits for its computer to come back. */
 const WAIT_MS = 10 * 60_000;
@@ -35,12 +36,12 @@ export async function dockerFor(checkout: string, config: SandboxConfig): Promis
   const runner = await runnerOf(checkout);
   if (!runner) return new Docker(config.dockerHost);
   if (runner.revokedAt || runner.userId !== runner.ownerId) {
-    throw new RunnerError(`The computer "${runner.name}" was removed. Choose where this project runs in its settings.`);
+    throw new RunnerError(msg(`The computer "${runner.name}" was removed. Choose where this project runs in its settings.`));
   }
   const signal = sandboxUse.runSignal(checkout);
   if (!(await hub.waitFor(runner.id, signal ? WAIT_MS : 0, signal))) {
     signal?.throwIfAborted();
-    throw new RunnerError(hub.linkOf(runner.id)?.problem ?? `The computer "${runner.name}" is offline.`);
+    throw new RunnerError(hub.linkOf(runner.id)?.problem ?? msg(`The computer "${runner.name}" is offline.`));
   }
   return new Docker(await hub.dockerHostOf(runner.id));
 }

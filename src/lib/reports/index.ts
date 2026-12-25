@@ -11,6 +11,7 @@ import { projects, reportKeys, reports } from "@/db/schema";
 import { redact } from "@/lib/agents/redact";
 import { parseUploads } from "@/lib/images";
 import { projectEnv } from "@/lib/variables";
+import { msg } from "@/lib/i18n";
 
 export const MAX_BODY = 1_500_000;
 export const MAX_SCREENSHOT = 1_000_000;
@@ -31,9 +32,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function createKey(db: Db, projectId: string, name: string, autoFix: boolean) {
   const label = name.trim().slice(0, 60);
-  if (!label) throw new ReportError("Name the app.");
+  if (!label) throw new ReportError(msg("Name the app."));
   if ((await db.$count(reportKeys, eq(reportKeys.projectId, projectId))) >= MAX_KEYS) {
-    throw new ReportError(`A project has at most ${MAX_KEYS} keys.`);
+    throw new ReportError(msg(`A project has at most ${MAX_KEYS} keys.`));
   }
   await db.insert(reportKeys).values({ projectId, name: label, autoFix, key: `plr_${randomBytes(18).toString("base64url")}` });
 }
@@ -68,7 +69,7 @@ export async function record(db: Db, key: typeof reportKeys.$inferSelect, body: 
   const field = (value: unknown, max: number) => redact(scrub(clean(value, max)));
   const kind = body.kind === "bug" ? "bug" as const : "error" as const;
   const message = field(body.message, 2_000);
-  if (!message) throw new ReportError("A report needs a message.");
+  if (!message) throw new ReportError(msg("A report needs a message."));
   const stack = field(body.stack, 8_000);
   const logs = field(Array.isArray(body.logs) ? body.logs.slice(-50).map((l) => clean(l, 500)).join("\n") : body.logs, 8_000);
   // Queries and fragments tend to carry tokens.
@@ -77,7 +78,7 @@ export async function record(db: Db, key: typeof reportKeys.$inferSelect, body: 
   if (body.screenshot) {
     const data = String(body.screenshot).replace(/^data:image\/(png|jpeg);base64,/, "");
     const [image] = data.length <= Math.ceil(MAX_SCREENSHOT / 3) * 4 ? parseUploads([{ data }]) ?? [] : [];
-    if (!image) throw new ReportError("The screenshot must be a PNG or JPEG of at most 1 MB.");
+    if (!image) throw new ReportError(msg("The screenshot must be a PNG or JPEG of at most 1 MB."));
     screenshot = image.data;
   }
   const at = kind === "error" ? stack.split("\n").slice(0, 2).join("\n") : "";

@@ -14,6 +14,7 @@ import { isImportPath, isSecret } from "@/lib/import/rules";
 import { projectEnv } from "@/lib/variables";
 
 import { unzip, ZipError } from "./zip";
+import { msg } from "@/lib/i18n";
 
 export { ZipError };
 
@@ -39,7 +40,7 @@ function fromExport(data: Buffer, wanted: string): { name: string; data: Buffer 
   const found = wanted ? projects.filter((p) => String(p?.name).toLowerCase() === wanted.toLowerCase()) : projects;
   if (found.length !== 1) {
     const names = projects.map((p) => String(p?.name)).slice(0, 30).join(", ");
-    throw new ZipError(`Type which project to import. The export holds: ${names}.`);
+    throw new ZipError(msg(`Type which project to import. The export holds: ${names}.`));
   }
   const [{ prompt_template: instructions, docs }] = found;
   return [
@@ -96,7 +97,7 @@ export async function importClaudeProject(db: Db, projectId: string, uploads: Im
     total += text.length;
     if (name.toLowerCase() === "instructions.md") instructions = content;
   }
-  if (!added.length) throw new ZipError("Nothing to import was found. Only text files can be imported.");
+  if (!added.length) throw new ZipError(msg("Nothing to import was found. Only text files can be imported."));
   return { added, left: left.slice(0, 50), skipped, instructions };
 }
 
@@ -136,7 +137,7 @@ export async function readDocument(db: Db, projectId: string, input: unknown) {
   const { name, start } = (input ?? {}) as { name?: unknown; start?: unknown };
   const [row] = await db.select({ content: projectDocuments.content }).from(projectDocuments)
     .where(and(eq(projectDocuments.projectId, projectId), eq(projectDocuments.name, String(name))));
-  if (!row) throw new Error(`There is no imported file "${String(name).slice(0, 200)}".`);
+  if (!row) throw new Error(msg(`There is no imported file "${String(name).slice(0, 200)}".`));
   const from = Math.max(0, Math.floor(Number(start) || 0));
   const page = row.content.slice(from, from + PAGE);
   const more = from + PAGE < row.content.length ? `\n[more: start at ${from + PAGE}]` : "";

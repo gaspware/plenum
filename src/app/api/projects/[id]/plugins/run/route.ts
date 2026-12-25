@@ -2,6 +2,7 @@ import { listPlugins, runPluginCommand } from "@/lib/plugins";
 import { ownCheckout, ownProject } from "@/lib/runs/own-project";
 import { projectEnv } from "@/lib/variables";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/plugins/run">;
 
@@ -22,7 +23,7 @@ export async function POST(request: Request, { params }: Context) {
   const body = await request.json().catch(() => null) as { id?: unknown; label?: unknown } | null;
   const plugin = (await listPlugins(own.db, projectId)).find((p) => p.enabled && p.id === body?.id);
   const command = plugin?.manifest.buttons.find((b) => b.label === body?.label)?.command;
-  if (!command) return new Response("That button is no longer there.", { status: 404 });
+  if (!command) return new Response(msg("That button is no longer there."), { status: 404 });
   try {
     const sandbox = new Sandboxes();
     await sandbox.ensure(own.project.workspace);
@@ -32,6 +33,6 @@ export async function POST(request: Request, { params }: Context) {
     ));
   } catch (error) {
     console.error("Plugin button:", error instanceof Error ? error.message : error);
-    return new Response("The sandbox is not available.", { status: 502 });
+    return new Response(msg("The sandbox is not available."), { status: 502 });
   }
 }

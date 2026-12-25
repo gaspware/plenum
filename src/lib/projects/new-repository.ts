@@ -11,6 +11,7 @@ import { Sandboxes } from "@/sandbox";
 import type { ProjectKind } from "@/db/schema";
 import { createProject, type ProjectDeps } from "./create";
 import { TEMPLATES } from "./templates";
+import { msg } from "@/lib/i18n";
 
 export type NewRepositoryDeps = ProjectDeps & {
   app: ProjectDeps["app"] & RepositoryCreator;
@@ -49,13 +50,13 @@ export async function createRepositoryProject(
 ) {
   const { owner: login, forge = "github", template, kind, ...repository } = input;
   const files = template ? TEMPLATES[template]?.files : {};
-  if (!files) throw new NewRepositoryError("That template does not exist.");
+  if (!files) throw new NewRepositoryError(msg("That template does not exist."));
   if (!NAME.test(repository.name)) {
-    throw new NewRepositoryError("Use letters, numbers, dots, dashes and underscores in the name, at most 100.");
+    throw new NewRepositoryError(msg("Use letters, numbers, dots, dashes and underscores in the name, at most 100."));
   }
   // The list is the access check: never trust an account named by the browser.
   const owner = (await listOwners(deps, userId)).find((o) => o.login === login);
-  if (!owner?.canCreate) throw new NewRepositoryError("Plenum cannot create repositories for that account.");
+  if (!owner?.canCreate) throw new NewRepositoryError(msg("Plenum cannot create repositories for that account."));
 
   let created;
   try {

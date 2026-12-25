@@ -8,6 +8,7 @@ import { Sandboxes } from "@/sandbox";
 import { agentKey, ClaudeSandboxes, sharedEnv } from "@/sandbox/claude";
 import { enabledAgents } from "@/sandbox/config";
 import { SandboxLimitError } from "@/sandbox/limit";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/terminals">;
 
@@ -54,6 +55,6 @@ export async function POST(request: Request, { params }: Context) {
       return new Response(error.message, { status: 409 });
     }
     console.error("Terminal:", error instanceof Error ? error.message : error);
-    return new Response("The sandbox is not available.", { status: 502 });
+    return new Response(msg("The sandbox is not available."), { status: 502 });
   }
 }

@@ -6,6 +6,7 @@ import { emit } from "@/lib/runs/events";
 import { appendHistory } from "@/lib/runs/history";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/undo">;
 
@@ -29,7 +30,7 @@ export async function POST(request: Request, { params }: Context) {
   if (typeof body?.runId !== "string") return new Response("Invalid run", { status: 400 });
   const redo = body.redo === true;
   const { db, project } = own;
-  if (isRunActive(project.workspace)) return new Response("Wait for the run to finish, or stop it.", { status: 409 });
+  if (isRunActive(project.workspace)) return new Response(msg("Wait for the run to finish, or stop it."), { status: 409 });
   const release = await holdCheckout(project.id, project.workspace);
   try {
     const result = await applyUndo(db, new Sandboxes(), project, body.runId, { redo, force: body.force === true });

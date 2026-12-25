@@ -1,6 +1,7 @@
 /** What a plugin may be: a JSON description, never code inside Plenum. Also used in the browser. */
 import { AGENT_TOOLS, MAX_AGENT_DESCRIPTION, MAX_AGENT_INSTRUCTIONS, validName } from "@/lib/custom-agents/rules";
 import { MAX_DESCRIPTION, MAX_SKILL } from "@/lib/skills/rules";
+import { msg } from "@/lib/i18n";
 
 export const MANIFEST_FILE = "plenum-plugin.json";
 export const MAX_MANIFEST = 200_000;
@@ -63,7 +64,7 @@ function list<T>(value: unknown, what: string, max: number, item: (entry: unknow
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > max) throw new PluginError(`"${what}" must be a list of at most ${max}.`);
   const items = value.map(item);
-  if (new Set(items.map(key)).size !== items.length) throw new PluginError(`Two entries in "${what}" have the same name.`);
+  if (new Set(items.map(key)).size !== items.length) throw new PluginError(msg(`Two entries in "${what}" have the same name.`));
   return items;
 }
 
@@ -73,7 +74,7 @@ function tool(value: unknown): PluginTool {
   if (
     !input || typeof input !== "object" || Array.isArray(input) || (input as Fields).type !== "object" ||
     JSON.stringify(input).length > 4_000
-  ) throw new PluginError("A tool's input must be a JSON schema of type \"object\", at most 4,000 characters.");
+  ) throw new PluginError(msg("A tool's input must be a JSON schema of type \"object\", at most 4,000 characters."));
   return {
     name: named(t.name, "A tool name", /^[a-z0-9][a-z0-9_-]{0,29}$/),
     description: string(t.description, "A tool description", 1_000),
@@ -97,7 +98,7 @@ function agent(value: unknown): PluginAgent {
   if (!validName(name)) throw new PluginError(`"${name}" cannot be used as an agent name.`);
   const asked = Array.isArray(a.tools) ? a.tools : [];
   if (!asked.length || asked.some((t) => !(AGENT_TOOLS as readonly unknown[]).includes(t))) {
-    throw new PluginError(`An agent's tools must be some of: ${AGENT_TOOLS.join(", ")}.`);
+    throw new PluginError(msg(`An agent's tools must be some of: ${AGENT_TOOLS.join(", ")}.`));
   }
   return {
     name,
@@ -111,7 +112,7 @@ function button(value: unknown): PluginButton {
   const b = object(value, "A button", ["label", "command", "prompt"]);
   const label = string(b.label, "A button label", 30);
   if ((b.command === undefined) === (b.prompt === undefined)) {
-    throw new PluginError("A button needs either a command or a prompt.");
+    throw new PluginError(msg("A button needs either a command or a prompt."));
   }
   return b.command === undefined
     ? { label, prompt: string(b.prompt, "A button prompt", MAX_COMMAND) }
@@ -119,12 +120,12 @@ function button(value: unknown): PluginButton {
 }
 
 export function parseManifest(content: string): Manifest {
-  if (content.length > MAX_MANIFEST) throw new PluginError("The description file is too large.");
+  if (content.length > MAX_MANIFEST) throw new PluginError(msg("The description file is too large."));
   let json: unknown;
   try {
     json = JSON.parse(content.replace(/^\uFEFF/, ""));
   } catch {
-    throw new PluginError("That is not a JSON file.");
+    throw new PluginError(msg("That is not a JSON file."));
   }
   const m = object(json, "The plugin", ["name", "version", "description", "tools", "skills", "agents", "buttons"]);
   return {

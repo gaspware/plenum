@@ -3,6 +3,7 @@ import { ownCheckout, ownProject } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 import { androidConfig } from "@/sandbox/config";
 import { SigningError } from "@/sandbox/signer";
+import { msg } from "@/lib/i18n";
 
 /** The owner only: who holds the key can publish updates of the app. */
 type Context = RouteContext<"/api/projects/[id]/signing">;
@@ -56,7 +57,7 @@ export async function POST(request: Request, { params }: Context) {
   } catch (error) {
     if (error instanceof SigningError) return new Response(error.message, { status: 400 });
     console.error("Signing:", (error as Error).message);
-    return new Response("Signing is not available. The server log says why.", { status: 502 });
+    return new Response(msg("Signing is not available. The server log says why."), { status: 502 });
   }
 }
 

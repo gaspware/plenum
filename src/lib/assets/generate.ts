@@ -13,6 +13,7 @@ import {
   extension, IMAGE_MODELS, IMAGE_PROVIDERS, MAX_ASSET_BYTES, MAX_SECONDS, MIN_SECONDS, SOUND_MODEL,
   SOUND_PROVIDER, SOUND_USD_PER_MINUTE, type ImageProvider,
 } from "./shared";
+import { msg } from "@/lib/i18n";
 
 export class AssetError extends Error {
   constructor(message: string) {
@@ -46,7 +47,7 @@ export async function assetSources(db: Db, userId: string) {
 async function answered(response: Response) {
   if (response.ok) return response;
   const detail = (await response.text().catch(() => "")).slice(0, 500);
-  throw new AssetError(`The provider answered ${response.status}: ${detail}`);
+  throw new AssetError(msg(`The provider answered ${response.status}: ${detail}`));
 }
 
 const FORMATS: Record<string, string> = { png: "png", jpg: "jpeg", jpeg: "jpeg", webp: "webp" };
@@ -111,16 +112,16 @@ type Input = {
 /** Returns where the file was written, and what it cost. */
 export async function generateAsset({ db, projectId, runId, sandbox, checkout, request, signal, send = fetch }: Input) {
   const prompt = request.prompt.trim().slice(0, 4000);
-  if (!prompt) throw new AssetError("Describe what to make.");
+  if (!prompt) throw new AssetError(msg("Describe what to make."));
   // Everything about the path is checked before anything is paid for.
   let path = workspacePath(request.path);
   const ext = extension(path);
   if (request.kind === "sound" ? ext !== "mp3" : !FORMATS[ext]) {
-    throw new AssetError(request.kind === "sound" ? "A generated sound is saved as .mp3." : "A generated image is saved as .png, .jpg or .webp.");
+    throw new AssetError(request.kind === "sound" ? msg("A generated sound is saved as .mp3.") : msg("A generated image is saved as .png, .jpg or .webp."));
   }
-  if (path.split("/").includes(".git")) throw new AssetError("That folder belongs to git.");
+  if (path.split("/").includes(".git")) throw new AssetError(msg("That folder belongs to git."));
   const { scrub } = await projectEnv(db, projectId);
-  if (scrub(prompt) !== prompt) throw new AssetError("The description holds a secret value of the project, so it is not sent.");
+  if (scrub(prompt) !== prompt) throw new AssetError(msg("The description holds a secret value of the project, so it is not sent."));
   const [{ userId }] = await db.select({ userId: projects.userId }).from(projects).where(eq(projects.id, projectId));
 
   let provider: string, model: string, key: string, estimate: Omit<Made, "data">;
@@ -129,7 +130,7 @@ export async function generateAsset({ db, projectId, runId, sandbox, checkout, r
 
   if (request.kind === "sound") {
     const own = await getSoundKey(db, userId);
-    if (!own) throw new AssetError("No ElevenLabs key. Add one in Settings to make sounds.");
+    if (!own) throw new AssetError(msg("No ElevenLabs key. Add one in Settings to make sounds."));
     const seconds = Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, request.seconds || 2));
     [provider, model, key] = [SOUND_PROVIDER, SOUND_MODEL, own];
     // Sound is billed by length. The tokens are nominal, so that token budgets hold it back too.
@@ -145,15 +146,15 @@ export async function generateAsset({ db, projectId, runId, sandbox, checkout, r
   } else {
     const sources = await assetSources(db, userId);
     const chosen = request.provider ?? sources.images[0];
-    if (!chosen || !sources.images.includes(chosen)) throw new AssetError("No OpenAI or Google key. Add one in Settings to make images.");
-    if (request.transparent && chosen !== "openai") throw new AssetError("Only OpenAI makes transparent backgrounds.");
+    if (!chosen || !sources.images.includes(chosen)) throw new AssetError(msg("No OpenAI or Google key. Add one in Settings to make images."));
+    if (request.transparent && chosen !== "openai") throw new AssetError(msg("Only OpenAI makes transparent backgrounds."));
     [provider, model, key] = [chosen, IMAGE_MODELS[chosen], (await getCredential(db, userId, chosen))!.apiKey];
     const price = IMAGE_ESTIMATE[chosen];
     const cost = (input: number, output: number) => (input * price.inputUsd + output * price.outputUsd) / 1_000_000;
     estimate = { inputTokens, outputTokens: price.outputTokens, costUsd: cost(inputTokens, price.outputTokens) };
     make = async () => {
       const result = await (chosen === "openai" ? openaiImage : googleImage)(key, request, send, signal);
-      if (!result.data) throw new AssetError("The provider returned no image. Try another description.");
+      if (!result.data) throw new AssetError(msg("The provider returned no image. Try another description."));
       const used = { inputTokens: result.input ?? inputTokens, outputTokens: result.output ?? price.outputTokens };
       return { ...used, costUsd: cost(used.inputTokens, used.outputTokens), data: Buffer.from(result.data, "base64") };
     };
@@ -172,7 +173,7 @@ export async function generateAsset({ db, projectId, runId, sandbox, checkout, r
     throw error;
   }
   await settleAsset(db, id, made.inputTokens, made.outputTokens, made.costUsd);
-  if (made.data.length > MAX_ASSET_BYTES) throw new AssetError("The file the provider sent is too large.");
+  if (made.data.length > MAX_ASSET_BYTES) throw new AssetError(msg("The file the provider sent is too large."));
   if (request.kind === "image") {
     const actual = imageExtension(made.data);
     if (actual && FORMATS[actual] !== FORMATS[ext]) path = `${path.slice(0, -ext.length)}${actual}`;

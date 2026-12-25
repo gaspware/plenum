@@ -2,6 +2,7 @@ import { MAX_REPLACE_FILES, replaceInFiles, searchFiles, searchOptions, type Rep
 import { ownCheckout } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 import { SandboxLimitError } from "@/sandbox/limit";
+import { msg } from "@/lib/i18n";
 
 const isTarget = (value: unknown): value is ReplaceTarget => {
   const { path, version } = (value ?? {}) as Record<string, unknown>;
@@ -28,6 +29,6 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
       : await searchFiles(sandbox, checkout, options));
   } catch (error) {
     const status = error instanceof SandboxLimitError ? 503 : 400;
-    return new Response(error instanceof Error ? error.message : "The search failed", { status });
+    return new Response(error instanceof Error ? error.message : msg("The search failed"), { status });
   }
 }

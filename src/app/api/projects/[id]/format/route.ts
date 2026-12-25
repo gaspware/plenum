@@ -2,6 +2,7 @@ import { formatFile } from "@/lib/files/format";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 import { SandboxLimitError } from "@/sandbox/limit";
+import { msg } from "@/lib/i18n";
 
 const MAX_TEXT = 2 * 1024 * 1024;
 
@@ -20,6 +21,6 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     return Response.json({ content: await formatFile(sandbox, checkout, path, content) });
   } catch (error) {
     const status = error instanceof SandboxLimitError ? 503 : 400;
-    return new Response(error instanceof Error ? error.message : "Could not format", { status });
+    return new Response(error instanceof Error ? error.message : msg("Could not format"), { status });
   }
 }

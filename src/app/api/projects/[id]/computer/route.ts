@@ -2,6 +2,7 @@ import { moveProject } from "@/lib/runners/move";
 import { RunActiveError } from "@/lib/runs/engine";
 import { ownProject } from "@/lib/runs/own-project";
 import { RunnerError } from "@/sandbox/placement";
+import { msg } from "@/lib/i18n";
 
 /** `{ runnerId }`: where the project's sandboxes run, null for the server. */
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/computer">) {
@@ -14,7 +15,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   } catch (error) {
     if (error instanceof RunnerError || error instanceof RunActiveError) return new Response(error.message, { status: 409 });
     console.error("Could not move the project:", (error as Error).message);
-    return new Response("Could not set up the project there.", { status: 500 });
+    return new Response(msg("Could not set up the project there."), { status: 500 });
   }
   return new Response(null, { status: 204 });
 }
