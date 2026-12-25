@@ -15,6 +15,7 @@ import { enabledAgents } from "@/sandbox/config";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getConnection } from "@/lib/deploy/coolify";
 import { listDocuments } from "@/lib/claude-project";
+import { PHP_VERSIONS } from "@/lib/environment/catalog";
 import { listServers } from "@/lib/mcp";
 import { listRunners } from "@/lib/runners";
 import { listNotes } from "@/lib/memory";
@@ -32,6 +33,7 @@ import { Memory } from "./memory";
 import { ModelPicker } from "./model-picker";
 import { Network } from "./network";
 import { ProjectType } from "./project-type";
+import { Quality } from "./quality";
 import { SettingsForm } from "./settings-form";
 import { SftpDeploy } from "./sftp";
 import { Sharing } from "./sharing";
@@ -78,9 +80,9 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
     <Page title={`${project.repository} settings`} back={{ href: `/projects/${project.id}`, label: "Back to project" }}>
       <Tabs
         label="Project settings sections"
-        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#network", "Network"], ["#sharing", "Sharing"], [`/projects/${project.id}/reports`, "Reports →"]] : [
+        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#quality", "Checks"], ["#network", "Network"], ["#sharing", "Sharing"], [`/projects/${project.id}/reports`, "Reports →"]] : [
           ["#general", "Agents"], ["#memory", "Memory"], ["#import", "Import"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
-          ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#sharing", "Sharing"],
+          ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#quality", "Checks"], ["#sharing", "Sharing"],
           [`/projects/${project.id}/schedules`, "Schedules →"], [`/projects/${project.id}/reports`, "Reports →"],
         ]}
       />
@@ -101,6 +103,18 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
             placeholder="Suggested from the repository when empty" className={field}
           />
         </label>
+        <fieldset className="text-sm">
+          <legend>Run the tests on these PHP versions, one at a time (none for PHP 8.4 only)</legend>
+          <div className="mt-1 flex flex-wrap gap-4">
+            {PHP_VERSIONS.map((version) => (
+              <label key={version} className="flex items-center gap-2">
+                <input type="checkbox" name="phpVersions" value={version} defaultChecked={project.phpVersions.includes(version)} />
+                PHP {version}
+              </label>
+            ))}
+          </div>
+          {project.sandboxImage && <p className="text-muted-foreground mt-1">Not used: this project has its own sandbox image.</p>}
+        </fieldset>
         {!claude && <>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="autoRepair" defaultChecked={project.autoRepair} />
@@ -191,6 +205,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <DevEnvironment projectId={project.id} initial={project.devSetup} />
       <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />
       <SftpDeploy projectId={project.id} tasks={await listConversations(db, project.id)} />
+      <Quality projectId={project.id} initial={project.qualityChecks} />
       {(claude || enabledAgents().length > 0) && <ProjectType projectId={project.id} kind={project.kind} />}
       <Network projectId={project.id} ask={project.networkAsk} initial={await listHosts(db, project.id)} />
       <Sharing projectId={project.id} ownerId={user.id} />

@@ -3,6 +3,10 @@
 ## Unreleased
 
 - **Docker for a project** (**Settings > Image and services**), on your own computer only, so that Plenum can be developed in Plenum. Rebuild the sandbox image.
+- Agents show charts, tables, notebooks and pages in the chat. `NOTEBOOKS=1` adds Jupyter, pandas and matplotlib.
+- `HARDWARE=1` adds Arduino and ESP32 build tools, and the Outputs tab can flash a board over USB from your browser.
+- **Packages** (repository tab, Releases): publish a built package to npm or PyPI after confirming it, with a token agents never see. Releases can attach built files.
+- **Pull request checks** (project settings, off by default): speed, accessibility and security results in the pull request description. Speed and accessibility need the rebuilt sandbox image.
 - `/playtest`: an agent plays a web, desktop or Godot game and reports crashes, slow spots and dead ends.
 - `GAMES=1` adds a window view for desktop programs and games to the Preview tab, and Godot (needs the rebuilt sandbox image).
 - **Releases** (repository tab): suggests the version and notes, updates the changelog and version number, then tags and publishes.
@@ -12,6 +16,8 @@
 - The preview can show phone, tablet and desktop sizes at once.
 - **Reports**: your own apps can send errors (a JavaScript tag or `plenum.php`), and testers can send bugs with a screenshot. Repeats are grouped, and a report can become a plan for a fix.
 - Run a project's sandboxes on your own PC or a second server (**Settings > Your computers**). The computer connects out to Plenum and needs only Docker.
+- A **Database** tab browses and edits a project's test database: SQLite files, PostgreSQL and MariaDB.
+- Tests can run on PHP 8.2, 8.3, 8.4 and 8.5, one at a time (**Settings > Test command**; needs the rebuilt sandbox image).
 - PHP 8.4 with Composer and the usual extensions is in the default sandbox image, so rebuild it.
 - A project can use an image of its own: a ready-made Go, Rust, Java, .NET or Ruby one, or any from a public registry (**Settings > Image and services**).
 - A project can run PostgreSQL, MariaDB and Redis beside its sandbox.

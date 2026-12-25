@@ -5,6 +5,7 @@ import type { Db } from "@/db";
 import { runEvents } from "@/db/schema";
 import type { Mode } from "@/lib/commands";
 import type { Slot } from "@/lib/agents/models";
+import type { Block } from "@/lib/display/shared";
 import type { ImageInfo } from "@/lib/images/shared";
 import type { Kind } from "@/lib/memory/rules";
 
@@ -27,6 +28,8 @@ export type RunEvent =
   | { type: "notice"; text: string }
   /** What an agent saw in its browser. The image is stored like an attached one. */
   | ({ type: "screenshot"; imageId: string; path: string; screen: "desktop" | "phone"; width: number; height: number } & Speaker)
+  /** A file an agent showed the user: chart, table, notebook. */
+  | ({ type: "display"; path: string; blocks: Block[] } & Speaker)
   /** An agent saved a project note, or changed one. */
   | ({ type: "memory"; noteId: string; kind: Kind; text: string; previous?: { kind: Kind; text: string } } & Speaker)
   /** What a run changed. `files` is capped; `total` counts them all. */
