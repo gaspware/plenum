@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { sandboxConfig } from "./config";
-import { KILL_GROUP, RECORD_GROUP, Sandboxes, sandboxNames } from "./index";
+import { FEED, KILL_GROUP, RECORD_GROUP, Sandboxes, sandboxNames } from "./index";
 
 const project = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
@@ -78,6 +78,15 @@ describe("Sandboxes", () => {
     await expect(sandboxes.readFile(project, "../x")).rejects.toThrow("leaves the workspace");
     expect(calls).toHaveLength(before);
   });
+});
+
+it("ends a command's input after what was sent, though the stream stays open", async () => {
+  const child = spawn("sh", ["-c", FEED, "3", "sh", "-c", "cat"]);
+  let out = "";
+  child.stdout.on("data", (chunk) => (out += chunk));
+  child.stdin.write("abc");
+  expect(await new Promise((resolve) => child.on("close", resolve))).toBe(0);
+  expect(out).toBe("abc");
 });
 
 it("kills the command's process group on abort", async () => {
