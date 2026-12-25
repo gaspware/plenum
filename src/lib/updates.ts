@@ -1,4 +1,6 @@
 /** Whether a newer Plenum release has been published. */
+import { msg } from "@/lib/i18n";
+
 import pkg from "../../package.json";
 
 export type Release = { version: string; notes: string; url: string };
@@ -15,6 +17,25 @@ export function isNewer(candidate: string, current: string) {
   if (!a || !b) return false;
   const at = a.findIndex((n, i) => n !== b[i]);
   return at >= 0 && a[at] > b[at];
+}
+
+/**
+ * How to get `version` on this install. `PLENUM_DEPLOY` is set by the Coolify and published-image
+ * Compose files. `PLENUM_BRANCH` is what Coolify says it builds from, and may be empty.
+ */
+export function upgradeSteps(version: string, env: Record<string, string | undefined> = process.env) {
+  const line = version.split(".").slice(0, 2).join(".");
+  const values = { version, branch: `release/${line}` };
+  if (env.PLENUM_DEPLOY === "coolify") {
+    const branch = env.PLENUM_BRANCH?.replace(/["']/g, "").trim() ?? "";
+    if (branch === "main" || branch === values.branch) return { text: msg("Redeploy in Coolify."), values };
+    if (branch.startsWith("release/")) return { text: msg("In Coolify, change the branch to {branch}, then redeploy."), values };
+    return { text: msg("Redeploy in Coolify. If it builds from a release branch, change the branch to {branch} first."), values };
+  }
+  if (env.PLENUM_DEPLOY === "images") {
+    return { text: msg("Set PLENUM_VERSION={version} in .env, then pull the images and start again. On a one-command install, run sudo plenum upgrade."), values };
+  }
+  return { text: msg("Check out v{version}, then run docker compose up -d --build --wait."), values };
 }
 
 let cache: { at: number; release: Promise<Release | null> } | undefined;

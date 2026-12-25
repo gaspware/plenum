@@ -16,7 +16,7 @@ import { listServerMembers } from "@/lib/members";
 import { runChecks, type Check } from "@/lib/server/health";
 import { getMaintenance, type Maintenance } from "@/lib/server/state";
 import { canRedeploy, getUpdater, type Action as HostAction, type Updater } from "@/lib/server/updater";
-import { availableUpdate, VERSION } from "@/lib/updates";
+import { availableUpdate, upgradeSteps, VERSION } from "@/lib/updates";
 
 import { Invite } from "./invite";
 import { Members } from "./members";
@@ -198,6 +198,9 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
     getUpdater(),
   ]);
 
+  // The host's upgrade button, where there is one, does the steps itself.
+  const steps = update && !updater.upgrades ? upgradeSteps(update.version) : null;
+
   return (
     <>
       <AppHeader current="/settings" login={user.login} />
@@ -206,7 +209,9 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
         {update ? (
           <Card className="border-warning space-y-3 text-sm">
             <h2 id="update" className="font-semibold"><T k="Plenum {version} is available" v={{ version: update.version }} /></h2>
-            <p className="text-muted-foreground"><T k="You run {VERSION}. Back up first, then upgrade: see Backup and upgrade below." v={{ VERSION: VERSION }} /></p>
+            <p className="text-muted-foreground"><T k="You run {VERSION}. Back up first." v={{ VERSION: VERSION }} /></p>
+            <p>{steps ? <T k={steps.text} v={steps.values} /> : <T k="Then use Back up and upgrade below." />}</p>
+            <p className="text-muted-foreground"><T k="Going back means restoring that backup: an older version cannot use the upgraded database." /></p>
             {update.notes && <pre className="max-h-80 overflow-auto font-sans whitespace-pre-wrap">{update.notes}</pre>}
             <div className="flex flex-wrap items-center gap-3">
               <form method="post" action="/api/backups">
