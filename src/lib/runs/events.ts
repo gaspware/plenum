@@ -45,6 +45,8 @@ export type Proof = {
   tests?: { command: string; passed: boolean; seconds: number; output: string };
   screenshots: { imageId: string; path: string; screen: "desktop" | "phone" }[];
   files: number;
+  /** Pages as they were before the run and after it. */
+  compared?: { path: string; screen: "desktop" | "phone"; before: string; after: string }[];
   tokens: number;
   costUsd: number;
   /** Tokens from models without a price, which costUsd leaves out. */

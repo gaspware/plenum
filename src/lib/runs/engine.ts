@@ -21,6 +21,9 @@ import { COMMANDS, type CommandSpec } from "@/lib/commands";
 import { stopPreview } from "@/lib/preview/process";
 import { listFiles } from "@/lib/files";
 import { ChangesError } from "@/lib/changes";
+import { checkDone, NotDoneError, type Verdict } from "@/lib/done/check";
+import { comparePages } from "@/lib/done/compare";
+import { anyRule, describeRules, RETRIES, type DoneRules } from "@/lib/done/rules";
 import { LocalUnavailableError } from "@/lib/local/relay";
 import { openMcp } from "@/lib/mcp";
 import { notePrompt } from "@/lib/memory";
@@ -64,6 +67,8 @@ export type RunDeps = {
   after?: (signal: AbortSignal) => Promise<void>;
   /** For cloning a new checkout. */
   cloneDeps?: CloneDeps;
+  /** False leaves the project's definition of done out, for a run it does not fit. */
+  doneRules?: false;
   /** The caller sends its own alert, because the run's status does not say how the work ended. */
   quiet?: boolean;
   /** Nobody started this from a page, so a local model that is not there fails the run instead of pausing it. */
@@ -246,10 +251,13 @@ export async function startRun(
   return { runId: context.runId, conversationId: context.conversationId, done };
 }
 
-async function execute(context: RunContext, message: string, { after, quiet, cloneDeps }: RunDeps) {
+async function execute(context: RunContext, message: string, { after, quiet, cloneDeps, doneRules }: RunDeps) {
   const { db, sandbox, projectId, workspace, userId, runId, conversationId, signal } = context;
   let status: "done" | "stopped" | "failed" = "done";
   let checkpoint: Checkpoint | undefined;
+  let proven: Pick<Verdict, "tests"> = {};
+  let notDone = false;
+  let rules: DoneRules = {};
   try {
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
     const runner = project.runnerId ? await runnerOf(projectId) : null;
@@ -291,6 +299,11 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     context.repoFile = await loadRepoFile(sandbox, workspace);
       context.officeNote = await loadOfficeNote(sandbox, workspace);
     context.repoMap = await loadRepoMap(context, repositories);
+    if (context.mode === "implement" && doneRules !== false) rules = project.doneRules;
+    if (anyRule(rules)) {
+      const text = `A change in this project is done only when:\n${describeRules(rules)}`;
+      context.environment = [context.environment, text].filter(Boolean).join("\n\n");
+    }
     if (repositories.length) {
       context.repositories = repositories.map(repositoryPath);
       context.environment = [context.environment, repositoriesNote(project.repository, repositories)].filter(Boolean).join("\n\n");
@@ -307,11 +320,13 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     if (!context.untrusted) context.mcp = await openMcp(db, projectId);
     await runLead(context, await loadHistory(db, conversationId));
     signal.throwIfAborted();
+    if (checkpoint && !context.team.savedPlan && anyRule(rules)) proven = await meetRules(context, checkpoint, rules);
     await after?.(signal);
   } catch (error) {
     status = signal.aborted ? "stopped" : "failed";
+    notDone = error instanceof NotDoneError;
     if (!signal.aborted) {
-      const known = [BudgetError, ChangesError, LocalUnavailableError, MissingKeyError, ProviderError].some((type) => error instanceof type);
+      const known = [BudgetError, ChangesError, LocalUnavailableError, MissingKeyError, NotDoneError, ProviderError].some((type) => error instanceof type);
       const { scrub } = await projectEnv(db, projectId);
       const reason = redact(scrub(error instanceof Error ? error.message : String(error)));
       await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}`, failed: true });
@@ -332,7 +347,14 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   if (checkpoint) await indexFiles(db, sandbox, { projectId, workspace, conversationId, repositories: await listProjectRepositories(db, projectId) })
     .catch((error: Error) => console.error("Could not index the files for search:", error.message));
   // Still running, so Stop also ends the tests.
-  if (status === "done" && !context.team.savedPlan) await recordProof(context, files);
+  if ((status === "done" || notDone) && !context.team.savedPlan) {
+    // Pictures are extra, so failing to take them changes nothing about the run.
+    const compared = rules.compare && checkpoint && files
+      ? await comparePages(context, checkpoint.before)
+        .catch((error: Error) => void console.error("Could not compare the pages:", error.message))
+      : undefined;
+    await recordProof(context, files, { ...proven, compared: compared || undefined });
+  }
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
   // A plan waits for approval, so nothing should run over it.
@@ -343,6 +365,36 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   if (quiet || status === "stopped") return;
   const alert = status === "failed" ? "failed" : context.team.savedPlan ? "plan" : "finished";
   alertInBackground(db, { projectId, conversationId, alert });
+}
+
+/** Sends the agents back to what the definition of done still asks for, and gives up after a few tries. */
+async function meetRules(context: RunContext, checkpoint: Checkpoint, rules: DoneRules) {
+  const { db, sandbox, workspace, runId, conversationId, signal } = context;
+  for (let attempt = 0; ; attempt++) {
+    const closed = await closeCheckpoint(sandbox, workspace, runId, checkpoint);
+    // A question answered without changing anything has nothing to meet.
+    if (!closed.files.length) return {};
+    const { failures, unchecked, tests } = await checkDone(
+      context, rules, closed.files.map((file) => file.path), closed.checkpoint,
+    );
+    signal.throwIfAborted();
+    if (!failures.length) {
+      // What cannot be checked is not met either, and another try would not change that.
+      if (unchecked.length) throw new NotDoneError(unchecked.join(" "));
+      return { tests };
+    }
+    const list = [...failures, ...unchecked].map((f) => `- ${f}`).join("\n");
+    if (attempt >= RETRIES) throw new NotDoneError(`After ${RETRIES} more tries:\n${list}`);
+    await emit(db, conversationId, { type: "notice", text: `Not done yet, trying again (${attempt + 1} of ${RETRIES}):\n${list}` });
+    await appendHistory(db, conversationId, [{
+      role: "user",
+      content: `Plenum checked the definition of done, and the task does not meet it yet:\n${list}\n\n` +
+        "Fix this. Do not delete, skip or weaken tests, and do not get around a check. " +
+        "If it cannot be done, say why.",
+    }]);
+    await runLead(context, await loadHistory(db, conversationId));
+    signal.throwIfAborted();
+  }
 }
 
 /** Moves waiting instructions into the running run. */
