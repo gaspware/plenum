@@ -1,5 +1,6 @@
+import { msg } from "@/lib/i18n";
 /** What a plan is. Safe to import in the browser. */
-export const PLAN_STATUSES = ["draft", "approved", "building", "done", "dropped"] as const;
+export const PLAN_STATUSES = [msg("draft"), msg("approved"), msg("building"), msg("done"), msg("dropped")] as const;
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
 
 export type Plan = {
