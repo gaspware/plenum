@@ -6,7 +6,7 @@
 import { and, asc, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { projectMembers, projectRepositories, projects, users, workspaces } from "@/db/schema";
+import { projectMembers, projectRepositories, projects, users, workspaces, indexedFiles } from "@/db/schema";
 import { getUserToken } from "@/lib/auth/tokens";
 import { ChangesError, type ChangesSandbox } from "@/lib/changes";
 import { withForge } from "@/lib/forges";
@@ -118,6 +118,8 @@ export async function removeRepository(db: Db, project: Project, id: string, dep
   const [row] = await db.delete(projectRepositories)
     .where(and(eq(projectRepositories.projectId, project.id), eq(projectRepositories.id, id))).returning();
   if (!row) return;
+  // Search must not go on showing its files; the next run indexes the rest again.
+  await db.delete(indexedFiles).where(eq(indexedFiles.projectId, project.id));
   const others = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.projectId, project.id));
   for (const checkout of [project.id, ...others.map((w) => w.id)]) {
     cloned.delete(`${checkout}:${row.id}`);

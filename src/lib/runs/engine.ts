@@ -47,6 +47,7 @@ import { markBusy } from "@/sandbox/limit";
 import { newTeam, runLead, type RunContext } from "./agent";
 import { closeCheckpoint, takeCheckpoint } from "./checkpoints";
 import { emit } from "./events";
+import { indexFiles } from "@/lib/search/index-files";
 import { recordProof } from "./proof";
 import { waitNotice } from "./waiting";
 import { hasWaiting, holdQueued, takeSteering } from "./followups";
@@ -325,6 +326,9 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   if (unread.length) await appendHistory(db, conversationId, unread);
   const files = checkpoint ? await recordChanges(context, checkpoint) : 0;
   await scoreRun(db, runId, status, files > 0);
+  // A run that could not change files has no checkpoint, and nothing new to index.
+  if (checkpoint) await indexFiles(db, sandbox, { projectId, workspace, conversationId, repositories: await listProjectRepositories(db, projectId) })
+    .catch((error: Error) => console.error("Could not index the files for search:", error.message));
   // Still running, so Stop also ends the tests.
   if (status === "done" && !context.team.savedPlan) await recordProof(context, files);
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
