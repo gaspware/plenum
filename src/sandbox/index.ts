@@ -334,6 +334,19 @@ export class Sandboxes {
     if (docker) await this.stopOn(docker, projectId);
   }
 
+  /** Stops the sandbox and the terminal agents beside it. Files stay. */
+  async halt(projectId: string): Promise<void> {
+    const docker = await this.on(projectId).catch((error: Error) => {
+      if (error instanceof RunnerError) return null;
+      throw error;
+    });
+    if (!docker) return;
+    for (const agent of AGENT_IDS) {
+      await docker.call("POST", `/containers/${agentNames(projectId, agent).container}/stop?t=5`, undefined, [404]);
+    }
+    await this.stopOn(docker, projectId);
+  }
+
   private async stopOn(docker: Docker, projectId: string): Promise<void> {
     const { container } = sandboxNames(projectId);
     await docker.call("POST", `/containers/${container}/stop?t=5`, undefined, [404]);

@@ -414,6 +414,13 @@
       "when": 1798226616213,
       "tag": "0058_bright_falcon",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798226693289,
+      "tag": "0059_faulty_arclight",
+      "breakpoints": true
     }
   ]
 }

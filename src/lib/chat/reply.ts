@@ -8,8 +8,7 @@ import { mayRunFor } from "@/lib/auth/access";
 import { allowedLogins } from "@/lib/config";
 import { msg } from "@/lib/i18n";
 import { enqueue } from "@/lib/runs/queue";
-import { TerminalProjectError, RunActiveError, startRun } from "@/lib/runs/engine";
-
+import { TerminalProjectError, RunActiveError, startRun, StoppedError } from "@/lib/runs/engine";
 
 export const MAX_REPLY = 10_000;
 
@@ -44,7 +43,7 @@ export async function answer(
   if (!found) return msg("That conversation is gone.");
   const { project } = found;
   if (!(await mayRunFor(db, channel.userId, allowedLogins()))) return msg("You no longer have access to this server.");
-  await recordAudit(db, project, "chat_reply", channel.kind);
+  await recordAudit(db, project, "chat_reply", channel.kind, `${channel.kind} chat`);
   try {
     if (/^approve[.!]?$/i.test(message)) {
       const [plan] = await db.select().from(plans)
@@ -53,7 +52,7 @@ export async function answer(
       if (planId && plan?.id !== planId) return msg("That plan has changed. Open Plenum to see it.");
       if (plan) {
         await run.startRun({ db }, {
-          projectId: project.id, userId: channel.userId, conversationId, planId: plan.id, mode: "implement",
+          projectId: project.id, userId: channel.userId, conversationId, planId: plan.id, mode: "implement", actor: `${channel.kind} chat`,
           message: `Implement the approved plan "${plan.title}":\n\n${plan.content}`,
         });
         return msg("Plan approved. Building it now.");
@@ -62,6 +61,7 @@ export async function answer(
     await run.enqueue({ db }, project.id, { conversationId, message, mode: planId ? "plan" : "implement", kind: "steer", images: [], imageIds: [] });
     return msg("Sent to the agent.");
   } catch (error) {
+    if (error instanceof StoppedError) return error.message;
     if (error instanceof RunActiveError) return msg("The project is busy. Try again when the run has finished.");
     if (error instanceof TerminalProjectError) return error.message;
     console.error("Could not take a chat reply:", (error as Error).message);

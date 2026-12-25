@@ -48,11 +48,11 @@ export function pushAfter(
       if (before.dirty) {
         const author = await commitAuthor(db, project.userId, withForge(deps, project.forge, project.userId).github);
         const commit = await commitChanges(deps.sandbox, project, author, `Address review of #${pull.number}`);
-        await recordAudit(db, project, "commit", commit);
+        await recordAudit(db, project, "commit", commit, "Pull request autopilot");
       }
       signal.throwIfAborted();
       const pushed = await pushBranch(deps, project, pull.autopilot?.human ? 0 : (from?.attempt ?? 0) + 1);
-      await recordAudit(db, project, "push", pushed.commit);
+      await recordAudit(db, project, "push", pushed.commit, "Pull request autopilot");
       await say(`Pushed ${pushed.commit}.`);
     } catch (error) {
       if (!signal.aborted) await say("I could not push the changes. The task in Plenum says why.").catch(() => {});

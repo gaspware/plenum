@@ -29,19 +29,19 @@ export async function startFix(deps: ScheduleDeps & { db: Db }, project: Project
     if (!(await hasChanges(deps, checkout))) return;
     const author = await commitAuthor(db, project.userId, deps.github);
     const commit = await commitChanges(sandbox, checkout, author, title);
-    await recordAudit(db, checkout, "commit", `${commit} by a dependency fix`);
+    await recordAudit(db, checkout, "commit", `${commit} by a dependency fix`, "a dependency fix");
     const pushed = await pushBranch(deps, checkout);
-    await recordAudit(db, checkout, "push", `${pushed.commit} to ${checkout.workingBranch} by a dependency fix`);
+    await recordAudit(db, checkout, "push", `${pushed.commit} to ${checkout.workingBranch} by a dependency fix`, "a dependency fix");
     const links = alert.advisories.map((a) => `- ${a.url}`).join("\n");
     const { pullRequest } = await openPullRequest(deps, checkout, title, `Opened by Plenum to fix:\n\n${links}`);
-    await recordAudit(db, checkout, "pull_request", pullRequest);
+    await recordAudit(db, checkout, "pull_request", pullRequest, "a dependency fix");
   };
 
   try {
     await startRun(
       { db, sandbox, client: deps.client, cloneDeps: deps.cloneDeps, unattended: true, after: publish },
       {
-        projectId: project.id, userId: project.userId, conversationId: conversation.id,
+        projectId: project.id, userId: project.userId, conversationId: conversation.id, actor: "Dependency fix",
         message: `${fixMessage(alert)}\n\nDo not commit or push. Plenum commits your changes and opens a pull request when you finish.`,
       },
     );

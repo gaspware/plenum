@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { deleteModelKey, saveEndpoint, saveModelKey } from "@/lib/agents/keys";
 import { parseEndpoint } from "@/lib/agents/endpoint";
 import { assertReachable, BlockedAddressError } from "@/lib/agents/guarded-fetch";
+import { recordAudit } from "@/lib/audit";
 import { isProvider } from "@/lib/agents/models";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { appUrl } from "@/lib/config";
@@ -36,6 +37,10 @@ export async function POST(request: Request) {
   } else if (key) {
     await saveModelKey(getDb(), user.id, provider, key);
     done = "?saved";
+  }
+  if (done === "?saved" || done === "?removed") {
+    const what = done === "?saved" ? "Saved" : "Removed";
+    await recordAudit(getDb(), { userId: user.id }, "key", `${what} the ${provider} model key`, user.login);
   }
   return NextResponse.redirect(appUrl(`/settings${done}`), 303);
 }

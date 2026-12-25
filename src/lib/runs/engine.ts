@@ -5,7 +5,7 @@
 import { and, desc, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { conversations, projects, runs, type Checkpoint } from "@/db/schema";
+import { conversations, projects, runs, users, type Checkpoint } from "@/db/schema";
 import { alertInBackground } from "@/lib/alerts";
 import { BudgetError, getMemberLimits } from "@/lib/agents/budget";
 import { cheapModel } from "@/lib/agents/auto-models";
@@ -40,6 +40,7 @@ import { loadSkills } from "@/lib/skills";
 import { findMentions, MAX_MENTIONS } from "@/lib/ui/file-mentions";
 import { projectEnv } from "@/lib/variables";
 import { recordAudit } from "@/lib/audit";
+import { isStopped } from "@/lib/stop/state";
 import { closeBuild, updatePlan } from "@/lib/plans";
 import { createConversation, checkoutOf, planWorkspace, prepareCheckout, returnSpare, type CloneDeps } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
@@ -52,6 +53,7 @@ import { markBusy } from "@/sandbox/limit";
 import { newTeam, runLead, type RunContext } from "./agent";
 import { closeCheckpoint, takeCheckpoint } from "./checkpoints";
 import { emit } from "./events";
+import { StuckError } from "./stuck";
 import { indexFiles } from "@/lib/search/index-files";
 import { refreshGuide } from "@/lib/guide";
 import { recordProof } from "./proof";
@@ -161,6 +163,19 @@ export function onIdle(name: string, listener: (projectId: string) => void) {
   (shared.plenumIdle ??= new Map()).set(name, listener);
 }
 
+export class StoppedError extends RunActiveError {
+  constructor() {
+    super(msg("Everything is stopped. Resume first."));
+  }
+}
+
+/** Ends every run of these projects. Returns how many there were. */
+export function stopRunsOf(projectIds: Set<string>) {
+  const mine = [...active].filter(([, held]) => held.run && projectIds.has(held.projectId));
+  for (const [workspace] of mine) stopRun(workspace);
+  return mine.length;
+}
+
 export async function findConversation(db: Db, projectId: string, id?: string) {
   if (id && !/^[0-9a-f-]{36}$/i.test(id)) return undefined;
   const [row] = await db.select().from(conversations)
@@ -192,6 +207,8 @@ export async function startRun(
     imageIds?: string[];
     /** Caps this run alone, within the project's limits. */
     limits?: { maxTokens: number; maxUsd: number | null };
+    /** Who or what started the run, for the activity log. The user when left out. */
+    actor?: string;
   },
 ) {
   const { db, sandbox = new Sandboxes(), client } = deps;
@@ -221,6 +238,8 @@ export async function startRun(
   const { controller, end } = claimed;
   let context: RunContext;
   try {
+    // After the claim, so that a stop either finds this run or is seen here.
+    if (await isStopped(db, ownerId)) throw new StoppedError();
     // No id starts a new conversation.
     const conversation = existing ??
       (await createConversation(db, projectId, { title: (input.title ?? message).slice(0, 80) }, workspaceId));
@@ -244,7 +263,9 @@ export async function startRun(
       ...(await saveImages(db, conversation.id, input.images ?? [])),
     ].slice(0, MAX_IMAGES);
     if (attached.length) context.images = attached;
-    await recordAudit(db, project, "run", mode);
+    const actor = input.actor ??
+      (await db.select({ login: users.login }).from(users).where(eq(users.id, userId)))[0]?.login;
+    await recordAudit(db, project, "run", mode, actor);
     await emit(db, conversation.id, { type: "user", text: message, mode, images: context.images?.map(imageInfo) });
     await emit(db, conversation.id, { type: "status", status: "running" });
   } catch (error) {
@@ -268,6 +289,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   let checkpoint: Checkpoint | undefined;
   let proven: Pick<Verdict, "tests"> = {};
   let notDone = false;
+  let stuck = false;
   let rules: DoneRules = {};
   try {
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
@@ -340,13 +362,14 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     if (checkpoint && !context.team.savedPlan && anyRule(rules)) proven = await meetRules(context, checkpoint, rules);
     await after?.(signal);
   } catch (error) {
-    status = signal.aborted ? "stopped" : "failed";
+    stuck = error instanceof StuckError;
+    status = signal.aborted || stuck ? "stopped" : "failed";
     notDone = error instanceof NotDoneError;
     if (!signal.aborted) {
-      const known = [BudgetError, ChangesError, LocalUnavailableError, MissingKeyError, NotDoneError, ProviderError].some((type) => error instanceof type);
+      const known = [BudgetError, ChangesError, LocalUnavailableError, MissingKeyError, NotDoneError, ProviderError, StuckError].some((type) => error instanceof type);
       const { scrub } = await projectEnv(db, projectId);
       const reason = redact(scrub(error instanceof Error ? error.message : String(error)));
-      await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}`, failed: true });
+      await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}`, failed: !stuck });
     }
   }
   await context.mcp?.close();
@@ -380,6 +403,8 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   if (status !== "done" || context.team.savedPlan) await holdQueued(db, projectId, workspace);
   // The next message starts by itself; its end is the one worth an alert.
   else if (await hasWaiting(db, projectId, workspace)) return;
+  // Sent even for a quiet run, whose caller only sees that it stopped.
+  if (stuck) return alertInBackground(db, { projectId, conversationId, alert: "stuck" });
   // Whoever stopped a run already knows.
   if (quiet || status === "stopped") return;
   const alert = status === "failed" ? "failed" : context.team.savedPlan ? "plan" : "finished";

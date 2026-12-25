@@ -33,6 +33,8 @@ export const users = pgTable("users", {
   email: text().unique(),
   /** When someone showed, or the owner said, that `email` is this person's. Sign-in does not depend on it. */
   emailVerifiedAt: timestamp({ withTimezone: true }),
+  /** Set by the emergency stop, until this person resumes. An owner's stop covers everyone. */
+  stoppedAt: timestamp({ withTimezone: true }),
   /** The interface language. Null follows the browser. */
   locale: text(),
   passwordHash: text(),
@@ -695,7 +697,7 @@ export const memberLimits = pgTable("member_limits", {
   maxTasks: integer(),
 });
 
-export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply", "release", "test_link"]);
+export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply", "release", "test_link", "token", "key", "sign", "stop"]);
 
 /** Kept after its project is deleted, so the project is not a foreign key. */
 export const auditEvents = pgTable(
@@ -703,8 +705,11 @@ export const auditEvents = pgTable(
   {
     id: bigserial({ mode: "number" }).primaryKey(),
     userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
-    projectId: uuid().notNull(),
-    repository: text().notNull(),
+    /** Null for what concerns the account and no project, as a model key does. */
+    projectId: uuid(),
+    repository: text().notNull().default(""),
+    /** Who or what did it: a person's login, a schedule, an API token. Empty in older entries. */
+    actor: text().notNull().default(""),
     type: auditType().notNull(),
     detail: text().notNull().default(""),
     createdAt: createdAt(),

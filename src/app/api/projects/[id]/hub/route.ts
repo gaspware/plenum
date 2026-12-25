@@ -142,7 +142,7 @@ export function POST(request: Request, context: Context) {
     const title = typeof body?.title === "string" ? body.title.trim() : "";
     const text = typeof body?.body === "string" ? body.body : "";
     const invalid = () => new Response("Invalid request", { status: 400 });
-    const audit = (detail: string) => recordAudit(own.db, own.project, "pull_request", detail);
+    const audit = (detail: string) => recordAudit(own.db, own.project, "pull_request", detail, own.user.login);
     const names = (list: unknown): list is string[] => Array.isArray(list) && list.every((n) => typeof n === "string");
     if (title.length > 256 || text.length > MAX_TEXT) return invalid();
 
@@ -158,7 +158,7 @@ export function POST(request: Request, context: Context) {
         branch, head, version, tag, notes: text, prerelease: prerelease === true, updateFiles: updateFiles === true,
         assets,
       });
-      await recordAudit(own.db, own.project, "release", tag);
+      await recordAudit(own.db, own.project, "release", tag, own.user.login);
       return Response.json(made);
     }
     if (action === "create-issue") {

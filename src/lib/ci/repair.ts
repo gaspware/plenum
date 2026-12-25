@@ -96,9 +96,9 @@ async function start(deps: RepairDeps, failure: Failure) {
   const message = prompt(failure, await failedChecks(deps, project, failure));
   const started = await startRun(
     { db, sandbox, client: deps.client, cloneDeps: deps.cloneDeps, quiet: true, after: (signal) => publish(deps, project, failure, commit.attempt, signal) },
-    { projectId: project.id, userId: project.userId, message, workspaceId: failure.workspaceId },
+    { projectId: project.id, userId: project.userId, message, workspaceId: failure.workspaceId, actor: "CI repair" },
   );
-  await recordAudit(db, project, "ci_repair", `${failure.check} on ${failure.sha.slice(0, 7)}`);
+  await recordAudit(db, project, "ci_repair", `${failure.check} on ${failure.sha.slice(0, 7)}`, "CI repair");
   const done = started.done.then(async () => {
     const read = async () => (await db.select().from(ciFailures).where(eq(ciFailures.id, failure.id)))[0]?.status;
     let status = await read();
@@ -163,7 +163,7 @@ async function publish(
   if (state.dirty) {
     const author = await commitAuthor(db, project.userId, withForge(deps, project.forge, project.userId).github);
     const commit = await commitChanges(sandbox, project, author, `Fix failing CI check: ${failure.check}`);
-    await recordAudit(db, project, "commit", commit);
+    await recordAudit(db, project, "commit", commit, "CI repair");
     ({ head } = await workspaceState(deps, project));
   }
   if (head === failure.sha) return void (await settle(db, failure.id, "failed", "The agents changed nothing."));
@@ -171,7 +171,7 @@ async function publish(
   // Before the push, so that a fast "success" for the new commit finds it.
   await db.update(ciFailures).set({ repairSha: head }).where(eq(ciFailures.id, failure.id));
   const pushed = await pushBranch(deps, project, attempt + 1);
-  await recordAudit(db, project, "push", pushed.commit);
+  await recordAudit(db, project, "push", pushed.commit, "CI repair");
   await db.update(ciFailures).set({ status: "pushed" })
     .where(and(eq(ciFailures.id, failure.id), eq(ciFailures.status, "repairing")));
 }

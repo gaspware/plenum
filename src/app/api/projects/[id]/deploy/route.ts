@@ -57,7 +57,7 @@ export async function POST(request: Request, { params }: Context) {
   if (!uuid) return new Response(msg("Choose an application first."), { status: 409 });
   return answer(async () => {
     const id = await client.deploy(uuid);
-    await recordAudit(db, project, "deploy", uuid);
+    await recordAudit(db, project, "deploy", uuid, own.user.login);
     return { id };
   });
 }

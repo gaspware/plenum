@@ -1,4 +1,5 @@
 import { createKey, deleteKey, importKey, keyAlias, loadKey, MAX_KEYSTORE_BYTES, signOutput } from "@/lib/android/signing";
+import { recordAudit } from "@/lib/audit";
 import { ownCheckout, ownProject } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 import { androidConfig } from "@/sandbox/config";
@@ -18,6 +19,7 @@ export async function GET(request: Request, { params }: Context) {
   }
   const key = await loadKey(own.db, own.project.id);
   if (!key) return new Response("Not found", { status: 404 });
+  await recordAudit(own.db, own.project, "key", "Downloaded the Android signing key", own.user.login);
   const [name, body] = download === "passwords"
     ? ["passwords.txt", `alias: ${key.alias}\nstore password: ${key.storePassword}\nkey password: ${key.keyPassword}\n`]
     : ["upload-keystore.p12", new Uint8Array(key.data)];
@@ -36,20 +38,25 @@ export async function POST(request: Request, { params }: Context) {
   const own = await ownProject(id);
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
+  const audit = (type: "key" | "sign", detail: string) => recordAudit(own.db, own.project, type, detail, own.user.login);
   try {
     if (body?.action === "create") {
       await createKey(own.db, own.project.id);
+      await audit("key", "Created the Android signing key");
     } else if (body?.action === "import") {
       const [keystore, alias, storePassword, keyPassword] =
         [body.keystore, body.alias, body.storePassword, body.keyPassword].map((v) => (typeof v === "string" ? v : ""));
       await importKey(own.db, own.project.id,
         { data: Buffer.from(keystore, "base64"), alias, storePassword, keyPassword: keyPassword || storePassword });
+      await audit("key", "Imported an Android signing key");
     } else if (body?.action === "sign" && typeof body.path === "string") {
       const checkout = await ownCheckout(id, request);
       if (!checkout) return new Response("Not found", { status: 404 });
       const sandbox = new Sandboxes();
       await sandbox.ensure(checkout.project.workspace);
-      return Response.json({ path: await signOutput(own.db, sandbox, own.project.id, checkout.project.workspace, body.path) });
+      const path = await signOutput(own.db, sandbox, own.project.id, checkout.project.workspace, body.path);
+      await audit("sign", `Signed ${path}`);
+      return Response.json({ path });
     } else {
       return new Response("Invalid action", { status: 400 });
     }
@@ -65,5 +72,6 @@ export async function DELETE(_request: Request, { params }: Context) {
   const own = await ownProject((await params).id);
   if (!own) return new Response("Not found", { status: 404 });
   await deleteKey(own.db, own.project.id);
+  await recordAudit(own.db, own.project, "key", "Deleted the Android signing key", own.user.login);
   return new Response(null, { status: 204 });
 }

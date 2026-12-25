@@ -38,6 +38,7 @@ import type { Skill } from "@/lib/skills/rules";
 import { CODE_LEFT_OUT, planProblem, planSteps, withoutCode } from "@/lib/plans/rules";
 
 import { takeStep } from "./checkpoints";
+import { StuckError, stuckDetector } from "./stuck";
 import { emit, setPartial, type Speaker, type ThreadStatus } from "./events";
 import { waitNotice } from "./waiting";
 import { appendHistory } from "./history";
@@ -263,6 +264,8 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
 
   let cheap = context.auto;
   let failures = 0;
+  const repeats = stuckDetector();
+  let stuck: string | undefined;
   for (;;) {
     signal.throwIfAborted();
     if (root) {
@@ -411,7 +414,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         } else throw new Error(msg(`You do not have the tool "${toolName}"`));
       } catch (error) {
         // Stop, budgets and provider failures end the run. Anything else goes back to the model.
-        if (signal.aborted || (error instanceof Error && ["BudgetError", "ProviderError"].includes(error.name))) {
+        if (signal.aborted || (error instanceof Error && ["BudgetError", "ProviderError", "StuckError"].includes(error.name))) {
           throw error;
         }
         ok = false;
@@ -419,6 +422,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
       }
       failures = ok ? 0 : failures + 1;
       output = redact(secrets.scrub(output));
+      if (repeats(toolName, input, ok, output)) stuck = toolName;
       if (ok && toolName === "read") {
         const key = JSON.stringify(input);
         const earlier = reads.get(key);
@@ -469,6 +473,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     messages = [...messages, ...step];
     if (root) {
       await appendHistory(db, conversationId, step);
+      if (stuck) throw new StuckError(stuck);
       const { team } = context;
       if (team.running.size || team.reports.length) {
         await waitForThreads(context, seen);
@@ -481,6 +486,8 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         continue;
       }
     } else await context.thread!.save(messages);
+    // After the step is saved, so that a reply carries on from it.
+    if (stuck) throw new StuckError(stuck);
     if (response.toolCalls.length === 0) {
       // Instructions that arrived during the final answer are still part of this run.
       if (root) await context.steer();
@@ -627,7 +634,7 @@ async function delegate(context: RunContext, input: unknown) {
       report = status === "stopped" ? "The user stopped this thread."
         : error instanceof Error ? error.message : String(error);
       // Stop, budgets and provider failures end the run.
-      const fatal = error instanceof Error && ["BudgetError", "ProviderError"].includes(error.name);
+      const fatal = error instanceof Error && ["BudgetError", "ProviderError", "StuckError"].includes(error.name);
       if (context.signal.aborted || (fatal && !live.controller.signal.aborted)) team.fatal ??= error;
       // Only this agent is unavailable; say so and let the orchestrator carry on.
       if (error instanceof MissingKeyError) await emit(db, conversationId, { type: "notice", text: error.message });

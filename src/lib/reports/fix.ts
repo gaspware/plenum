@@ -40,7 +40,7 @@ export async function startFix(report: Report, deps: RunDeps = { db: getDb() }) 
     const started = await startRun({ ...deps, unattended: true, untrusted: true }, {
       projectId: project.id, userId: project.userId, mode: "plan", message: fixRequest(report), images,
       title: `${report.kind === "bug" ? "Bug report" : "App error"}: ${report.message.split("\n")[0]}`.slice(0, 80),
-      limits: { maxTokens: MAX_TOKENS, maxUsd: null },
+      limits: { maxTokens: MAX_TOKENS, maxUsd: null }, actor: "Error report",
     });
     await db.update(reports).set({ conversationId: started.conversationId }).where(eq(reports.id, report.id));
     return started;

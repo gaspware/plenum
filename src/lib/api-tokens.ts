@@ -27,9 +27,9 @@ export async function deleteApiToken(db: Db, userId: string, id: string) {
 
 /** The user of a token, if they still have access to this server. */
 export async function findTokenUser(db: Db, token: string, allowed: Set<string>) {
-  const [row] = await db.select({ user: users, id: apiTokens.id }).from(apiTokens)
+  const [row] = await db.select({ user: users, id: apiTokens.id, name: apiTokens.name }).from(apiTokens)
     .innerJoin(users, eq(users.id, apiTokens.userId)).where(eq(apiTokens.tokenHash, hashToken(token)));
   if (!row || !(await hasAccess(db, row.user, allowed))) return null;
   await db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, row.id));
-  return row.user;
+  return { ...row.user, tokenName: row.name };
 }

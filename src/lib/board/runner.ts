@@ -116,7 +116,7 @@ async function start(deps: BoardDeps, task: Task) {
         db, sandbox, client: deps.client, cloneDeps: deps.cloneDeps, unattended: true,
         after: async () => publish(deps, task, await checkoutOf(db, project, id)),
       },
-      { projectId: project.id, userId: project.userId, conversationId: conversation.id, message: message(task) },
+      { projectId: project.id, userId: project.userId, conversationId: conversation.id, message: message(task), actor: "Task board" },
     );
   } catch (error) {
     await db.delete(workspaces).where(eq(workspaces.id, id));
