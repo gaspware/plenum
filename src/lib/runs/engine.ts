@@ -21,6 +21,8 @@ import { listFiles } from "@/lib/files";
 import { LocalUnavailableError } from "@/lib/local/relay";
 import { openMcp } from "@/lib/mcp";
 import { notePrompt } from "@/lib/memory";
+import { accountRules } from "@/lib/account-rules";
+import { documentList, listDocuments } from "@/lib/claude-project";
 import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
 import { MAX_IMAGES } from "@/lib/images/shared";
 import { loadSkills } from "@/lib/skills";
@@ -260,7 +262,12 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     context.repoFile = await loadRepoFile(sandbox, workspace);
       context.officeNote = await loadOfficeNote(sandbox, workspace);
     context.repoMap = await loadRepoMap(context);
-    context.notes = await notePrompt(db, projectId);
+    context.documents = await listDocuments(db, projectId);
+    context.notes = [
+      await accountRules(db, project.userId),
+      context.documents.length ? documentList(context.documents) : undefined,
+      await notePrompt(db, projectId),
+    ].filter(Boolean).join("\n\n") || undefined;
     context.skills = await loadSkills(db, sandbox, workspace, userId);
     context.customAgents = await listCustomAgents(db, userId);
     context.mcp = await openMcp(db, projectId);
