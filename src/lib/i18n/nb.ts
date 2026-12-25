@@ -2180,4 +2180,8 @@ export const nb: Record<string, string> = {
   "The preview server answers. Its public address is not tried.": "Forhåndsvisningsserveren svarer. Den offentlige adressen er ikke prøvd.",
   "The preview server does not answer.": "Forhåndsvisningsserveren svarer ikke.",
   "GitHub accepts the app's ID and private key.": "GitHub godtar appens ID og privatnøkkel.",
+  "The security scan found something. Refresh, read it, and merge again.": "Sikkerhetsskanningen fant noe. Oppdater, les det, og slå sammen på nytt.",
+  "The security scan found:": "Sikkerhetsskanningen fant:",
+  "Too large to scan: {files}": "For store til å skannes: {files}",
+  "Package update: nothing is pushed unless the tests still pass": "Pakkeoppdatering: ingenting pushes med mindre testene fortsatt går gjennom",
 };

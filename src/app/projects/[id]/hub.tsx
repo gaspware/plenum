@@ -227,11 +227,17 @@ function PullView({ hub, number, onBack, ...props }: Props & { hub: HubHandle; n
   const change = async (payload: object) => {
     if (await hub.post({ number, pull: true, ...payload })) reload();
   };
-  const merge = () => {
+  const merge = async () => {
+    const scan = await hub.get<{ findings: string[]; unscanned: string[] }>({ view: "scan", number: String(number) });
+    if (!scan) return;
+    const found = scan.findings.length
+      ? `\n\n${tr("The security scan found:")}\n${[...scan.findings.slice(0, 15), ...scan.findings.length > 15 ? ["…"] : []].join("\n")}` : "";
+    const skipped = scan.unscanned.length
+      ? `\n\n${tr("Too large to scan: {files}", { files: scan.unscanned.slice(0, 5).join(", ") })}` : "";
     const checks = overall(pull.checks);
     const warning = checks === "failed" ? tr(" Some checks failed.") : checks === "running" ? tr(" Checks are still running.") : "";
-    if (window.confirm(tr("Merge #{number} into {base}?{warning}", { number: number, base: pull.base, warning: warning }))) {
-      void change({ action: "merge", confirmed: true, sha: pull.sha, method: chosen });
+    if (window.confirm(tr("Merge #{number} into {base}?{warning}", { number: number, base: pull.base, warning: warning }) + found + skipped)) {
+      void change({ action: "merge", confirmed: true, sha: pull.sha, method: chosen, anyway: scan.findings.length > 0 });
     }
   };
   const setState = (state: "open" | "closed") => {

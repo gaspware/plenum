@@ -31,12 +31,13 @@ const ICONS: Record<RunStatus, [typeof Clock, string]> = {
 const blank = (template?: (typeof TEMPLATES)[number]): Draft => ({
   name: template?.name ?? "", prompt: template?.prompt ?? "",
   days: [0, 1, 2, 3, 4, 5, 6], time: "03:00", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  openPullRequest: false, testsOnly: template?.testsOnly === true, maxTokens: String(DEFAULT_TOKENS), maxUsd: "",
+  openPullRequest: template?.updatesPackages === true, testsOnly: template?.testsOnly === true,
+  updatesPackages: template?.updatesPackages === true, maxTokens: String(DEFAULT_TOKENS), maxUsd: "",
 });
 
 const edit = (s: ScheduleView): Draft => ({
   id: s.id, name: s.name, prompt: s.prompt, days: s.days, time: s.time, timeZone: s.timeZone,
-  openPullRequest: s.openPullRequest, testsOnly: s.testsOnly, maxTokens: String(s.maxTokens), maxUsd: s.maxUsd === null ? "" : String(s.maxUsd),
+  openPullRequest: s.openPullRequest, testsOnly: s.testsOnly, updatesPackages: s.updatesPackages, maxTokens: String(s.maxTokens), maxUsd: s.maxUsd === null ? "" : String(s.maxUsd),
 });
 
 export function Schedules({ projectId, baseBranch, initial }: {

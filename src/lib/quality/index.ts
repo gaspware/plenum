@@ -13,6 +13,7 @@ import { projectEnv } from "@/lib/variables";
 import type { Sandboxes } from "@/sandbox";
 import { WORKSPACE } from "@/sandbox/paths";
 
+import { findRiskyPackages, findWeakCode } from "@/lib/security/scan";
 import { advisories, findSecrets, markdown, withReport, type Page, type Report } from "./report";
 import { anyCheck, type QualityChecks } from "./rules";
 
@@ -68,7 +69,10 @@ async function checkSecurity(sandbox: Sandboxes, checkout: string, base: string)
     if (names) found.push(...names);
     else problems.push(`${tool} audit did not finish.`);
   }
-  return { secrets: findSecrets(diff.stdout.toString()), advisories: found, problems };
+  const text = diff.stdout.toString();
+  return {
+    secrets: findSecrets(text), code: [...findWeakCode(text), ...findRiskyPackages(text)], advisories: found, problems,
+  };
 }
 
 /** Runs the chosen checks and writes them into the pull request's description. Null when none are chosen. */
