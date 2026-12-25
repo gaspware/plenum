@@ -23,7 +23,7 @@ export default async function Summary() {
   return (
     <>
       <AppHeader current="/" login={user.login} />
-      <Page title={tr("Last 24 hours")}>
+      <Page title={tr("Summary")} intro={tr("Last 24 hours")}>
         <Tabs label={tr("Your work")} current="/summary" links={homeTabs(tr, needs.length)} />
         <Card className="text-sm"><T k="Cost: ${cost}" v={{ cost: costUsd.toFixed(2) }} /></Card>
         <h2 className="text-lg font-semibold"><T k="Needs you" /></h2>

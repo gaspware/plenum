@@ -17,7 +17,7 @@ export function StartLater() {
         <T k="Or start at" />
         <input type="datetime-local" required value={value} onChange={(e) => setValue(e.target.value)} className={field} />
       </label>
-      <Button type="submit" variant="outline"><T k="Schedule" /></Button>
+      <Button type="submit" variant="outline"><T k="Start then" /></Button>
     </form>
   );
 }

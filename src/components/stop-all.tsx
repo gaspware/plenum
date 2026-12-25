@@ -13,7 +13,7 @@ async function call(method: "POST" | "DELETE", failed: string) {
 }
 
 /** The emergency stop, in the header. */
-export function StopAll({ everyone }: { everyone: boolean }) {
+export function StopAll({ everyone, labelClass = "sr-only" }: { everyone: boolean; labelClass?: string }) {
   const tr = useT();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -30,7 +30,7 @@ export function StopAll({ everyone }: { everyone: boolean }) {
   return (
     <Button variant="ghost" size="sm" className="text-destructive" onClick={stop} disabled={busy} title={tr("Stop everything")}>
       <OctagonX aria-hidden />
-      <span className="sr-only"><T k="Stop everything" /></span>
+      <span className={labelClass}><T k="Stop everything" /></span>
     </Button>
   );
 }

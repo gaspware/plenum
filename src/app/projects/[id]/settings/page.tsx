@@ -88,11 +88,18 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
     <Page title={tr("{repository} settings", { repository: project.repository })} back={{ href: `/projects/${project.id}`, label: tr("Back to project") }}>
       <Tabs
         label={tr("Project settings sections")} sticky
-        links={claude ? [["#general", tr("General")], ["#variables", tr("Variables")], ["#image", tr("Image")], ["#environment", tr("Environment")], ["#deploy", tr("Deploy")], ["#sftp", "SFTP"], ["#quality", tr("Checks")], ["#network", tr("Network")], ["#sharing", tr("Sharing")], [`/projects/${project.id}/reports`, tr("Reports →")]] : [
-          ["#general", tr("Agents")], ["#memory", tr("Memory")], ["#import", tr("Import")], ["#variables", tr("Variables")], ["#mcp", "MCP servers"], ["#plugins", tr("Plugins")],
-          ["#image", tr("Image")], ["#environment", tr("Environment")], ["#deploy", tr("Deploy")], ["#sftp", "SFTP"], ["#done", tr("Done")], ["#quality", tr("Checks")], ["#sharing", tr("Sharing")],
-          [`/projects/${project.id}/schedules`, tr("Schedules →")], [`/projects/${project.id}/reports`, tr("Reports →")],
-        ]}
+        links={[
+          ["#general", claude ? tr("General") : tr("Agents")],
+          !claude && ["#memory", tr("Memory")], !claude && ["#import", tr("Import")],
+          ["#repositories", tr("Repositories")], ["#variables", tr("Variables")],
+          !claude && ["#mcp", tr("MCP servers")], !claude && ["#plugins", tr("Plugins")],
+          placement && ["#computer", tr("Runs on")],
+          ["#image", tr("Image")], ["#environment", tr("Environment")], ["#deploy", tr("Deploy")], ["#sftp", "SFTP"],
+          !claude && ["#done", tr("Done")], ["#quality", tr("Checks")],
+          (claude || enabledAgents().length > 0) && ["#type", tr("Project type")],
+          ["#network", tr("Network")], ["#sharing", tr("Sharing")],
+          !claude && [`/projects/${project.id}/schedules`, tr("Schedules →")], [`/projects/${project.id}/reports`, tr("Reports →")],
+        ].filter((link): link is [string, string] => Boolean(link))}
       />
       {justSaved !== undefined && <p role="status" className="rounded-md border p-3 text-sm"><T k="Settings saved." /></p>}
       {!claude && <p className="text-muted-foreground text-sm">
