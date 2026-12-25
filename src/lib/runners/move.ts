@@ -39,11 +39,11 @@ export async function moveProject(db: Db, project: Project, runnerId: string | n
     const sandboxes = new Sandboxes();
     // Where it was may be unreachable, which is a reason to move.
     for (const { id } of checkouts) await sandboxes.reset(id).catch(() => {});
-    await db.update(projects).set({ runnerId }).where(eq(projects.id, project.id));
+    await db.update(projects).set({ runnerId, docker: false }).where(eq(projects.id, project.id));
     try {
       await cloneMissing(db, project, checkouts);
     } catch (error) {
-      await db.update(projects).set({ runnerId: project.runnerId }).where(eq(projects.id, project.id));
+      await db.update(projects).set({ runnerId: project.runnerId, docker: project.docker }).where(eq(projects.id, project.id));
       throw error;
     }
   } finally {

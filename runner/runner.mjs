@@ -8,6 +8,7 @@ import { request } from "node:http";
 import { hostname } from "node:os";
 
 import { proxy } from "../docker-proxy/proxy.mjs";
+import { daemons, WANTS_DOCKER } from "./daemon.mjs";
 
 const SOCKET = process.env.DOCKER_SOCKET || "/var/run/docker.sock";
 /** For containers the server creates without a network, so that the firewall covers them too. */
@@ -19,7 +20,7 @@ const SILENT_MS = 45_000;
 const HEARTBEAT_MS = 10_000;
 
 /** What this computer asks beyond the server's own allowlist. Returns the body to send, or null. */
-export function narrow(method, target, body) {
+export function narrow(method, target, body, allowDocker = false) {
   const url = new URL(target, "http://docker");
   // Sizes and names of everything on this computer are none of the server's business.
   if (url.pathname === "/system/df") return null;
@@ -37,6 +38,7 @@ export function narrow(method, target, body) {
   if (url.pathname === "/containers/create") {
     const container = JSON.parse(body);
     const host = container.HostConfig;
+    if (container.Labels?.[WANTS_DOCKER] && !allowDocker) return null;
     if (!(host.Memory > 0)) return null;
     if (!host.NetworkMode) {
       host.NetworkMode = GIT_NETWORK;
@@ -124,7 +126,7 @@ export async function prepareImage({ image, version }) {
 }
 
 /** One connection to the server, until it drops. */
-async function session(base, token, local, ready) {
+async function session(base, token, local, ready, allowDocker) {
   const abort = new AbortController();
   const authorization = `Bearer ${token}`;
   const sockets = new Map();
@@ -183,7 +185,7 @@ async function session(base, token, local, ready) {
   };
   try {
     alive();
-    const response = await fetch(`${base}/api/runner/stream`, { headers: { authorization }, signal: abort.signal });
+    const response = await fetch(`${base}/api/runner/stream${allowDocker ? "?docker=1" : ""}`, { headers: { authorization }, signal: abort.signal });
     if (response.status === 401) throw new Error("The server does not know this token. Was the computer removed?");
     if (!response.ok) throw new Error(`The server answered ${response.status}.`);
     const decoder = new TextDecoder();
@@ -231,13 +233,28 @@ async function main() {
     Name: GIT_NETWORK, Driver: "bridge", Options: { [BRIDGE]: "plnm0git" },
   }, [409]);
 
+  const allowDocker = process.env.PLENUM_ALLOW_DOCKER === "1";
+  const beside = allowDocker && daemons(docker, {
+    memoryBytes: (Number(process.env.PLENUM_DOCKER_MEMORY_MB) || 4096) * 1024 * 1024,
+  });
+  if (beside) {
+    console.warn("PLENUM_ALLOW_DOCKER=1: projects you turn Docker on for run a privileged container here.");
+    beside.pull().catch((error) => console.error(error.message));
+  }
+
   let image = Promise.resolve();
   const server = proxy({
-    narrow,
+    narrow: (method, target, body) => narrow(method, target, body, allowDocker),
     before: async (method, target) => {
-      if (method !== "POST") return;
-      if (target.startsWith("/containers/create")) await image;
-      if (/^\/containers\/[^/]+\/start/.test(target)) await firewall();
+      if (method === "POST" && target.startsWith("/containers/create")) await image;
+      if (method === "POST" && /^\/containers\/[^/]+\/start/.test(target)) await firewall();
+      if (beside) {
+        // The proxy only drops the connection, so say why here.
+        await beside.follow(method, target).catch((error) => {
+          console.error(error.message);
+          throw error;
+        });
+      }
     },
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -248,7 +265,7 @@ async function main() {
 
   for (let delay = 1000; ; delay = Math.min(delay * 2, 30_000)) {
     const started = Date.now();
-    await session(url, token, server.address().port, ready).catch((error) => console.error(error.message));
+    await session(url, token, server.address().port, ready, allowDocker).catch((error) => console.error(error.message));
     if (Date.now() - started > 60_000) delay = 1000;
     await new Promise((resolve) => setTimeout(resolve, delay));
   }

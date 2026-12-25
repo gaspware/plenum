@@ -26,7 +26,8 @@ export async function GET(request: Request) {
   const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
   const runner = token ? await findRunner(getDb(), token, allowedLogins()) : null;
   if (!runner) return new Response("Unknown token", { status: 401 });
-  const { link, body } = connect(runner.id, { image: sandboxConfig().image, version: VERSION });
+  const { link, body } = connect(runner.id, { image: sandboxConfig().image, version: VERSION },
+    new URL(request.url).searchParams.get("docker") === "1");
   request.signal.addEventListener("abort", () => link.close(), { once: true });
   void verify(runner.id, link);
   return new Response(body, {

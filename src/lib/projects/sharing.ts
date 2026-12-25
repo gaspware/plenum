@@ -24,14 +24,16 @@ export async function findProject(db: Db, id: string, userId: string, need: Proj
     .where(and(eq(projectMembers.projectId, id), eq(projectMembers.userId, userId)));
   if (!row || RANK[row.role] < RANK[need]) return null;
   // On the owner's own computer, members only look unless the owner lets them run things there.
-  if (need === "editor" && !(await membersMayRun(db, row.project.runnerId))) return null;
+  if (need === "editor" && !(await membersMayRun(db, row.project))) return null;
   // The checkouts hold every repository's code, so a member needs their own access to the further ones.
   if (!(await canReachRepositories(db, row.project, userId))) return null;
   return { ...row.project, role: row.role as ProjectRole };
 }
 
-export async function membersMayRun(db: Db, runnerId: string | null) {
+export async function membersMayRun(db: Db, { runnerId, docker }: { runnerId: string | null; docker: boolean }) {
   if (!runnerId) return true;
+  // With Docker on, what runs there can reach the computer itself: that is for its owner alone.
+  if (docker) return false;
   const [runner] = await db.select({ allowed: runners.allowMembers }).from(runners).where(eq(runners.id, runnerId));
   return Boolean(runner?.allowed);
 }

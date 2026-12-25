@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Docker for a project** (**Settings > Image and services**), on your own computer only, so that Plenum can be developed in Plenum. Rebuild the sandbox image.
 - A project can have **other repositories** (project settings): one task changes them together, with changes, commits and linked pull requests per repository.
 - Agents show charts, tables, notebooks and pages in the chat. `NOTEBOOKS=1` adds Jupyter, pandas and matplotlib.
 - `HARDWARE=1` adds Arduino and ESP32 build tools, and the Outputs tab can flash a board over USB from your browser.

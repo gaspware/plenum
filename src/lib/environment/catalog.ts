@@ -78,6 +78,11 @@ export function serviceNote(services: ServiceId[]) {
     `for development only. The connection details are in the environment (${serviceEnv(services).map((v) => v.split("=")[0]).join(", ")}).`;
 }
 
+export const DOCKER_ENV = ["DOCKER_HOST=tcp://docker:2375"];
+
+export const DOCKER_NOTE = "A Docker daemon of this project's own runs beside the sandbox, and `docker` and `docker compose` use it. " +
+  "Published ports are on the host `docker`, not on localhost. Bind mounts of paths under /workspace work.";
+
 /** The PHP versions in Plenum's own sandbox image. */
 export const PHP_VERSIONS = ["8.2", "8.3", "8.4", "8.5"];
 

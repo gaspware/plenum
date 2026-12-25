@@ -9,13 +9,18 @@ import { problem } from "@/lib/ui/problem";
 
 const CUSTOM = "custom";
 
-type Props = { projectId: string; image: string | null; services: ServiceId[]; android: boolean };
+type Props = {
+  projectId: string; image: string | null; services: ServiceId[]; android: boolean;
+  /** Null when the project runs on the server, where there is no Docker to offer. */
+  docker: boolean | null;
+};
 
-export function Environment({ projectId, image, services, android }: Props) {
+export function Environment({ projectId, image, services, android, docker }: Props) {
   const preset = !image || image === ANDROID_IMAGE || IMAGE_PRESETS.some((p) => p.image === image);
   const [choice, setChoice] = useState(preset ? image ?? "" : CUSTOM);
   const [own, setOwn] = useState(preset ? "" : image!);
   const [chosen, setChosen] = useState(services);
+  const [withDocker, setWithDocker] = useState(docker ?? false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -26,7 +31,7 @@ export function Environment({ projectId, image, services, android }: Props) {
     setMessage("");
     const response = await fetch(`/api/projects/${projectId}/environment`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ image: (choice === CUSTOM ? own.trim() : choice) || null, services: chosen }),
+      body: JSON.stringify({ image: (choice === CUSTOM ? own.trim() : choice) || null, services: chosen, docker: docker !== null && withDocker }),
     }).catch(() => null);
     if (response?.ok) setMessage("Saved. The next task starts with it.");
     else setError(await problem(response, "Could not save. A large image can take a while: try again."));
@@ -71,6 +76,18 @@ export function Environment({ projectId, image, services, android }: Props) {
         Each task gets its own, empty at first, at the host names <code>postgres</code>, <code>mariadb</code> and <code>redis</code>,
         with <code>app</code> as user, password and database. Each may use up to 512 MB of memory.
       </p>
+      {docker !== null && (
+        <>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="size-4" checked={withDocker} onChange={(e) => setWithDocker(e.target.checked)} />
+            Docker (run containers and Compose)
+          </label>
+          <p className="text-muted-foreground">
+            Runs a privileged Docker container on your computer for each task. Anything the project runs, an agent’s commands
+            included, can take control of that computer: turn it on only for code you trust. Members cannot run tasks while it is on.
+          </p>
+        </>
+      )}
       <Button type="button" variant="outline" disabled={busy || (choice === CUSTOM && !own.trim())} onClick={() => void save()}>
         {busy ? "Downloading and saving…" : "Save"}
       </Button>

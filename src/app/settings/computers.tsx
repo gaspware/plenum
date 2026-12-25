@@ -71,6 +71,9 @@ export function Computers({ initial, origin, version }: { initial: Computer[]; o
         <div role="status" className="space-y-2 rounded-md border p-3 text-sm">
           <p>Run this on the computer. The token is not shown again.</p>
           <pre className="overflow-x-auto text-xs">{`docker run -d --name plenum-runner --restart unless-stopped --user root -v /var/run/docker.sock:/var/run/docker.sock -e PLENUM_URL=${origin} -e PLENUM_RUNNER_TOKEN=${token} ghcr.io/gaspware/plenum:${version} node runner/runner.mjs`}</pre>
+          <p className="text-muted-foreground">
+            To let projects use Docker there, add <code>-e PLENUM_ALLOW_DOCKER=1</code>. A project with Docker on can take control of that computer.
+          </p>
         </div>
       )}
       {error && <p role="alert" className="text-destructive text-sm">{error}</p>}

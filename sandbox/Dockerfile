@@ -16,6 +16,9 @@ FROM php:8.5-cli-bookworm@sha256:a46a30aa1caf32c10565e24aba8c311842c48befea929bf
 COPY php-build.sh /tmp/
 RUN sh /tmp/php-build.sh 8.5
 
+# The Docker client, for projects with Docker turned on. The daemon runs beside the sandbox.
+FROM docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker
+
 FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 # Android builds are optional, see below. Its JDK comes now: the purge further down leaves apt unable to install.
 ARG ANDROID
@@ -39,6 +42,8 @@ COPY --from=php85-build /out/ /
 RUN mkdir -p /opt/php/8.4/bin && ln -s /usr/local/bin/php /opt/php/8.4/bin/php
 COPY --chmod=755 php-each.sh /usr/local/bin/php-each
 COPY --from=composer:2.9@sha256:b09bccd91a78fe8a9ab4b33d707b862e8fe54fec17782e32683ad2a69c46867d /usr/bin/composer /usr/local/bin/composer
+COPY --from=docker /usr/local/bin/docker /usr/local/bin/
+COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
 # A project with its own image takes Plenum's tools from here, so ripgrep is among them.
 RUN cp /usr/bin/rg /usr/local/bin/rg
 COPY fsop.mjs browser.mjs claude-chat.mjs /usr/local/lib/plenum/
