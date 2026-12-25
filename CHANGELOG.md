@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Member limits: the owner sets a monthly budget and a task limit for each member under **Settings > Server**.
+- Member emails can be confirmed, by email or by the owner. Members can set alerts only to their confirmed address. Sign-in does not change.
+- Build actions and base images are pinned to exact versions.
+
 ## 1.1.0 (2026-12-25)
 
 - A model scorecard on **Usage** shows which models' changes you keep, and what each kept change cost.

@@ -26,6 +26,8 @@ export const users = pgTable("users", {
   role: userRole().notNull().default("member"),
   /** Lowercase. Used to sign in with a password. */
   email: text().unique(),
+  /** When someone showed, or the owner said, that `email` is this person's. Sign-in does not depend on it. */
+  emailVerifiedAt: timestamp({ withTimezone: true }),
   passwordHash: text(),
   /** Encrypted. Asked for at sign-in once `totpEnabledAt` is set. */
   totpSecret: text(),
@@ -537,6 +539,15 @@ export const accountLimits = pgTable("account_limits", {
   userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
   monthlyUsd: doublePrecision(),
   monthlyTokens: bigint({ mode: "number" }),
+});
+
+/** What the server's owner allows a member. No row or null means no limit. Members cannot change these. */
+export const memberLimits = pgTable("member_limits", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  monthlyUsd: doublePrecision(),
+  monthlyTokens: bigint({ mode: "number" }),
+  /** How many of the member's tasks may run at once. */
+  maxTasks: integer(),
 });
 
 export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply"]);

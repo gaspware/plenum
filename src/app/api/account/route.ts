@@ -5,8 +5,10 @@ import { toDataURL } from "qrcode";
 
 import { getDb } from "@/db";
 import { apiTokens, invites, passkeys, sessions, users } from "@/db/schema";
+import { emailConfigured, sendConfirmation } from "@/lib/alerts/email";
 import type { User } from "@/lib/auth/access";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { confirmEmail, emailToken } from "@/lib/auth/email-verify";
 import { CHALLENGE_COOKIE, CHALLENGE_SECONDS, openChallenge, register, registrationOptions, sealChallenge } from "@/lib/auth/passkeys";
 import { hashPassword, MIN_PASSWORD, normalizeEmail, validPassword, verifyPassword } from "@/lib/auth/password";
 import { mayTry } from "@/lib/auth/rate-limit";
@@ -14,6 +16,7 @@ import { cookieOptions, createSession, SESSION_COOKIE } from "@/lib/auth/session
 import { hashCode, matchingStep, newRecoveryCodes, newSecret, otpauthUrl } from "@/lib/auth/totp";
 import { secretPurpose, spendSecondFactor } from "@/lib/auth/two-factor";
 import { signInWays } from "@/lib/auth/ways";
+import { appUrl } from "@/lib/config";
 import { decrypt, encrypt } from "@/lib/crypto";
 
 const refuse = (message: string, status = 400) => new Response(message, { status });
@@ -40,7 +43,9 @@ export async function POST(request: NextRequest) {
       if (!(await confirmed(user, body.password))) return wrong();
       const [taken] = await db.select().from(users).where(and(eq(users.email, email), ne(users.id, user.id)));
       if (taken) return refuse("Another account uses that email.");
-      await db.update(users).set({ email, passwordHash: await hashPassword(body.next) }).where(self);
+      const changed = email !== user.email;
+      await db.update(users)
+        .set({ email, passwordHash: await hashPassword(body.next), ...(changed && { emailVerifiedAt: null }) }).where(self);
       // Signs out every other session. A changed password also ends the API tokens, which may have leaked with it.
       if (user.passwordHash) await db.delete(apiTokens).where(eq(apiTokens.userId, user.id));
       await db.delete(sessions).where(eq(sessions.userId, user.id));
@@ -48,6 +53,17 @@ export async function POST(request: NextRequest) {
       const response = NextResponse.json({});
       response.cookies.set(SESSION_COOKIE, await createSession(db, user.id), cookieOptions());
       return response;
+    }
+    case "email-send": {
+      if (!user.email || !emailConfigured()) return refuse("This server cannot send that email.");
+      if (!mayTry(`verify:${user.id}`, 3)) return refuse("Too many tries. Wait a few minutes.", 429);
+      const link = appUrl(`/settings/security?confirm=${emailToken(user.id, user.email)}`).href;
+      if (!(await sendConfirmation(user.email, link))) return refuse("The email could not be sent. Ask the server's owner to confirm it.", 502);
+      return NextResponse.json({});
+    }
+    case "email-confirm": {
+      if (!(await confirmEmail(db, user, String(body.token ?? "")))) return refuse("That link is old or for another account.");
+      return NextResponse.json({});
     }
     case "totp-start": {
       if (user.totpEnabledAt) return refuse("Two-factor is already on.");

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, ne } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { conversations, runs } from "@/db/schema";
+import { conversations, projects, runs } from "@/db/schema";
 import { getCredential } from "@/lib/agents/keys";
 import type { Target } from "@/lib/agents/models";
 import { ChangesError } from "@/lib/changes";
@@ -13,7 +13,7 @@ import { deleteTask, MAX_TITLE } from "@/lib/tasks";
 import { createConversation } from "@/lib/workspaces";
 import { sandboxConfig } from "@/sandbox/config";
 
-import { RunActiveError, startRun, type RunDeps } from "./engine";
+import { RunActiveError, startRun, taskSlots, type RunDeps } from "./engine";
 import type { Mode } from "./tools";
 
 export async function compareModels(
@@ -27,6 +27,10 @@ export async function compareModels(
   const running = await db.$count(runs, eq(runs.status, "running"));
   if (running + models.length > sandboxConfig().maxRunning) {
     throw new RunActiveError("Comparing needs two free places to run. Wait for a task to finish.");
+  }
+  const [project] = await db.select({ userId: projects.userId }).from(projects).where(eq(projects.id, projectId));
+  if (models.length > await taskSlots(db, project.userId)) {
+    throw new RunActiveError("Comparing would pass the number of tasks you may run at once.");
   }
   const compareId = randomUUID();
   const started: string[] = [];

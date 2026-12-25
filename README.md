@@ -93,7 +93,7 @@ Create a GitHub App (Settings → Developer settings → GitHub Apps) named Plen
 - Events: check suite, check run, workflow run, status, issue comment, pull request review, pull request review comment
 - Generate a private key, and install the app on the repositories Plenum should work on
 
-People sign in with GitHub, GitLab, Gitea, an email password or a passkey, with optional two-factor codes. The first account becomes the owner: an allowlisted provider sign-in, or an email account made at `/setup` with the code from the server log. The owner can invite people by email, approve other accounts, and remove them again under **Settings > Server**.
+People sign in with GitHub, GitLab, Gitea, an email password or a passkey, with optional two-factor codes. The first account becomes the owner: an allowlisted provider sign-in, or an email account made at `/setup` with the code from the server log. The owner can invite people by email, approve other accounts, and remove them again under **Settings > Server**. Under **Member limits** there, the owner sets a monthly budget and a task limit for each member, and confirms a member's email on servers that send none.
 
 ### CI repair and mentions
 

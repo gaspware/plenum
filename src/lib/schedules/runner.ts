@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, isNotNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lte, notInArray } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import { projects, queuedMessages, runs, scheduleRuns, schedules, workspaces } from "@/db/schema";
@@ -19,7 +19,7 @@ import { withForge } from "@/lib/forges";
 import { github, type GitHubClient } from "@/lib/github";
 import { githubApp, type PublishClient } from "@/lib/github-app";
 import { openPullRequest, pushBranch } from "@/lib/publish";
-import { atCapacity, holdCheckout, notifyIdle, onIdle, RunActiveError, startRun } from "@/lib/runs/engine";
+import { atCapacity, holdCheckout, notifyIdle, onIdle, RunActiveError, startRun, taskSlots } from "@/lib/runs/engine";
 import type { Workspace } from "@/lib/runs/tools";
 import { nextRun } from "@/lib/schedule/time";
 import { every } from "@/lib/schedule/ticker";
@@ -75,10 +75,18 @@ export async function claimDue(db: Db, now = new Date()) {
 export async function startPending(deps: ScheduleDeps) {
   const { db } = deps;
   const started: Promise<void>[] = [];
+  // Projects whose owner is at their task limit. Their runs wait without holding up others'.
+  const blocked: string[] = [];
   while (!atCapacity()) {
-    const [next] = await db.select().from(scheduleRuns).where(eq(scheduleRuns.status, "pending"))
+    const [next] = await db.select().from(scheduleRuns)
+      .where(and(eq(scheduleRuns.status, "pending"), notInArray(scheduleRuns.projectId, blocked)))
       .orderBy(asc(scheduleRuns.dueAt)).limit(1);
     if (!next) break;
+    const [project] = await db.select({ userId: projects.userId }).from(projects).where(eq(projects.id, next.projectId));
+    if (project && !(await taskSlots(db, project.userId))) {
+      blocked.push(next.projectId);
+      continue;
+    }
     // Claimed, so that two callers cannot start the same run.
     const [claimed] = await db.update(scheduleRuns).set({ status: "running" })
       .where(and(eq(scheduleRuns.id, next.id), eq(scheduleRuns.status, "pending"))).returning();
