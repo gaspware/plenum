@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Search everything** (the magnifier, or Ctrl/⌘+Shift+K): chats, plans, tasks and files across all your projects. Files are found as the last run left them.
 - **Fixes from the 1.2.0 review:** a hostile web page could stall the server when an agent read it; after an upgrade, stopped sandboxes now move to the new image; settings tabs wrap instead of hiding.
 - **One-command install** on a Linux server: `install.sh` sets up Docker, secrets, HTTPS and the sandbox firewall from the published images. Run it again to upgrade.
 - **Docker for a project** (**Settings > Image and services**), on your own computer only, so that Plenum can be developed in Plenum. Rebuild the sandbox image.

@@ -1,4 +1,4 @@
-import { Activity, ChartColumn, FolderGit2, LogOut, Settings } from "lucide-react";
+import { Activity, ChartColumn, FolderGit2, LogOut, Search, Settings } from "lucide-react";
 import Link from "next/link";
 
 import { Logo } from "@/components/logo";
@@ -27,6 +27,9 @@ export function AppHeader({ current, login }: { current?: (typeof LINKS)[number]
           <nav aria-label="Main" className="flex gap-1 max-sm:hidden"><Links current={current} /></nav>
           <div className="ml-auto flex items-center gap-1 text-sm">
             <span className="text-muted-foreground mr-2 hidden sm:inline">{login}</span>
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/search" title="Search all projects"><Search aria-hidden /><span className="sr-only">Search all projects</span></Link>
+            </Button>
             <ThemeToggle />
             <form method="post" action="/api/auth/logout">
               <Button type="submit" variant="ghost" size="sm" title="Sign out">
