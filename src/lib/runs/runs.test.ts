@@ -89,6 +89,27 @@ const hang: ModelClient = (_target, _key, { abortSignal, onText }) => new Promis
 });
 
 describe("runs", () => {
+  it("gives a simple task to the cheap model, and the agent's own after repeated failures", async () => {
+    await db.update(schema.projects)
+      .set({ autoModels: true, cheapModels: [{ provider: "anthropic", model: "claude-haiku-5-5" }] });
+    const bad = say("", ["read", { path: "missing.txt" }]);
+    const models: string[] = [];
+    const fake = script(
+      say("", ["delegate", { agent: "builder", task: "change a.txt", difficulty: "simple" }]),
+      bad, bad, bad, say("built"), say("Done."),
+    );
+    const client: ModelClient = (target, key, request) => {
+      models.push(target.model);
+      return fake.client(target, key, request);
+    };
+    await (await startRun({ db, sandbox, client }, { ...ids, message: "go" })).done;
+    expect(models.filter((m) => m === "claude-haiku-5-5")).toHaveLength(3);
+    expect(models.at(-2)).toBe("claude-sonnet-5-6");
+    const notices = (await events()).filter((e) => e.type === "notice").map((e) => e.text).join("\n");
+    expect(notices).toContain("is a simple task");
+    expect(notices).toContain("moves to claude-sonnet-5-6");
+  });
+
   it("saves a note, announces it and gives it to the next run's agents", async () => {
     const first = script(say("", ["remember", { note: "Tests: npm test", kind: "command" }]), say("done"));
     await (await startRun({ db, sandbox, client: first.client }, { ...ids, message: "go" })).done;

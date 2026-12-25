@@ -25,7 +25,7 @@ export const parsePhpVersions = (form: FormData) => PHP_VERSIONS.filter((v) => f
 export function parseSettings(
   form: FormData,
 ): { slots: AgentSlot[]; limits: Limits; testCommand: string | null; phpVersions: string[]; instructions: InstructionSettings; autoRepair: boolean; autopilot: boolean;
-    backupModels: Target[] } | null {
+    backupModels: Target[]; autoModels: boolean; cheapModels: Target[] } | null {
   let valid = true;
   const text = (name: string) => {
     const value = String(form.get(name) ?? "").trim();
@@ -71,9 +71,12 @@ export function parseSettings(
   const instructions = parseInstructions(form);
   const backupModels = parseBackups(String(form.get("backupModels") ?? ""));
   valid &&= backupModels !== null;
+  const cheapModels = parseBackups(String(form.get("cheapModels") ?? ""));
+  valid &&= cheapModels !== null;
+  const autoModels = form.get("autoModels") === "on";
   const autopilot = form.get("autopilot") === "on";
   // Autopilot covers failing checks too.
   const autoRepair = autopilot || form.get("autoRepair") === "on";
-  return valid && instructions && backupModels
-    ? { slots, limits, testCommand, phpVersions, instructions, autoRepair, autopilot, backupModels } : null;
+  return valid && instructions && backupModels && cheapModels
+    ? { slots, limits, testCommand, phpVersions, instructions, autoRepair, autopilot, backupModels, autoModels, cheapModels } : null;
 }

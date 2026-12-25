@@ -9,6 +9,7 @@ import type { UndoState } from "@/lib/runs/checkpoints";
 import type { StoredEvent } from "@/lib/runs/events";
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
+import { CORRECTION_EVENT } from "./rule-suggestion";
 
 type Changes = Extract<StoredEvent, { type: "changes" }>;
 type State = UndoState & { busy?: boolean };
@@ -94,6 +95,7 @@ export function RunChanges({ projectId, scope, event, state, reload, onReview }:
     if (conflict) setEdited(((await response.json()) as { edited: string[] }).edited);
     else {
       setEdited(undefined);
+      if (response?.ok && !redo) window.dispatchEvent(new Event(CORRECTION_EVENT));
       if (!response?.ok) setError(await problem(response, `${verb} failed`));
       window.dispatchEvent(new Event(FILES_CHANGED));
       reload();

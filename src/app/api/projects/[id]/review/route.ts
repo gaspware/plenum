@@ -4,6 +4,7 @@ import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import { isProvider } from "@/lib/agents/models";
 import { getAgentSlots, saveAgentSlot } from "@/lib/agents/slots";
 import { ChangesError, diffChanges } from "@/lib/changes";
+import { suggestInBackground } from "@/lib/learned-rules";
 import { getReview, ReviewError, reviewChanges, setFindingStatus } from "@/lib/review";
 import { isRunActive } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
@@ -78,6 +79,10 @@ export function PATCH(request: Request, context: Context) {
     if (typeof body?.review !== "string" || !ids.length || !status) return new Response("Invalid request", { status: 400 });
     if (!(await setFindingStatus(db, project, body.review, ids, status))) {
       return new Response("That review was replaced.", { status: 409 });
+    }
+    if (status === "dismissed") {
+      const found = (await getReview(db, project))?.findings.filter((f) => ids.includes(f.id)) ?? [];
+      if (found.length) suggestInBackground(db, project.id, { kind: "dismiss", finding: JSON.stringify(found).slice(0, 6_000) });
     }
     return new Response(null, { status: 204 });
   });

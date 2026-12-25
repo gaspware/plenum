@@ -31,6 +31,7 @@ import { useSavedPrompts } from "./saved-prompts";
 import { VoiceButton } from "./voice";
 import { RunChanges, useUndo } from "./run-changes";
 import { ThreadHeader, threadOf, threadsOf, ThreadRow } from "./threads";
+import { RuleSuggestion } from "./rule-suggestion";
 
 const ENDED = { done: "Run finished.", failed: "Run failed.", stopped: "Run stopped." };
 
@@ -572,6 +573,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
           }}
         />
       )}
+      <RuleSuggestion projectId={projectId} />
       <Queue
         items={queued} running={running} onEdit={(item) => void editQueued(item)}
         onSend={(item) => void queueAction(item, "POST")} onRemove={(item) => void queueAction(item, "DELETE")}

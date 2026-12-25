@@ -14,6 +14,7 @@ import { PREFILL } from "@/lib/files/signals";
 import { Finding, findingId, findingsAt, ReviewBar, useReview, type ReviewHandle } from "./review";
 import { RepoPicker } from "./repo-picker";
 import { SwipeReview } from "./swipe-review";
+import { CORRECTION_EVENT } from "./rule-suggestion";
 
 type Diff = { diff: string; truncated: boolean; hash: string };
 type Comments = Map<string, ReviewFinding[]>;
@@ -169,6 +170,7 @@ function RepositoryChanges({ projectId, scope, active, reviewable, repo }: Props
   const discard = () => act(async () => {
     if (!window.confirm("Discard all uncommitted changes? This cannot be undone.")) return;
     if (!(await request({ method: "DELETE" }))) return;
+    window.dispatchEvent(new Event(CORRECTION_EVENT));
     window.dispatchEvent(new Event(FILES_CHANGED));
     await load();
     await review.reload();

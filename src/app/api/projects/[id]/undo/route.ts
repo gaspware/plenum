@@ -1,4 +1,5 @@
 import { ChangesError } from "@/lib/changes";
+import { suggestInBackground } from "@/lib/learned-rules";
 import { applyUndo, undoState } from "@/lib/runs/checkpoints";
 import { holdCheckout, isRunActive, notifyIdle } from "@/lib/runs/engine";
 import { emit } from "@/lib/runs/events";
@@ -34,6 +35,7 @@ export async function POST(request: Request, { params }: Context) {
     const result = await applyUndo(db, new Sandboxes(), project, body.runId, { redo, force: body.force === true });
     if ("edited" in result) return Response.json(result, { status: 409 });
     const { conversationId, files } = result;
+    if (!redo) suggestInBackground(db, project.id, { kind: "undo", runId: body.runId });
     if (conversationId) {
       // The agents would otherwise think their edits are still there.
       const what = redo ? "restored the changes you made" : "undid the changes you made";

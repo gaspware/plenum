@@ -8,6 +8,7 @@ import type { Db } from "@/db";
 import { conversations, projects, runs, type Checkpoint } from "@/db/schema";
 import { alertInBackground } from "@/lib/alerts";
 import { BudgetError, getMemberLimits } from "@/lib/agents/budget";
+import { cheapModel } from "@/lib/agents/auto-models";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { ANDROID_IMAGE, ANDROID_NOTE, DOCKER_NOTE, serviceNote } from "@/lib/environment/catalog";
@@ -302,6 +303,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     ].filter(Boolean).join("\n\n") || undefined;
     context.skills = await loadSkills(db, sandbox, workspace, userId);
     context.customAgents = await listCustomAgents(db, userId);
+    if (!context.model) context.cheap = await cheapModel(db, projectId, userId);
     if (!context.untrusted) context.mcp = await openMcp(db, projectId);
     await runLead(context, await loadHistory(db, conversationId));
     signal.throwIfAborted();
