@@ -26,5 +26,7 @@ export async function register() {
     startCleanup();
     const { startAppChecks } = await import("./lib/apps");
     startAppChecks();
+    const { startSummaries } = await import("./lib/summary");
+    startSummaries();
   }
 }
