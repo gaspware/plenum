@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A **Database** tab browses and edits a project's test database: SQLite files, PostgreSQL and MariaDB.
+- Tests can run on PHP 8.2, 8.3, 8.4 and 8.5, one at a time (**Settings > Test command**; needs the rebuilt sandbox image).
 - PHP 8.4 with Composer and the usual extensions is in the default sandbox image, so rebuild it.
 - A project can use an image of its own: a ready-made Go, Rust, Java, .NET or Ruby one, or any from a public registry (**Settings > Image and services**).
 - A project can run PostgreSQL, MariaDB and Redis beside its sandbox.

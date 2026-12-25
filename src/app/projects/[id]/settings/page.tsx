@@ -14,6 +14,7 @@ import { listHosts } from "@/lib/network/policy";
 import { enabledAgents } from "@/sandbox/config";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getConnection } from "@/lib/deploy/coolify";
+import { PHP_VERSIONS } from "@/lib/environment/catalog";
 import { listServers } from "@/lib/mcp";
 import { listNotes } from "@/lib/memory";
 import { listVariables } from "@/lib/variables";
@@ -92,6 +93,18 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
             placeholder="Suggested from the repository when empty" className={field}
           />
         </label>
+        <fieldset className="text-sm">
+          <legend>Run the tests on these PHP versions, one at a time (none for PHP 8.4 only)</legend>
+          <div className="mt-1 flex flex-wrap gap-4">
+            {PHP_VERSIONS.map((version) => (
+              <label key={version} className="flex items-center gap-2">
+                <input type="checkbox" name="phpVersions" value={version} defaultChecked={project.phpVersions.includes(version)} />
+                PHP {version}
+              </label>
+            ))}
+          </div>
+          {project.sandboxImage && <p className="text-muted-foreground mt-1">Not used: this project has its own sandbox image.</p>}
+        </fieldset>
         {!claude && <>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="autoRepair" defaultChecked={project.autoRepair} />

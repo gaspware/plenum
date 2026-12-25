@@ -5,6 +5,7 @@ import type { Db } from "@/db";
 import { conversations, modelUsage, projects, runEvents, runs } from "@/db/schema";
 import { redact } from "@/lib/agents/redact";
 import { headTail } from "@/lib/agents/truncate";
+import { onPhpVersions, testVersions } from "@/lib/environment/catalog";
 import { projectEnv } from "@/lib/variables";
 
 import { emit, type Proof, type RunEvent } from "./events";
@@ -43,27 +44,38 @@ export async function recordProof(run: Run, files: number) {
 }
 
 async function runTests({ db, sandbox, projectId, workspace, signal }: Run): Promise<Proof["tests"]> {
-  const [project] = await db.select({ command: projects.testCommand }).from(projects).where(eq(projects.id, projectId));
+  const [project] = await db.select({
+    command: projects.testCommand, phpVersions: projects.phpVersions, sandboxImage: projects.sandboxImage,
+  }).from(projects).where(eq(projects.id, projectId));
   if (!project?.command || signal.aborted) return undefined;
   const secrets = await projectEnv(db, projectId);
   const clean = (text: string) => redact(secrets.scrub(text));
   const from = Date.now();
-  try {
-    const { exitCode, stdout, stderr } = await sandbox.exec(workspace, ["sh", "-c", project.command], {
-      signal, env: secrets.env, timeoutSeconds: TEST_TIMEOUT_SECONDS,
-    });
-    return {
-      command: clean(project.command), passed: exitCode === 0, seconds: Math.round((Date.now() - from) / 1000),
-      output: headTail(clean(`${stdout}${stderr}`), 2_000),
-    };
-  } catch (error) {
-    // Stopped by the user: there is no result to claim either way.
-    if (signal.aborted) return undefined;
-    return {
-      command: clean(project.command), passed: false, seconds: Math.round((Date.now() - from) / 1000),
-      output: headTail(clean((error as Error).message), 2_000),
-    };
+  const versions = testVersions(project);
+  // Each version is a command of its own, so each has the whole time limit.
+  const commands = versions.length ? versions.map((v) => onPhpVersions(project.command!, [v])) : [project.command];
+  const command = clean(versions.length ? `${project.command} (PHP ${versions.join(", ")})` : project.command);
+  const outputs: string[] = [];
+  let passed = true;
+  for (const each of commands) {
+    try {
+      const { exitCode, stdout, stderr } = await sandbox.exec(workspace, ["sh", "-c", each], {
+        signal, env: secrets.env, timeoutSeconds: TEST_TIMEOUT_SECONDS,
+      });
+      passed &&= exitCode === 0;
+      outputs.push(`${stdout}${stderr}`);
+    } catch (error) {
+      // Stopped by the user: there is no result to claim either way.
+      if (signal.aborted) return undefined;
+      passed = false;
+      outputs.push((error as Error).message);
+    }
   }
+  return {
+    command, passed, seconds: Math.round((Date.now() - from) / 1000),
+    // Every version keeps a share, so that an early failure is not cut away.
+    output: outputs.map((text) => headTail(clean(text), Math.floor(2_000 / outputs.length))).join("\n"),
+  };
 }
 
 /** No test output and no images: a pull request can be public, and the screenshots are private. */
