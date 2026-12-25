@@ -138,7 +138,7 @@ describe("finding a chat", () => {
     await db.insert(schema.runEvents).values({ conversationId: conversation.id, type: "user", payload: { text: "Fix the 100% CPU loop" } });
     expect(await renameTask(db, project.id, conversation.id, "Busy loop")).toBe(true);
     expect(await renameTask(db, crypto.randomUUID(), conversation.id, "Not mine")).toBe(false);
-    expect(await searchConversations(db, project.id, "busy")).toEqual([{ id: conversation.id, title: "Busy loop", snippet: "" }]);
+    expect(await searchConversations(db, project.id, "busy")).toEqual([{ id: conversation.id, projectId: project.id, title: "Busy loop", snippet: "" }]);
     expect((await searchConversations(db, project.id, "100% cpu"))[0].snippet).toContain("100% CPU");
     expect(await searchConversations(db, project.id, "1_0")).toEqual([]);
     expect(await searchConversations(db, crypto.randomUUID(), "cpu")).toEqual([]);
