@@ -6,6 +6,7 @@ import { appUrl } from "@/lib/config";
 import { freeCheckout } from "@/lib/server/disk";
 import { runSelfCheck } from "@/lib/server/selfcheck";
 import { saveMaintenance } from "@/lib/server/state";
+import { ACTIONS, redeploy, requestUpdate, type Action } from "@/lib/server/updater";
 
 export async function POST(request: Request) {
   if (!await getOwner()) return new Response("Forbidden", { status: 403 });
@@ -15,6 +16,10 @@ export async function POST(request: Request) {
   if (action === "selfcheck") {
     await runSelfCheck(getDb()).catch((error: Error) => console.error("Self-check failed to run:", error.message));
     return NextResponse.redirect(appUrl("/server#selfcheck"), 303);
+  }
+  if (ACTIONS.includes(action as Action) || action === "redeploy") {
+    const asked = action === "redeploy" ? await redeploy() : await requestUpdate(action as Action);
+    return NextResponse.redirect(appUrl(`/server?asked=${asked ? action : "failed"}#upgrade`), 303);
   }
   if (action === "limit") {
     const minFreeGb = Number(form.get("minFreeGb") || NaN);
