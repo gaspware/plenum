@@ -1,15 +1,20 @@
 # PHP, built from the official image with the extensions applications usually need.
 FROM php:8.4-cli-bookworm@sha256:eec8e51a94704052a2f2bee0eac0338b2b7c232428c0a6cc5f7d3374165de4bf AS php
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends libfreetype6-dev libicu-dev libjpeg62-turbo-dev libpng-dev libpq-dev libwebp-dev libzip-dev \
-  && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
-  && docker-php-source extract \
-  && mkdir /usr/src/php/ext/redis \
-  && curl -fsSL -o /tmp/redis.tar.gz https://github.com/phpredis/phpredis/archive/refs/tags/6.2.0.tar.gz \
-  && echo "470333b27cbf9485d36b610b81300c06491a6575f22c6801a9cefc55285ed123  /tmp/redis.tar.gz" | sha256sum -c \
-  && tar -xzf /tmp/redis.tar.gz -C /usr/src/php/ext/redis --strip-components=1 \
-  && docker-php-ext-install -j"$(nproc)" bcmath exif gd intl mysqli pcntl pdo_mysql pdo_pgsql pgsql redis zip \
-  && rm -rf /usr/local/include/php /usr/local/php /usr/local/bin/phpdbg /usr/local/bin/php-cgi
+COPY php-build.sh /tmp/
+RUN sh /tmp/php-build.sh
+
+# The other PHP versions that tests can run on, each with the same extensions.
+FROM php:8.2-cli-bookworm@sha256:363158ab5813a7890dee5c8bacf43f2fba10d96fccf0237f7c25ad18b8a815c4 AS php82-build
+COPY php-build.sh /tmp/
+RUN sh /tmp/php-build.sh 8.2
+
+FROM php:8.3-cli-bookworm@sha256:ce9d5d5e168cd2cc8348ae9d784e075bfe2a106f1755f0bb91064a22dd98db0a AS php83-build
+COPY php-build.sh /tmp/
+RUN sh /tmp/php-build.sh 8.3
+
+FROM php:8.5-cli-bookworm@sha256:a46a30aa1caf32c10565e24aba8c311842c48befea929bfe8881f4aaa6dd056d AS php85-build
+COPY php-build.sh /tmp/
+RUN sh /tmp/php-build.sh 8.5
 
 FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 # The second half of the list is what PHP loads, and clients for the services a project can add.
@@ -24,6 +29,12 @@ RUN apt-get update \
 COPY --from=php /usr/local/bin/php /usr/local/bin/
 COPY --from=php /usr/local/lib/php /usr/local/lib/php
 COPY --from=php /usr/local/etc/php /usr/local/etc/php
+# Their extension folders differ by version, so they sit beside 8.4's. `php-each` picks one.
+COPY --from=php82-build /out/ /
+COPY --from=php83-build /out/ /
+COPY --from=php85-build /out/ /
+RUN mkdir -p /opt/php/8.4/bin && ln -s /usr/local/bin/php /opt/php/8.4/bin/php
+COPY --chmod=755 php-each.sh /usr/local/bin/php-each
 COPY --from=composer:2.9@sha256:b09bccd91a78fe8a9ab4b33d707b862e8fe54fec17782e32683ad2a69c46867d /usr/bin/composer /usr/local/bin/composer
 # A project with its own image takes Plenum's tools from here, so ripgrep is among them.
 RUN cp /usr/bin/rg /usr/local/bin/rg

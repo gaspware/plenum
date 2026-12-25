@@ -1,3 +1,5 @@
+import { PHP_VERSIONS } from "@/lib/environment/catalog";
+
 import type { Limits } from "./budget";
 import { parseInstructions, type InstructionSettings } from "./instructions";
 import { EFFORTS, isProvider, modelOptions, SLOTS, type Target } from "./models";
@@ -16,10 +18,13 @@ export function parseBackups(value: string): Target[] | null {
   return lines.length <= MAX_BACKUPS && targets.every((t) => t !== null) ? targets : null;
 }
 
+/** The ticked versions among those the sandbox has. */
+export const parsePhpVersions = (form: FormData) => PHP_VERSIONS.filter((v) => form.getAll("phpVersions").includes(v));
+
 /** The project settings form, validated. Null if anything is out of range. */
 export function parseSettings(
   form: FormData,
-): { slots: AgentSlot[]; limits: Limits; testCommand: string | null; instructions: InstructionSettings; autoRepair: boolean; autopilot: boolean;
+): { slots: AgentSlot[]; limits: Limits; testCommand: string | null; phpVersions: string[]; instructions: InstructionSettings; autoRepair: boolean; autopilot: boolean;
     backupModels: Target[] } | null {
   let valid = true;
   const text = (name: string) => {
@@ -62,6 +67,7 @@ export function parseSettings(
   };
   const testCommand = String(form.get("testCommand") ?? "").trim() || null;
   valid &&= (testCommand?.length ?? 0) <= 1000;
+  const phpVersions = parsePhpVersions(form);
   const instructions = parseInstructions(form);
   const backupModels = parseBackups(String(form.get("backupModels") ?? ""));
   valid &&= backupModels !== null;
@@ -69,5 +75,5 @@ export function parseSettings(
   // Autopilot covers failing checks too.
   const autoRepair = autopilot || form.get("autoRepair") === "on";
   return valid && instructions && backupModels
-    ? { slots, limits, testCommand, instructions, autoRepair, autopilot, backupModels } : null;
+    ? { slots, limits, testCommand, phpVersions, instructions, autoRepair, autopilot, backupModels } : null;
 }
