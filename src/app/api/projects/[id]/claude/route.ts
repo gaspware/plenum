@@ -1,7 +1,8 @@
 import { answerQuestion, ChatBusyError, chatState, MAX_MESSAGE, resetChat, sendMessage, stopChat } from "@/lib/claude/chat";
 import { hasEditors } from "@/lib/projects/sharing";
-import { isRunActive } from "@/lib/runs/engine";
+import { isRunActive, StoppedError } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
+import { isStopped } from "@/lib/stop/state";
 import { projectEnv } from "@/lib/variables";
 import { claudeKey, ClaudeSandboxes, sharedEnv } from "@/sandbox/claude";
 import { claudeConfig } from "@/sandbox/config";
@@ -40,6 +41,7 @@ export async function POST(request: Request, context: Context) {
       if (isRunActive(chat.project.workspace)) {
         return new Response(msg("A Plenum agent is working on these files. Wait for it, or stop it."), { status: 409 });
       }
+      if (await isStopped(chat.db, chat.project.userId)) return new Response(new StoppedError().message, { status: 409 });
       const { env } = await projectEnv(chat.db, chat.project.id);
       await sendMessage(chat.sandbox, chat.key, body.message, [...env, ...sharedEnv(await hasEditors(chat.db, chat.project.id))]);
     } else {

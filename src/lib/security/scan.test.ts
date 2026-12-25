@@ -27,3 +27,8 @@ it("finds keys, weak code and risky packages in added lines only", () => {
   ]);
   expect(unscanned).toEqual(["package-lock.json"]);
 });
+
+it("says so when there may be more files than the forge sent", () => {
+  const files = Array.from({ length: 100 }, (_, i) => ({ path: `${i}.md`, patch: "@@ -0,0 +1 @@\n+a", additions: 1 }));
+  expect(scanFiles(files).findings).toEqual(["only the first 100 files were scanned"]);
+});

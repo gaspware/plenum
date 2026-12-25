@@ -70,11 +70,15 @@ function match(diff: string, table: [RegExp, Rule[]][], skip: (file: string) => 
 export const findWeakCode = (diff: string) => match(diff, CODE, isTestFile);
 export const findRiskyPackages = (diff: string) => match(diff, PACKAGES, () => false);
 
+/** The forges give one page of a pull request's files. */
+const MAX_FILES = 100;
+
 /** A pull request's files as the forge gives them. `unscanned` are those too large to come with their lines. */
 export function scanFiles(files: { path: string; patch: string; additions: number }[]) {
   const diff = files.map((f) => `+++ b/${f.path}\n${f.patch}`).join("\n");
   return {
-    findings: [...findSecrets(diff), ...findWeakCode(diff), ...findRiskyPackages(diff)],
+    findings: [...findSecrets(diff), ...findWeakCode(diff), ...findRiskyPackages(diff),
+      ...(files.length >= MAX_FILES ? [`only the first ${MAX_FILES} files were scanned`] : [])],
     unscanned: files.filter((f) => !f.patch && f.additions > 0).map((f) => f.path),
   };
 }
