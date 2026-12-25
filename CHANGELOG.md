@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Run a project's sandboxes on your own PC or a second server (**Settings > Your computers**). The computer connects out to Plenum and needs only Docker.
 - PHP 8.4 with Composer and the usual extensions is in the default sandbox image, so rebuild it.
 - A project can use an image of its own: a ready-made Go, Rust, Java, .NET or Ruby one, or any from a public registry (**Settings > Image and services**).
 - A project can run PostgreSQL, MariaDB and Redis beside its sandbox.

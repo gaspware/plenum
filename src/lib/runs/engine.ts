@@ -30,6 +30,9 @@ import { recordAudit } from "@/lib/audit";
 import { closeBuild, updatePlan } from "@/lib/plans";
 import { createConversation, checkoutOf, planWorkspace, prepareCheckout, type CloneDeps } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
+import { RunnerError, runnerOf } from "@/sandbox/placement";
+import { membersMayRun } from "@/lib/projects/sharing";
+import { connected } from "@/lib/runners/hub";
 import { sandboxConfig } from "@/sandbox/config";
 import { markBusy } from "@/sandbox/limit";
 
@@ -173,8 +176,11 @@ export async function startRun(
 ) {
   const { db, sandbox = new Sandboxes(), client } = deps;
   const { projectId, userId, mode = "implement" } = input;
-  const [target] = await db.select({ kind: projects.kind, userId: projects.userId }).from(projects).where(eq(projects.id, projectId));
+  const [target] = await db.select({ kind: projects.kind, userId: projects.userId, runnerId: projects.runnerId }).from(projects).where(eq(projects.id, projectId));
   if (target?.kind === "terminal") throw new TerminalProjectError();
+  if (target && userId !== target.userId && !(await membersMayRun(db, target.runnerId))) {
+    throw new RunnerError("This project runs on its owner's computer, which does not take members' tasks.");
+  }
   const message = redact((await projectEnv(db, projectId)).scrub(input.message));
   const existing = input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined;
   const workspaceId = existing ? existing.workspaceId
@@ -214,7 +220,7 @@ export async function startRun(
     throw error;
   }
   // Kept running while the run uses it.
-  const release = markBusy(workspace);
+  const release = markBusy(workspace, controller.signal);
   const done = execute(context, message, deps).finally(() => {
     release();
     end();
@@ -230,6 +236,10 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   let checkpoint: Checkpoint | undefined;
   try {
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
+    const runner = project.runnerId ? await runnerOf(projectId) : null;
+    if (runner && !runner.revokedAt && !connected().includes(runner.id)) {
+      await emit(db, conversationId, { type: "notice", text: `Waiting for the computer "${runner.name}" to come online.` });
+    }
     await prepareCheckout(db, await checkoutOf(db, project, workspace), cloneDeps);
     signal.throwIfAborted();
     await sandbox.ensure(workspace);

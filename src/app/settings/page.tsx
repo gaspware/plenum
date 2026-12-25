@@ -11,6 +11,8 @@ import { getCredential } from "@/lib/agents/keys";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { isLocalProvider } from "@/lib/local/shared";
 import { listApiTokens } from "@/lib/api-tokens";
+import { listRunners } from "@/lib/runners";
+import { VERSION } from "@/lib/updates";
 import { appUrl } from "@/lib/config";
 
 import { cn } from "@/lib/utils";
@@ -18,6 +20,7 @@ import { AGENTS } from "@/lib/terminal/agents";
 import { enabledAgents } from "@/sandbox/config";
 
 import { ApiTokens } from "./api-tokens";
+import { Computers } from "./computers";
 import { Alerts } from "./alerts";
 import { Chat } from "./chat";
 import { Coolify } from "./coolify";
@@ -157,6 +160,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             <h2 className="font-semibold">Sign-in and security</h2>
             <Button asChild size="sm" variant="outline"><a href="/settings/security">Passwords, passkeys, two-factor</a></Button>
           </Card>
+          <Computers initial={await listRunners(getDb(), user.id)} origin={appUrl("").toString().replace(/\/$/, "")} version={VERSION} />
           <ApiTokens initial={await listApiTokens(getDb(), user.id)} origin={appUrl("").toString().replace(/\/$/, "")} />
         </div>
         <div id="connections" className="scroll-mt-20 space-y-6 empty:hidden">
