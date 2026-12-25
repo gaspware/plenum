@@ -192,9 +192,10 @@ async function publish(deps: ScheduleDeps, entry: ScheduleRun, checkout: Checkou
   const [schedule] = await db.select().from(schedules).where(eq(schedules.id, entry.scheduleId));
   if (!schedule) return;
   if (schedule.testsOnly) await requireTestsOnly(deps, entry, checkout, signal);
+  const tested = schedule.updatesPackages ? await requireWorkingUpdate(deps, entry, checkout, signal) : undefined;
   if (!schedule.openPullRequest || !(await hasChanges(deps, checkout))) return;
   await commitAndOpen(deps, checkout, {
-    title: schedule.name, label: `schedule “${schedule.name}”`, prompt: schedule.prompt,
+    note: tested, title: schedule.name, label: `schedule “${schedule.name}”`, prompt: schedule.prompt,
     opened: (pullRequest) => db.update(scheduleRuns).set({ pullRequest }).where(eq(scheduleRuns.id, entry.id)),
   });
 }
@@ -216,10 +217,24 @@ async function requireTestsOnly(
   if (tests && !tests.passed) throw new NotDoneError(`The tests fail:\n${tests.output}`);
 }
 
+/** An update that breaks or weakens the tests is left for the user. Returns what the pull request says. */
+async function requireWorkingUpdate(
+  { db, sandbox }: ScheduleDeps, entry: ScheduleRun, checkout: Checkout, signal: AbortSignal,
+) {
+  if (!(await hasChanges({ sandbox }, checkout))) return;
+  const { workspace } = checkout;
+  const now = await takeStep(sandbox, workspace, entry.id, 0);
+  const problems = await weakened(sandbox, workspace, `refs/remotes/origin/${checkout.baseBranch}`, now);
+  if (problems.length) throw new NotDoneError(problems.join(" "));
+  const tests = await runTests({ db, sandbox, projectId: checkout.id, workspace, runId: "", conversationId: "", signal });
+  if (tests && !tests.passed) throw new NotDoneError(`The tests fail:\n${tests.output}`);
+  return tests ? "The tests passed after the update." : "No test command is set, so the update was not tested.";
+}
+
 /** Commits what the run left, pushes its branch and opens the pull request. The caller has permission. */
 export async function commitAndOpen(
   deps: ScheduleDeps, checkout: Checkout,
-  { title, label, prompt, opened }: { title: string; label: string; prompt: string; opened: (url: string) => Promise<unknown> },
+  { title, label, prompt, note, opened }: { title: string; label: string; prompt: string; note?: string; opened: (url: string) => Promise<unknown> },
 ) {
   const { db, sandbox } = deps;
   const dirty = (await run(sandbox, checkout.workspace, [...GIT, "status", "--porcelain"])).stdout.toString().trim();
@@ -232,7 +247,7 @@ export async function commitAndOpen(
   await recordAudit(db, checkout, "push", `${pushed.commit} to ${checkout.workingBranch} by ${label}`);
   const quoted = prompt.split("\n").map((line) => `> ${line}`).join("\n");
   const { pullRequest } = await openPullRequest(
-    deps, checkout, title, `Opened by the Plenum ${label}.\n\n**Task**\n\n${quoted}`,
+    deps, checkout, title, `Opened by the Plenum ${label}.\n\n**Task**\n\n${quoted}${note ? `\n\n${note}` : ""}`,
   );
   await recordAudit(db, checkout, "pull_request", `${pullRequest} by ${label}`);
   await opened(pullRequest);

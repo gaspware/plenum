@@ -1,5 +1,5 @@
 {
-  "id": "64b815cb-07a7-4a4a-aa2d-11fe77fadcfb",
+  "id": "f847f904-95b5-42f3-9481-0973d24cc274",
   "prevId": "95ab3fac-bce3-419e-addc-2273b9e8ae0f",
   "version": "7",
   "dialect": "postgresql",
@@ -402,6 +402,24 @@
         "email": {
           "name": "email",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_time": {
+          "name": "summary_time",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_time_zone": {
+          "name": "summary_time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_next_at": {
+          "name": "summary_next_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -2848,66 +2866,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.project_guides": {
-      "name": "project_guides",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "content": {
-          "name": "content",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "auto": {
-          "name": "auto",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "locale": {
-          "name": "locale",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'en'"
-        },
-        "written_at": {
-          "name": "written_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "project_guides_project_id_projects_id_fk": {
-          "name": "project_guides_project_id_projects_id_fk",
-          "tableFrom": "project_guides",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.project_limits": {
       "name": "project_limits",
       "schema": "",
@@ -3416,13 +3374,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "faster_starts": {
-          "name": "faster_starts",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "autopilot": {
           "name": "autopilot",
@@ -4654,12 +4605,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "plan_id": {
-          "name": "plan_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5759,19 +5704,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "spare": {
-          "name": "spare",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "prepared_at": {
-          "name": "prepared_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",

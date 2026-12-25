@@ -138,6 +138,10 @@ export const alertSettings = pgTable("alert_settings", {
   needsYou: boolean().notNull().default(true),
   /** Null sends no email. */
   email: text(),
+  /** "HH:MM" in `summaryTimeZone`. Null sends no morning summary. */
+  summaryTime: text(),
+  summaryTimeZone: text(),
+  summaryNextAt: timestamp({ withTimezone: true }),
 });
 
 /** One per browser that turned alerts on. The endpoint is that browser's push address. */
@@ -787,6 +791,8 @@ export const schedules = pgTable(
     openPullRequest: boolean().notNull().default(false),
     /** The run adds tests, and may change nothing else. */
     testsOnly: boolean().notNull().default(false),
+    /** A package update: nothing is pushed unless the tests still pass. */
+    updatesPackages: boolean().notNull().default(false),
     maxTokens: integer().notNull(),
     maxUsd: doublePrecision(),
     nextRunAt: timestamp({ withTimezone: true }).notNull(),
