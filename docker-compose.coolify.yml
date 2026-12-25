@@ -38,6 +38,9 @@ services:
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
       MODEL_ALLOWED_HOSTS: ${MODEL_ALLOWED_HOSTS:-}
+      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      SEARXNG_URL: ${SEARXNG_URL:-}
       # Live app preview: a second domain of this service, on port 3001.
       PREVIEW_URL: ${PREVIEW_URL:-}
       UPDATE_CHECK: ${UPDATE_CHECK:-}

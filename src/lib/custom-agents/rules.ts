@@ -6,7 +6,7 @@ export const MAX_AGENT_INSTRUCTIONS = 10_000;
 export const MAX_AGENT_DESCRIPTION = 300;
 
 export const AGENT_TOOLS = [
-  "list", "read", "search", "git_status", "git_diff", "edit", "write", "shell", "browser",
+  "list", "read", "search", "git_status", "git_diff", "edit", "write", "shell", "browser", "web_search", "web_fetch",
 ] as const;
 
 const RESERVED = ["orchestrator", "scout", "builder", "reviewer"];

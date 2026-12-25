@@ -44,6 +44,7 @@ For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm tes
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY` | Optional instance-wide keys. Users can save their own in Settings |
 | `OPENROUTER_BASE_URL` | Optional, for another OpenRouter-compatible endpoint |
 | `MODEL_ALLOWED_HOSTS` | Optional. Private `host:port` pairs that OpenAI-compatible APIs and MCP servers set in Settings may use. Public addresses always work |
+| `BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY` or `SEARXNG_URL` | Optional. Lets agents search the web; the first one set is used. SearXNG needs its JSON format enabled. Reading pages works without them |
 | `SMTP_URL`, `SMTP_FROM` | Optional, for email alerts and password reset, such as `smtps://user:password@smtp.example.com:465` and `plenum@example.com`. Browser alerts need no setup |
 | `UPDATE_CHECK` | Optional. `off` stops the owner's check for new releases on GitHub |
 | `PREVIEW_URL` | Optional. Turns on the [live app preview](#live-app-preview) |
