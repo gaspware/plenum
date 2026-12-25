@@ -267,6 +267,13 @@
       "when": 1798152479313,
       "tag": "0037_wooden_quentin_quire",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798192252609,
+      "tag": "0038_board_quick_inbox",
+      "breakpoints": true
     }
   ]
 }

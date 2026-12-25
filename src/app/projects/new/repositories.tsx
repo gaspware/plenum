@@ -9,7 +9,9 @@ import type { Repository } from "@/lib/github-app";
 import { KindPicker } from "./kind-picker";
 
 /** Searchable repository list; the chosen repository opens into its branch form. */
-export function Repositories({ repositories, forge, claude }: { repositories: Repository[]; forge: string; claude: boolean }) {
+export function Repositories(
+  { repositories, forge, claude, chat }: { repositories: Repository[]; forge: string; claude: boolean; chat?: string },
+) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<number | undefined>(
     repositories.length === 1 ? repositories[0].id : undefined,
@@ -20,7 +22,7 @@ export function Repositories({ repositories, forge, claude }: { repositories: Re
   if (repository) {
     return (
       <BranchForm
-        key={repository.id} repository={repository} forge={forge} claude={claude}
+        key={repository.id} repository={repository} forge={forge} claude={claude} chat={chat}
         onBack={repositories.length > 1 ? () => setSelected(undefined) : undefined}
       />
     );
@@ -69,7 +71,8 @@ export function Repositories({ repositories, forge, claude }: { repositories: Re
 }
 
 function BranchForm(
-  { repository, forge, claude, onBack }: { repository: Repository; forge: string; claude: boolean; onBack?: () => void },
+  { repository, forge, claude, chat, onBack }:
+    { repository: Repository; forge: string; claude: boolean; chat?: string; onBack?: () => void },
 ) {
   const { id, fullName, defaultBranch } = repository;
   const [branches, setBranches] = useState<string[]>();
@@ -111,6 +114,7 @@ function BranchForm(
         </div>
         <input type="hidden" name="repositoryId" value={id} />
         <input type="hidden" name="forge" value={forge} />
+        {chat && <input type="hidden" name="chat" value={chat} />}
         {failed && (
           <p role="alert" className="text-destructive text-sm">
             Could not load the branches. You can still create a new branch from {defaultBranch}.{" "}

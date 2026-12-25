@@ -10,6 +10,7 @@ import { github, GitHubAuthError } from "@/lib/github";
 import { githubApp, GitHubConfigError } from "@/lib/github-app";
 import { newProjectKind } from "@/lib/projects/kind";
 import { createRepositoryProject, NewRepositoryError } from "@/lib/projects/new-repository";
+import { moveChat } from "@/lib/quick-chat";
 
 /** Creates a repository on GitHub and a project for it. */
 export async function POST(request: Request) {
@@ -31,7 +32,10 @@ export async function POST(request: Request) {
     const deps = withForge({ db: getDb(), github, app: githubApp }, forge, user.id);
     const project = await createRepositoryProject(deps, user.id, input);
     addHook(getDb(), project);
-    return NextResponse.json({ projectId: project.id });
+    const conversationId = body?.chat
+      ? await moveChat(getDb(), user.id, String(body.chat), project.id).catch(() => undefined)
+      : undefined;
+    return NextResponse.json({ projectId: project.id, conversationId });
   } catch (error) {
     let message = `The request to ${name} failed. Check whether the repository was created before you try again.`;
     if (error instanceof NewRepositoryError || error instanceof GitHubConfigError) message = error.message;

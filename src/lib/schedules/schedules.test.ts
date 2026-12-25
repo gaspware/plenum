@@ -9,6 +9,8 @@ import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Db } from "@/db";
+import { addTask, getBoard, setBoard } from "@/lib/board";
+import { startQueuedTasks } from "@/lib/board/runner";
 import * as schema from "@/db/schema";
 import type { ModelClient, ModelResponse } from "@/lib/agents/client";
 import { saveModelKey } from "@/lib/agents/keys";
@@ -234,5 +236,19 @@ describe("scheduled runs", () => {
     expect(await go(writer())).toMatchObject({ status: "failed" });
     const events = await db.select().from(schema.runEvents).where(eq(schema.runEvents.type, "notice"));
     expect(JSON.stringify(events)).toContain("schedule token budget");
+  });
+});
+
+describe("task board", () => {
+  it("runs a queued task, opens its pull request and turns the queue off", async () => {
+    await addTask(db, project.userId, { projectId: project.id, prompt: "Add b.txt", openPullRequest: true });
+    await setBoard(db, project.userId, true);
+    await Promise.all(await startQueuedTasks(deps(writer())));
+    const [task] = (await getBoard(db, project.userId)).started;
+    expect(task).toMatchObject({ status: "opened", pullRequest: "https://github.com/ada/app/pull/7" });
+    expect(pulls).toMatchObject([{ base: "main", title: "Add b.txt" }]);
+    expect(discarded).toHaveLength(1);
+    await startQueuedTasks(deps(idle));
+    expect((await getBoard(db, project.userId)).running).toBe(false);
   });
 });

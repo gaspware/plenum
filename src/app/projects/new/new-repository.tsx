@@ -10,7 +10,9 @@ import { TEMPLATES } from "@/lib/projects/templates";
 
 import { KindPicker } from "./kind-picker";
 
-export function NewRepository({ owners, forge, claude }: { owners: Owner[]; forge: string; claude: boolean }) {
+export function NewRepository(
+  { owners, forge, claude, chat }: { owners: Owner[]; forge: string; claude: boolean; chat?: string },
+) {
   // Starts on an account that works, when there is one.
   const [login, setLogin] = useState((owners.find((o) => o.canCreate) ?? owners[0]).login);
   const [creating, setCreating] = useState(false);
@@ -35,10 +37,14 @@ export function NewRepository({ owners, forge, claude }: { owners: Owner[]; forg
           private: form.has("private"),
           template: form.get("template"),
           kind: form.get("kind"),
+          chat,
         }),
       });
-      const data: { projectId?: string; error?: string } = await response.json();
-      if (data.projectId) return router.push(`/projects/${data.projectId}`);
+      const data: { projectId?: string; conversationId?: string; error?: string } = await response.json();
+      if (data.projectId) {
+        const conversation = data.conversationId ? `?conversation=${data.conversationId}` : "";
+        return router.push(`/projects/${data.projectId}${conversation}`);
+      }
       setError(data.error ?? "Could not create the repository.");
     } catch {
       setError("Lost the connection. Reload to check whether the repository was created.");

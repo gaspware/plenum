@@ -743,3 +743,64 @@ export const customAgents = pgTable(
   },
   (t) => [unique().on(t.userId, t.name)],
 );
+
+/** A user's queue of tasks, which Plenum works through in order. See lib/board. */
+export const boardTasks = pgTable(
+  "board_tasks",
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    prompt: text().notNull(),
+    position: integer().notNull(),
+    /** "pending" is queued. */
+    status: text().$type<ScheduleStatus>().notNull().default("pending"),
+    reason: text(),
+    /** The user's permission to push the task's branch and open a pull request. */
+    openPullRequest: boolean().notNull().default(false),
+    conversationId: uuid().references(() => conversations.id, { onDelete: "set null" }),
+    pullRequest: text(),
+    createdAt: createdAt(),
+    finishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [index().on(t.userId, t.status, t.position)],
+);
+
+/** No row means the queue has never been started. */
+export const boards = pgTable("boards", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  running: boolean().notNull().default(false),
+  /** When to begin, as for overnight work. Null begins at once. */
+  startsAt: timestamp({ withTimezone: true }),
+  /** Why Plenum paused the queue by itself. */
+  reason: text(),
+});
+
+export type QuickMessage = { role: "user" | "assistant"; content: string };
+
+/** A conversation with a model and no repository. */
+export const quickChats = pgTable(
+  "quick_chats",
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    title: text().notNull(),
+    provider: text().$type<Provider>().notNull(),
+    model: text().notNull(),
+    messages: jsonb().$type<QuickMessage[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.userId, t.updatedAt)],
+);
+
+/** Inbox items the user put away. The key names the exact event, so a new one shows again. */
+export const inboxDismissed = pgTable(
+  "inbox_dismissed",
+  {
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    key: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
+);

@@ -12,6 +12,8 @@ export async function register() {
     await startQueued();
     const { startSchedules } = await import("./lib/schedules/runner");
     await startSchedules();
+    const { startBoard } = await import("./lib/board/runner");
+    await startBoard();
     const { startPreviewServer } = await import("./lib/preview/server");
     startPreviewServer();
     const { startIdleStop } = await import("./sandbox/idle");

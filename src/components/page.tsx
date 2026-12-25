@@ -45,6 +45,11 @@ export function Tabs({ label, current, links }: { label: string; current?: strin
   );
 }
 
+/** The pages beside the project list. */
+export const homeTabs = (waiting = 0) => [
+  ["/", "Projects"], ["/inbox", waiting ? `Inbox (${waiting})` : "Inbox"], ["/board", "Task board"], ["/chat", "Quick chat"],
+] as const;
+
 /** The owner's pages under Settings. */
 export const OWNER_PAGES = [["/settings", "General"], ["/backups", "Backups"], ["/server", "Server"]] as const;
 

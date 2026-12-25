@@ -61,6 +61,8 @@ export type AgentCall = Omit<ModelRequest, "maxOutputTokens"> & {
   userId: string;
   runId: string;
   slot: Slot;
+  /** For a call outside any project, such as a quick chat: `projectId` then only groups its usage. */
+  account?: { userId: string; repository: string };
   /** Used instead of the slot's own model. */
   target?: Target;
   /** No other model may answer for `target`, as when two models are compared. */
@@ -113,7 +115,7 @@ function showImages(messages: ModelMessage[], images: Attachment[]) {
 
 /** The only way to reach a model: redacts, enforces budgets, records usage, falls back when a model fails. */
 export async function callAgent(db: Db, call: AgentCall, client: ModelClient = callProvider) {
-  const { projectId, userId, runId, slot, target: chosen, pinned, onRetry, onWait, images = [], ...rest } = call;
+  const { projectId, userId, runId, slot, target: chosen, pinned, onRetry, onWait, images = [], account, ...rest } = call;
   const { scrub } = await projectEnv(db, projectId);
   const request: ModelRequest = {
     ...rest,
@@ -139,7 +141,7 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
     const shown = showImages(request.messages, sees ? images : []);
     const estimate = inputEstimate + shown.tokens;
     const id = await reserveCall(db, {
-      ...target, projectId, runId, slot, inputTokens: estimate, outputTokens: maxOutputTokens,
+      ...target, projectId, runId, slot, account, inputTokens: estimate, outputTokens: maxOutputTokens,
     });
     let streamed = false;
     let lost = false;
