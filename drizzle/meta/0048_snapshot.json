@@ -1,5 +1,5 @@
 {
-  "id": "59fc7ab9-b6f8-4240-a3a9-c01826df3034",
+  "id": "7d14b2d9-0f94-415e-84c6-809697449c50",
   "prevId": "0b9a340f-ec7e-4b71-a88e-0c21bafd04ca",
   "version": "7",
   "dialect": "postgresql",
@@ -414,6 +414,51 @@
           "tableTo": "users",
           "columnsFrom": [
             "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.android_keys": {
+      "name": "android_keys",
+      "schema": "",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "secret": {
+          "name": "secret",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "alias": {
+          "name": "alias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "android_keys_project_id_projects_id_fk": {
+          "name": "android_keys_project_id_projects_id_fk",
+          "tableFrom": "android_keys",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
           ],
           "columnsTo": [
             "id"
@@ -3036,13 +3081,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "docker": {
-          "name": "docker",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "services": {
           "name": "services",

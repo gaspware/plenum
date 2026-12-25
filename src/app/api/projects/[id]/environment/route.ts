@@ -1,11 +1,11 @@
 import { and, eq } from "drizzle-orm";
 
 import { projects, runs, workspaces } from "@/db/schema";
-import { imageProblem, isServiceId, SERVICES } from "@/lib/environment/catalog";
+import { ANDROID_IMAGE, imageProblem, isServiceId, SERVICES } from "@/lib/environment/catalog";
 import { allowsDocker } from "@/lib/runners/hub";
 import { ownProject } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
-import { sandboxConfig } from "@/sandbox/config";
+import { androidConfig, sandboxConfig } from "@/sandbox/config";
 import { DockerError } from "@/sandbox/docker";
 import { ensureImage } from "@/sandbox/environment";
 import { dockerFor, RunnerError } from "@/sandbox/placement";
@@ -25,7 +25,9 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   if (wantsDocker && !(project.runnerId && allowsDocker(project.runnerId))) {
     return new Response("Docker needs a project that runs on your own computer, with PLENUM_ALLOW_DOCKER=1.", { status: 409 });
   }
-  const bad = image === null ? null : imageProblem(image, process.env.SANDBOX_REGISTRIES);
+  const android = image === ANDROID_IMAGE;
+  if (android && !androidConfig().enabled) return new Response("Android builds are not turned on for this server.", { status: 400 });
+  const bad = image === null || android ? null : imageProblem(image, process.env.SANDBOX_REGISTRIES);
   if (bad) return new Response(bad, { status: 400 });
   const running = () => db.select({ id: runs.id }).from(runs)
     .where(and(eq(runs.projectId, project.id), eq(runs.status, "running"))).limit(1);
@@ -34,7 +36,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   // Downloaded now, so that a mistake shows here and no task waits for it.
   try {
     const docker = await dockerFor(project.id, sandboxConfig());
-    for (const each of [...(image ? [image] : []), ...services.map((id) => SERVICES[id].image)]) {
+    for (const each of [...(image && !android ? [image] : []), ...services.map((id) => SERVICES[id].image)]) {
       await ensureImage(docker, each);
     }
   } catch (error) {

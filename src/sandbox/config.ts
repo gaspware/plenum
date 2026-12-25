@@ -25,6 +25,14 @@ export function enabledAgents(env: Record<string, string | undefined> = process.
   return AGENT_IDS.filter((id) => (id === "claude" ? env.CLAUDE_CODE === "1" : named.includes(id)));
 }
 
+/** Android builds are off unless the operator builds the SDK into the sandbox image with ANDROID=1. */
+export function androidConfig(env: Record<string, string | undefined> = process.env) {
+  return {
+    enabled: env.ANDROID === "1",
+    memoryBytes: Math.round(positive(env.ANDROID_MEMORY_MB, 5120) * 1024 * 1024),
+  };
+}
+
 /** Claude Code is off unless the operator builds it into the sandbox image with CLAUDE_CODE=1. */
 export function claudeConfig(env: Record<string, string | undefined> = process.env) {
   const enabled = env.CLAUDE_CODE === "1";

@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { AGENT_IDS, type AgentId } from "@/lib/terminal/agents";
 
 import { forgetCloned } from "./cloned";
-import { sandboxConfig, type SandboxConfig } from "./config";
+import { androidConfig, sandboxConfig, type SandboxConfig } from "./config";
 import { Docker, type ExecResult } from "./docker";
 import {
   environmentOf, ownImage, removeServiceData, removeServices, startServices, stopUnusedServices,
@@ -16,7 +16,7 @@ import * as sandboxUse from "./limit";
 import { createNetwork, removeNetwork } from "./egress";
 import { dockerFor, machines, RunnerError } from "./placement";
 import { withWriteLock } from "./lock";
-import { DOCKER_ENV, serviceEnv } from "@/lib/environment/catalog";
+import { ANDROID_IMAGE, DOCKER_ENV, serviceEnv } from "@/lib/environment/catalog";
 import { allowsDocker } from "@/lib/runners/hub";
 import { PathError, WORKSPACE, workspacePath } from "./paths";
 import { TREE_OPS } from "./tree-ops";
@@ -166,11 +166,13 @@ export class Sandboxes {
     return (async () => {
       // Found before the lock: a computer that is away must not hold up the others.
       const docker = await this.on(projectId);
+      // A build takes most of a small server's memory, so idle sandboxes make way for it.
+      const max = (await environmentOf(projectId)).image === ANDROID_IMAGE ? 1 : this.config.maxRunning;
       await withWriteLock("admission", async () => {
         // The limit is each computer's own.
         const running = await this.runningOn(docker);
         if (!running.includes(projectId.toLowerCase())) {
-          for (const id of sandboxUse.toStop(running, this.config.maxRunning)) await this.stopOn(docker, id);
+          for (const id of sandboxUse.toStop(running, max)) await this.stopOn(docker, id);
         }
         await this.create(docker, projectId);
       });
@@ -256,10 +258,12 @@ export class Sandboxes {
     const Labels = { "plenum.project": projectId };
     await docker.call("POST", "/volumes/create", { Name: names.volume, Labels });
     const network = await createNetwork(docker, names, projectId, Labels);
-    const { image, services, dockerOn } = await environmentOf(projectId);
+    const { image: chosen, services, dockerOn } = await environmentOf(projectId);
     if (dockerOn && !allowsDocker(dockerOn)) {
       throw new RunnerError("This project needs Docker: start the runner on its computer with PLENUM_ALLOW_DOCKER=1.");
     }
+    const android = chosen === ANDROID_IMAGE;
+    const image = android ? null : chosen;
     await startServices(docker, projectId, names.network, services, (net, mounts, memory) =>
       hostConfig(net, mounts, memory, this.config.nanoCpus));
     const exists = image && (await docker.call<{ Id?: string }>("GET", `/containers/${names.container}/json`, undefined, [404]))?.Id;
@@ -284,7 +288,7 @@ export class Sandboxes {
           ...own?.config,
           HostConfig: hostConfig(
             names.network, own ? [own.workspace, ...own.tools] : [volumeMount(names.volume, WORKSPACE)],
-            this.config.memoryBytes, this.config.nanoCpus),
+            android ? androidConfig().memoryBytes : this.config.memoryBytes, this.config.nanoCpus),
         },
         [409],
       );
