@@ -4,7 +4,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import {
   boards, boardTasks, ciFailures, conversations, inboxDismissed, networkHosts, projects, queuedMessages, runEvents, runs,
-  scheduleRuns, schedules,
+  reports, scheduleRuns, schedules,
 } from "@/db/schema";
 import { findOwner, pendingRequests } from "@/lib/auth/access";
 import { listSharedProjects } from "@/lib/projects/sharing";
@@ -116,6 +116,16 @@ export async function listInbox(db: Db, userId: string): Promise<InboxItem[]> {
   }
   // Only the owner answers these.
   if (ownIds.length) {
+    const reported = await db.select({
+      id: reports.id, projectId: reports.projectId, kind: reports.kind, message: reports.message, at: reports.createdAt,
+    }).from(reports).where(and(inArray(reports.projectId, ownIds), eq(reports.status, "new")))
+      .orderBy(desc(reports.createdAt)).limit(50);
+    for (const r of reported) {
+      items.push({
+        key: `report:${r.id}`, title: r.kind === "bug" ? "Bug report from a tester" : "Error from your app",
+        detail: r.message.slice(0, 160), at: r.at, repository: names.get(r.projectId)!, href: `/projects/${r.projectId}/reports`,
+      });
+    }
     const hosts = await db.select().from(networkHosts)
       .where(and(inArray(networkHosts.projectId, ownIds), eq(networkHosts.status, "pending")));
     for (const h of hosts) {
