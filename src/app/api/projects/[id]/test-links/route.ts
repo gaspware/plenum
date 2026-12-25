@@ -27,7 +27,7 @@ export async function POST(request: Request, { params }: Context) {
   if (!running) return new Response(msg("Start the preview first."), { status: 409 });
   try {
     const token = await createTestLink(own.db, own.project, String(body?.password ?? ""), Number(body?.hours ?? 24));
-    await recordAudit(own.db, own.project, "test_link", `${Number(body?.hours ?? 24)} hours`);
+    await recordAudit(own.db, own.project, "test_link", Number(body?.hours ?? 24) === 1 ? "1 hour" : `${Number(body?.hours ?? 24)} hours`);
     return Response.json({ url: `${config.origin}/__plenum/test/${token}` });
   } catch (error) {
     if (error instanceof TestLinkError) return new Response(error.message, { status: 400 });

@@ -105,6 +105,14 @@ describe("faster starts", () => {
     expect(calls).toEqual([]);
   });
 
+  it("prepares nothing during an emergency stop", async () => {
+    await task();
+    await db.update(schema.users).set({ stoppedAt: new Date() }).where(eq(schema.users.id, userId));
+    await prepareSpares(db, deps);
+    expect(await spares()).toHaveLength(0);
+    expect(calls).toEqual([]);
+  });
+
   it("leaves no checkout behind when preparing fails", async () => {
     await task();
     await expect(prepareSpares(db, { ...deps, clone: { ...clone, clone: async () => { throw new Error("no"); } } }))

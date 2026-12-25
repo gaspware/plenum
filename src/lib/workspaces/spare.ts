@@ -11,6 +11,7 @@ import { conversations, projects, workspaces } from "@/db/schema";
 import { ownBranch } from "@/lib/changes";
 import { holdCheckout } from "@/lib/runs/engine";
 import { freeSpace } from "@/lib/server/disk";
+import { isStopped } from "@/lib/stop/state";
 import { getMaintenance } from "@/lib/server/state";
 import { Sandboxes } from "@/sandbox";
 import { sandboxConfig } from "@/sandbox/config";
@@ -59,6 +60,7 @@ export async function prepareSpares(db: Db, deps: SpareDeps = {}) {
       .where(and(eq(projects.fasterStarts, true), eq(projects.kind, "plenum")));
     for (const project of wanting) {
       if (Date.now() - (state.failed.get(project.id) ?? 0) < RETRY_MS) continue;
+      if (await isStopped(db, project.userId)) continue;
       // The first task uses the checkout made with the project.
       if (!await db.$count(conversations, eq(conversations.projectId, project.id))) continue;
       const rows = await db.select().from(workspaces)

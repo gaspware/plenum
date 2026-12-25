@@ -7,7 +7,7 @@ import { ownProject } from "@/lib/runs/own-project";
 type Context = RouteContext<"/api/projects/[id]/guide">;
 
 export async function GET(_request: Request, { params }: Context) {
-  const own = await ownProject((await params).id, "viewer");
+  const own = await ownProject((await params).id, "editor");
   if (!own) return new Response("Not found", { status: 404 });
   return Response.json(await getGuide(own.db, own.project.id));
 }

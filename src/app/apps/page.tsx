@@ -10,7 +10,7 @@ import { Alert, Card, field, homeTabs, Page, Tabs } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { projects } from "@/db/schema";
-import { listApps } from "@/lib/apps";
+import { BAD_ADDRESS, listApps } from "@/lib/apps";
 import { latestRelease } from "@/lib/apps/release";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { listInbox } from "@/lib/inbox";
@@ -37,7 +37,8 @@ export default async function Apps({ searchParams }: PageProps<"/apps">) {
       <AppHeader current="/" login={user.login} />
       <Page title={tr("Apps")} intro={tr("Your live apps, checked every 5 minutes from this server. It can’t report that Plenum itself is down.")}>
         <Tabs label={tr("Your work")} current="/apps" links={homeTabs(tr, inbox.length)} />
-        {typeof problem === "string" && <Alert>{tr(problem)}</Alert>}
+        {/* Only the one refusal the form can send back, not whatever a link says. */}
+        {problem === BAD_ADDRESS && <Alert>{tr(BAD_ADDRESS)}</Alert>}
         {apps.map((app, i) => (
           <Card key={app.projectId} className="space-y-2 text-sm">
             <div className="flex flex-wrap items-center gap-2">

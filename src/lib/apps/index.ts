@@ -20,10 +20,12 @@ const AT_ONCE = 5;
 /** A message that is safe to show the user. */
 export class AppError extends Error {}
 
+export const BAD_ADDRESS = msg("Write the app's address as https://example.com.");
+
 export function appAddress(value: string) {
   const url = value.length <= 500 ? URL.parse(value.trim()) : null;
   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-    throw new AppError(msg("Write the app's address as https://example.com."));
+    throw new AppError(BAD_ADDRESS);
   }
   return url.toString();
 }
