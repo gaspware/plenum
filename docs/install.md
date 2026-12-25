@@ -3,6 +3,26 @@
 For a Linux server you trust, used by people you trust: see [Sandboxes](../README.md#sandboxes).
 On Coolify, follow [Deploy on Coolify](../README.md#deploy-on-coolify) instead of steps 3 to 5.
 
+## One command
+
+On a plain Linux server (x86-64 or arm64, with systemd), with a domain pointing to it and ports 80 and 443 open:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/gaspware/plenum/main/install.sh | sudo sh
+```
+
+It installs Docker if missing, asks for the domain, writes `/opt/plenum/.env` with new secrets, serves HTTPS with Caddy,
+installs the [host firewall](../README.md#host-firewall-required) and starts the latest release. Then continue from step 7 under
+[Steps](#steps). For GitHub, create the [GitHub App](../README.md#github-app-sign-in), fill in the `GITHUB_APP_*` lines in
+`/opt/plenum/.env` and run `cd /opt/plenum && sudo docker compose up -d --no-build --wait`.
+
+- **Settings:** edit `/opt/plenum/.env`. A setting not listed in `docker-compose.yml` needs a line in `compose.override.yml`.
+- **Upgrade:** run the same command. It keeps your settings, backs up the database to `/opt/plenum/backups`, then installs the latest release.
+- **Without questions:** `... | sudo PLENUM_DOMAIN=plenum.example.com PLENUM_GITHUB_LOGIN=you sh`. `PLENUM_VERSION` picks a release, `PLENUM_DIR` another directory.
+- The published images do not include Claude Code, Android, games or hardware tools. For those, install by hand and build.
+
+The rest of this page installs by hand.
+
 ## You need
 
 - A server with Docker and Compose. 8 GB of RAM runs the default three sandboxes of 2 GB each only just; lower `SANDBOX_MAX_RUNNING` on less.
@@ -136,6 +156,23 @@ For a `gaspware/plenum` project:
 3. Copy `sandbox/firewall.sh` to the host again if it changed.
 
 ## Roll back
+
+After the one-command install, run as root with the old version and the dump made before the upgrade:
+
+```sh
+cd /opt/plenum && OLD=1.1.0
+sed -i "s/^PLENUM_VERSION=.*/PLENUM_VERSION=$OLD/" .env
+for f in docker-compose.yml docker-compose.images.yml; do
+  curl -fsSLO https://raw.githubusercontent.com/gaspware/plenum/v$OLD/$f
+done
+docker compose stop web
+docker compose exec -T postgres dropdb -U plenum --force plenum
+docker compose exec -T postgres createdb -U plenum plenum
+docker compose exec -T postgres pg_restore -U plenum -d plenum --no-owner --exit-on-error < backups/before-<version>-<time>.dump
+docker compose up -d --no-build --wait
+```
+
+To roll back a hand install:
 
 Migrations only run forwards, so going back means the old code and the old database together.
 Whatever was done since the upgrade is lost.

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plenum: a self-hosted coding agent</title>
+<meta name="description" content="A self-hosted coding agent web app by Gaspware. Your server, your models, your code.">
+<style>
+  :root { color-scheme: light dark; --fg: #111827; --muted: #4b5563; --bg: #fff; --card: #f3f4f6; --accent: #4f46e5; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f9fafb; --muted: #9ca3af; --bg: #0b0f19; --card: #161b29; --accent: #818cf8; } }
+  body { margin: 0; font: 17px/1.6 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 52rem; margin: 0 auto; padding: 3rem 1.25rem; }
+  h1 { font-size: 2.5rem; margin: .5rem 0 0; }
+  h2 { margin-top: 3rem; }
+  a { color: var(--accent); }
+  .lead { font-size: 1.25rem; color: var(--muted); }
+  .cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+  .cards div { background: var(--card); border-radius: .75rem; padding: 1rem 1.25rem; }
+  h3 { margin: 0 0 .25rem; font-size: 1.05rem; }
+  .cards p { margin: 0; color: var(--muted); }
+  pre { background: var(--card); border-radius: .75rem; padding: 1rem; overflow-x: auto; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+<svg width="72" height="72" role="img" aria-label="Plenum" xmlns="http://www.w3.org/2000/svg" viewBox="0 1.5 100 100">
+  <style>.core { fill: #111827 } @media (prefers-color-scheme: dark) { .core { fill: #fff } }</style>
+  <circle cx="27" cy="70" r="8" fill="#4f46e5" />
+  <circle cx="38.5" cy="50.08" r="8" fill="#4f46e5" />
+  <circle cx="61.5" cy="50.08" r="8" fill="#4f46e5" />
+  <circle cx="73" cy="70" r="8" fill="#4f46e5" />
+  <circle cx="8" cy="70" r="7" fill="#0ea5e9" />
+  <circle cx="16.02" cy="45.31" r="7" fill="#0ea5e9" />
+  <circle cx="37.02" cy="30.06" r="7" fill="#0ea5e9" />
+  <circle cx="62.98" cy="30.06" r="7" fill="#0ea5e9" />
+  <circle cx="83.98" cy="45.31" r="7" fill="#0ea5e9" />
+  <circle cx="92" cy="70" r="7" fill="#0ea5e9" />
+  <circle cx="50" cy="70" r="10" class="core" />
+</svg>
+<h1>Plenum</h1>
+<p class="lead">A coding agent in your browser, running on your own server with the models you choose.</p>
+<p><a href="https://github.com/gaspware/plenum">Source on GitHub</a> · <a href="https://github.com/gaspware/plenum/blob/main/docs/install.md">Install guide</a></p>
+
+<h2>What it does</h2>
+<div class="cards">
+  <div><h3>Plan, then build</h3><p>Agents plan the work, carry it out in sandboxes and open pull requests you review.</p></div>
+  <div><h3>Your models</h3><p>Anthropic, OpenAI, Google, Mistral, OpenRouter or a compatible endpoint, with your own keys.</p></div>
+  <div><h3>Your repositories</h3><p>GitHub, GitLab and Gitea.</p></div>
+  <div><h3>See the result</h3><p>Editor, terminal and live preview of the running app.</p></div>
+  <div><h3>From your phone</h3><p>Follow tasks, review changes and get alerts.</p></div>
+  <div><h3>Keep control</h3><p>Budgets, member limits, backups and an audit log.</p></div>
+</div>
+
+<h2>Install</h2>
+<p>On a Linux server with a domain pointing to it:</p>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/gaspware/plenum/main/install.sh | sudo sh</code></pre>
+<p>Plenum is for a server you trust, used by people you trust. 8&nbsp;GB of memory is a good start.</p>
+
+<h2>License</h2>
+<p>AGPL-3.0. Developed by Gaspware.</p>
+</main>
+</body>
+</html>

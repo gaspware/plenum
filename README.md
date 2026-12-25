@@ -4,7 +4,13 @@ Self-hosted coding agent web app, developed by Gaspware.
 
 Plenum runs as a Compose stack: the web app, PostgreSQL, a Docker proxy and the sandbox image. **It is for a trusted Docker host and trusted users** (see [Sandboxes](#sandboxes)).
 
-To install on a server, upgrade or roll back, see [docs/install.md](docs/install.md). Changes are in [CHANGELOG.md](CHANGELOG.md).
+To install on a Linux server with a domain pointing to it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/gaspware/plenum/main/install.sh | sudo sh
+```
+
+To upgrade, roll back or install by hand, see [docs/install.md](docs/install.md). Changes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Android apps
 
