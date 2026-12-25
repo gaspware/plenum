@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
-import { planSteps, type Plan } from "@/lib/plans/rules";
+import { planSteps, type Estimate, type Plan } from "@/lib/plans/rules";
 import { problem } from "@/lib/ui/problem";
 
 const CLOSED: Plan["status"][] = ["done", "dropped"];
@@ -111,6 +111,7 @@ export function Plans({ projectId, changed, latest, busy, onBuild }: {
           onChange={(e) => setEdits((all) => ({ ...all, [plan.id]: e.target.value }))}
           className="w-full rounded-md border p-2 font-mono text-sm"
         />
+        {!CLOSED.includes(plan.status) && !locked && <Cost url={`${base}/${plan.id}`} content={plan.content} />}
         {error && <p role="alert" className="text-destructive text-sm">{tr(error)}</p>}
         {!locked && (
           <div className="flex flex-wrap gap-2">
@@ -136,5 +137,34 @@ export function Plans({ projectId, changed, latest, busy, onBuild }: {
         )}
       </section>
     </div>
+  );
+}
+
+const money = (usd: number) => `$${usd.toFixed(usd < 1 ? 2 : usd < 10 ? 1 : 0)}`;
+const thousands = (tokens: number) => `${Math.max(1, Math.round(tokens / 1000)).toLocaleString("en-US")}k`;
+
+/** The likely price of building the saved plan. */
+function Cost({ url, content }: { url: string; content: string }) {
+  const [found, setFound] = useState<{ for: string; estimate: Estimate }>();
+  const key = `${url}\n${content}`;
+  useEffect(() => {
+    let current = true;
+    void fetch(url).then((r) => (r.ok ? (r.json() as Promise<Estimate>) : undefined)).catch(() => undefined)
+      .then((estimate) => current && estimate && setFound({ for: key, estimate }));
+    return () => void (current = false);
+  }, [url, key]);
+  if (found?.for !== key) return null;
+  const { usd, tokens, builds, overBudget } = found.estimate;
+  const range = { low: thousands(tokens[0]), high: thousands(tokens[1]) };
+  return (
+    <p className="text-muted-foreground text-sm">
+      {usd
+        ? <T k="Likely cost to build: {from} to {to} ({low} to {high} tokens)." v={{ ...range, from: money(usd[0]), to: money(usd[1]) }} />
+        : <T k="Likely size to build: {low} to {high} tokens. A model here has no known price." v={range} />}{" "}
+      {builds
+        ? <T k="Based on earlier builds here: {builds}." v={{ builds }} />
+        : <T k="A rough guess until a plan has been built here." />}
+      {overBudget && <span className="text-destructive block"><T k="This may be more than the run budget in project settings." /></span>}
+    </p>
   );
 }

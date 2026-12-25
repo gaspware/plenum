@@ -35,3 +35,14 @@ export function planProblem(title: string, content: string) {
   if (content.length > MAX_PLAN_CHARS) return `A plan may be at most ${MAX_PLAN_CHARS} characters. Shorten it.`;
   if (/^\s*(```|~~~)/m.test(content)) return "A plan holds no code blocks. Describe the steps in words and save it again.";
 }
+
+/** What building a plan is likely to cost, as a low and a high figure. */
+export type Estimate = {
+  /** Earlier builds it is based on; 0 for a rough guess. */
+  builds: number;
+  tokens: [number, number];
+  /** Null when a model has no known price. */
+  usd: [number, number] | null;
+  /** The high figure is above the run's budget. */
+  overBudget: boolean;
+};

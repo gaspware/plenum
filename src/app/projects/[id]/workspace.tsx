@@ -44,13 +44,14 @@ import { ClaudeChat } from "./claude-chat";
 import { DatabasePanel } from "./database";
 import { NetworkRequests } from "./network-requests";
 import { OutputsPanel } from "./outputs";
+import { GuidePanel } from "./guide";
 import { PluginButtons } from "./plugin-buttons";
 import { TerminalPanel, type TerminalHandle } from "./terminal";
 
 /** What a narrow screen shows, one at a time. */
 const MOBILE = [msg("files"), msg("editor"), msg("preview"), msg("terminal"), msg("chat")] as const;
 /** The tabs of the editor area. */
-const VIEWS = [msg("editor"), msg("preview"), msg("plan"), msg("changes"), msg("database"), msg("outputs"), msg("assets"), msg("github"), msg("ci")] as const;
+const VIEWS = [msg("editor"), msg("preview"), msg("plan"), msg("changes"), msg("database"), msg("outputs"), msg("guide"), msg("assets"), msg("github"), msg("ci")] as const;
 /** The same, in vibe mode. */
 const VIBE_MOBILE = [msg("chat"), msg("preview"), msg("publish")] as const;
 const VIBE_VIEWS = [msg("preview"), msg("github"), msg("plan")] as const;
@@ -412,6 +413,10 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "outputs" && "hidden")}>
               {ready ? <OutputsPanel key={scope} projectId={projectId} scope={scope} active={shown === "outputs"} /> : <NoCheckout />}
+            </div>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "guide" && "hidden")}>
+              {/* Needs no checkout: it is read from what search has indexed. */}
+              {shown === "guide" && <GuidePanel projectId={projectId} owner={owner} />}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "assets" && "hidden")}>
               {/* Only when open: its pictures and model viewer are heavy. */}

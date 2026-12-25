@@ -35,11 +35,16 @@ export async function moveProject(db: Db, project: Project, runnerId: string | n
     const rows = await db.select().from(workspaces).where(eq(workspaces.projectId, project.id));
     const checkouts = [
       { id: project.id, branch: project.workingBranch },
-      ...rows.filter((row) => row.ready).map((row) => ({ id: row.id, branch: row.branch })),
+      ...rows.filter((row) => row.ready && !row.spare).map((row) => ({ id: row.id, branch: row.branch })),
     ];
     const sandboxes = new Sandboxes();
     // Where it was may be unreachable, which is a reason to move.
     for (const { id } of checkouts) await sandboxes.reset(id).catch(() => {});
+    // The prepared one is made again on the new computer.
+    for (const spare of rows.filter((row) => row.spare)) {
+      await sandboxes.remove(spare.id).catch(() => {});
+      await db.delete(workspaces).where(eq(workspaces.id, spare.id));
+    }
     await db.update(projects).set({ runnerId, docker: false }).where(eq(projects.id, project.id));
     try {
       await cloneMissing(db, project, checkouts);
