@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
+import { Display } from "@/components/display";
 import { Button } from "@/components/ui/button";
 import { ASK_AI, FILES_CHANGED, OPEN_CONVERSATION, PREFILL } from "@/lib/files/signals";
 import type { Message, Partial, QueuedItem, StoredEvent } from "@/lib/runs/events";
@@ -328,7 +329,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
   /** How many steps of the replay are shown; null shows the whole chat. */
   const [replay, setReplayAt] = useState<{ of: string | undefined; at: number } | null>(null);
   const setReplay = (at: number | null) => setReplayAt(at === null ? null : { of: conversationId, at });
-  const stops = visible.filter((e) => ["user", "text", "tool", "screenshot"].includes(e.type));
+  const stops = visible.filter((e) => ["user", "text", "tool", "screenshot", "display"].includes(e.type));
   const replaying = replay !== null && replay.of === conversationId && !running && !thread && stops.length > 0;
   const at = replaying ? Math.min(Math.max(replay.at, 1), stops.length) : 0;
   const after = replaying ? stops[at] : undefined;
@@ -467,6 +468,7 @@ export function Chat({ owner, projectId, conversationId, scope, onStarted, hasMo
               </li>
             );
           }
+          if (e.type === "display") return <li key={e.id}><Display path={e.path} blocks={e.blocks} /></li>;
           if (e.type === "proof") return <ProofCard key={e.id} projectId={projectId} event={e} />;
           if (e.type === "memory") return <MemoryCard key={e.id} projectId={projectId} event={e} {...memory} />;
           if (e.type === "user" && e.images) {
@@ -738,6 +740,7 @@ function Entry({ event, files }: { event: StoredEvent; files?: FileLinks }) {
     case "changes":
     case "memory":
     case "screenshot":
+    case "display":
     case "proof":
     // Tool calls are Steps. PlanApproval offers the plan, which is already listed as an answer.
     case "tool":
