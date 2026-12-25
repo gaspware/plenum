@@ -70,7 +70,13 @@ GET    ${origin}/api/v1/projects
 GET    ${origin}/api/v1/projects/PROJECT/tasks
 POST   ${origin}/api/v1/projects/PROJECT/tasks       {"message": "...", "conversationId": "optional"}
 GET    ${origin}/api/v1/projects/PROJECT/tasks/TASK?after=EVENT
-DELETE ${origin}/api/v1/projects/PROJECT/tasks/TASK  (stops the run)`}</pre>
+DELETE ${origin}/api/v1/projects/PROJECT/tasks/TASK  (stops the run)
+POST   ${origin}/api/v1/projects/PROJECT/files       {"files": [{"path": "...", "content": "base64"}]}
+
+# Command-line client (Node 22 or newer)
+curl -O ${origin}/plenum.mjs
+node plenum.mjs login ${origin}
+node plenum.mjs help`}</pre>
       </details>
     </Card>
   );

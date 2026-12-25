@@ -8,6 +8,7 @@ import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
 
 import type { useTabs } from "./editor-tabs";
 import type { useFileActions } from "./file-actions";
+import { ImportFolder } from "./import-folder";
 import { FileTree, NewButtons, type useFiles } from "./files";
 import { SearchPanel, type Place } from "./search";
 
@@ -61,6 +62,7 @@ export function Sidebar({ projectId, scope, tabs, files, actions, onOpen, onReve
             Quick open
           </Button>
           <NewButtons create={actions.create} />
+          <ImportFolder projectId={projectId} scope={scope} />
         </div>
         <FileTree listing={files.listing} error={files.error} selected={tabs.active} onOpen={onOpen} onMenu={actions.onMenu} status={files.status} />
       </div>
