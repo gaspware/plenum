@@ -8,7 +8,7 @@ export const DEFAULT_TOKENS = 200_000;
 
 export type ScheduleInput = {
   name: string; prompt: string; days: number[]; time: string; timeZone: string;
-  openPullRequest: boolean; maxTokens: number; maxUsd: number | null;
+  openPullRequest: boolean; testsOnly: boolean; maxTokens: number; maxUsd: number | null;
 };
 
 export type RunStatus =
@@ -25,7 +25,17 @@ export const STATUS_LABELS: Record<RunStatus, string> = {
   stopped: "Stopped",
 };
 
-export const TEMPLATES = [
+export const WRITE_TESTS = {
+  label: "Write missing tests",
+  name: "Write missing tests",
+  prompt: "Find important code that no test covers, using the project's coverage tool if it has one. Add tests " +
+    "for it in the style of the existing tests, and run them. Change test files only. Never delete or skip a test. " +
+    "If a test shows a bug, leave the test out and describe the bug in your answer.",
+  testsOnly: true,
+};
+
+export const TEMPLATES: { label: string; name: string; prompt: string; testsOnly?: boolean }[] = [
+  WRITE_TESTS,
   {
     label: "Update dependencies",
     name: "Update dependencies",
@@ -61,6 +71,6 @@ export function parseSchedule(body: unknown): ScheduleInput | string {
   if (maxUsd !== null && !(maxUsd > 0 && maxUsd <= 10_000)) return "The cost limit must be more than $0, or left empty.";
   return {
     name, prompt, days: days as number[], time: b.time, timeZone: b.timeZone,
-    openPullRequest: b.openPullRequest === true, maxTokens, maxUsd,
+    openPullRequest: b.openPullRequest === true, testsOnly: b.testsOnly === true, maxTokens, maxUsd,
   };
 }

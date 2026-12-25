@@ -30,12 +30,12 @@ const ICONS: Record<RunStatus, [typeof Clock, string]> = {
 const blank = (template?: (typeof TEMPLATES)[number]): Draft => ({
   name: template?.name ?? "", prompt: template?.prompt ?? "",
   days: [0, 1, 2, 3, 4, 5, 6], time: "03:00", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  openPullRequest: false, maxTokens: String(DEFAULT_TOKENS), maxUsd: "",
+  openPullRequest: false, testsOnly: template?.testsOnly === true, maxTokens: String(DEFAULT_TOKENS), maxUsd: "",
 });
 
 const edit = (s: ScheduleView): Draft => ({
   id: s.id, name: s.name, prompt: s.prompt, days: s.days, time: s.time, timeZone: s.timeZone,
-  openPullRequest: s.openPullRequest, maxTokens: String(s.maxTokens), maxUsd: s.maxUsd === null ? "" : String(s.maxUsd),
+  openPullRequest: s.openPullRequest, testsOnly: s.testsOnly, maxTokens: String(s.maxTokens), maxUsd: s.maxUsd === null ? "" : String(s.maxUsd),
 });
 
 export function Schedules({ projectId, baseBranch, initial }: {
@@ -98,6 +98,16 @@ export function Schedules({ projectId, baseBranch, initial }: {
       <p role="status" className="rounded-md border p-3 text-sm empty:hidden">{done}</p>
       {error && !draft && <p role="alert" className="text-destructive text-sm">{error}</p>}
       {draft && !draft.id ? form : schedules.length > 0 && <Button onClick={() => open(blank())}>New schedule</Button>}
+      {!draft && (
+        <div className="space-y-1">
+          <Button variant="outline" disabled={busy} onClick={() => send("PATCH", { writeTests: true }, "Writing tests.")}>
+            Write tests now
+          </Button>
+          <p className="text-muted-foreground text-xs">
+            Adds tests for untested code and opens a pull request. It may change test files only.
+          </p>
+        </div>
+      )}
 
       {schedules.length === 0 && !draft && (
         <Card className="space-y-3 border-dashed text-center">
