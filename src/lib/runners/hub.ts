@@ -25,6 +25,8 @@ export type Link = {
   session: string;
   /** Why the computer cannot be used although it is connected. */
   problem?: string;
+  /** Its owner lets projects run a Docker daemon there; see runner/daemon.mjs. */
+  docker: boolean;
   /** Takes what the computer sent. Resolves once it can take more. */
   receive(frames: Frame[]): Promise<void>;
   close(): void;
@@ -37,11 +39,12 @@ const hub = (shared.plenumRunners ??= { links: new Map(), sockets: new Map(), wa
 const accepts = new Map<string, (socket: Socket) => void>();
 
 export const connected = () => [...hub.links].filter(([, link]) => !link.problem).map(([id]) => id);
+export const allowsDocker = (runnerId: string) => Boolean(hub.links.get(runnerId)?.docker);
 export const linkOf = (runnerId: string) => hub.links.get(runnerId);
 export const disconnect = (runnerId: string) => hub.links.get(runnerId)?.close();
 
 /** A new connection from the computer: the body to answer it with. It replaces an older one. */
-export function connect(runnerId: string, hello: { image: string; version: string }) {
+export function connect(runnerId: string, hello: { image: string; version: string }, docker = false) {
   disconnect(runnerId);
   const session = randomUUID();
   const sockets = new Map<number, Socket>();
@@ -71,6 +74,7 @@ export function connect(runnerId: string, hello: { image: string; version: strin
   };
   const link: Link = {
     session,
+    docker,
     async receive(frames) {
       seen = Date.now();
       for (const frame of frames) {

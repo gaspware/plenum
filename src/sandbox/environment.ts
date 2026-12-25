@@ -16,15 +16,25 @@ const SERVICE_LABEL = "plenum.service";
 const SERVICE_MEMORY = 512 * 1024 * 1024;
 const TOOLS = "/opt/plenum/bin";
 
-export type Environment = { image: string | null; services: ServiceId[] };
+export type Environment = {
+  image: string | null;
+  services: ServiceId[];
+  /** The computer that is to run a Docker daemon for the sandbox, if the project wants one. */
+  dockerOn: string | null;
+};
 
 export async function environmentOf(checkout: string): Promise<Environment> {
   // Sandbox tests run without a database.
-  if (!process.env.DATABASE_URL) return { image: null, services: [] };
-  const [project] = await getDb().select({ image: projects.sandboxImage, services: projects.services }).from(projects)
+  if (!process.env.DATABASE_URL) return { image: null, services: [], dockerOn: null };
+  const [project] = await getDb().select({ image: projects.sandboxImage, services: projects.services, docker: projects.docker, runnerId: projects.runnerId })
+    .from(projects)
     .where(or(eq(projects.id, checkout), sql`${projects.id} in (select ${workspaces.projectId} from ${workspaces} where ${workspaces.id} = ${checkout})`))
     .limit(1);
-  return { image: project?.image ?? null, services: (project?.services ?? []).filter(isServiceId) };
+  return {
+    image: project?.image ?? null,
+    services: (project?.services ?? []).filter(isServiceId),
+    dockerOn: project?.docker ? project.runnerId : null,
+  };
 }
 
 export const serviceNames = (service: ServiceId, checkout: string) => ({

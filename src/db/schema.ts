@@ -229,6 +229,8 @@ export const projects = pgTable("projects", {
   devSetup: jsonb().$type<DevSetup>(),
   /** The sandbox's Docker image. Null for Plenum's own. */
   sandboxImage: text(),
+  /** A Docker daemon beside the sandbox. Only on the owner's own computer. */
+  docker: boolean().notNull().default(false),
   /** Databases and the like that run beside the sandbox. */
   services: jsonb().$type<ServiceId[]>().notNull().default([]),
   /** Containers have no direct internet, and a new website waits for the owner's approval. */

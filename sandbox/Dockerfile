@@ -11,6 +11,9 @@ RUN apt-get update \
   && docker-php-ext-install -j"$(nproc)" bcmath exif gd intl mysqli pcntl pdo_mysql pdo_pgsql pgsql redis zip \
   && rm -rf /usr/local/include/php /usr/local/php /usr/local/bin/phpdbg /usr/local/bin/php-cgi
 
+# The Docker client, for projects with Docker turned on. The daemon runs beside the sandbox.
+FROM docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker
+
 FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 # The second half of the list is what PHP loads, and clients for the services a project can add.
 RUN apt-get update \
@@ -25,6 +28,8 @@ COPY --from=php /usr/local/bin/php /usr/local/bin/
 COPY --from=php /usr/local/lib/php /usr/local/lib/php
 COPY --from=php /usr/local/etc/php /usr/local/etc/php
 COPY --from=composer:2.9@sha256:b09bccd91a78fe8a9ab4b33d707b862e8fe54fec17782e32683ad2a69c46867d /usr/bin/composer /usr/local/bin/composer
+COPY --from=docker /usr/local/bin/docker /usr/local/bin/
+COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
 # A project with its own image takes Plenum's tools from here, so ripgrep is among them.
 RUN cp /usr/bin/rg /usr/local/bin/rg
 COPY fsop.mjs browser.mjs claude-chat.mjs /usr/local/lib/plenum/

@@ -3,6 +3,8 @@ import { createServer, request } from "node:http";
 import { connect as dial, type AddressInfo } from "node:net";
 import { afterAll, describe, expect, it } from "vitest";
 
+import { admit } from "../../../docker-proxy/proxy.mjs";
+import { daemons } from "../../../runner/daemon.mjs";
 import { narrow } from "../../../runner/runner.mjs";
 import { connect, dockerHostOf, type Frame } from "./hub";
 
@@ -21,6 +23,32 @@ describe("narrow", () => {
     const git = JSON.parse(narrow("POST", "/containers/create?name=x", JSON.stringify({ HostConfig: { Memory: 1 } }))!);
     expect(git.HostConfig.NetworkMode).toMatch(/^plenum-net-/);
     expect(narrow("POST", "/containers/create?name=x", JSON.stringify({ HostConfig: { Memory: 0 } }))).toBeNull();
+  });
+});
+
+describe("docker beside the sandbox", () => {
+  const checkout = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+  it("is asked for only where the computer's owner allows it", () => {
+    const body = JSON.stringify({ Labels: { "plenum.docker": "1" }, HostConfig: { Memory: 1, NetworkMode: "n" } });
+    expect(narrow("POST", "/containers/create?name=x", body)).toBeNull();
+    expect(narrow("POST", "/containers/create?name=x", body, true)).not.toBeNull();
+  });
+
+  it("starts only for a sandbox that asks, and is outside what the server can name", async () => {
+    const calls: string[] = [];
+    let labels: Record<string, string> = {};
+    const beside = daemons(async (method: string, path: string) => {
+      calls.push(`${method} ${path}`);
+      if (path === `/containers/plenum-sandbox-${checkout}/json`) return { status: 200, json: { Config: { Labels: labels }, HostConfig: { NetworkMode: "n" } } };
+      return { status: 200, json: { State: { Health: { Status: "healthy" } } } };
+    }, { memoryBytes: 1 });
+    await beside.follow("POST", `/containers/plenum-sandbox-${checkout}/start`);
+    expect(calls).toHaveLength(1);
+    labels = { "plenum.docker": "1" };
+    await beside.follow("POST", `/containers/plenum-sandbox-${checkout}/start`);
+    expect(calls).toContain(`POST /containers/plenumdind_${checkout}/start`);
+    expect(await admit("POST", `/containers/plenumdind_${checkout}/exec`, JSON.stringify({ Cmd: ["id"] }))).toBeNull();
   });
 });
 

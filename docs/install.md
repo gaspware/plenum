@@ -98,6 +98,29 @@ step 5 run `docker compose up -d --no-build --wait`. They do not include Claude 
 - **Settings > Sign-in and security** adds passkeys and two-factor codes. Passkeys are tied to the domain in `APP_URL`.
 - The owner of an email account has no reset link, so add a passkey or a connected account as a second way in.
 
+## Docker in a project, and developing Plenum in Plenum
+
+A project that runs on your own computer (**Settings > Your computers**) can have a Docker daemon of its own, for `docker`,
+`docker build` and `docker compose`. It is never offered on the Plenum server.
+
+1. Start the runner with `-e PLENUM_ALLOW_DOCKER=1`. `PLENUM_DOCKER_MEMORY_MB` (default 4096) limits each daemon.
+2. In the project's settings, set **Runs on** to that computer, then tick **Docker** under **Image and services**.
+
+**Risk:** the daemon is a privileged container. Anything the project runs, including an agent following instructions
+planted in an issue or a web page, can take control of that computer, and so can the Plenum server. With Docker Desktop
+that is first its virtual machine, which can read the folders you share with it. Use a computer or virtual machine you
+can afford to lose, and only code you trust. Members of a shared project cannot run tasks while Docker is on.
+
+Ports that containers publish are on the host `docker`, not `localhost`, so the Preview tab does not show them.
+`docker run -v /workspace/...` works. A project with an image of its own has `docker` but not `compose` or `buildx`.
+
+For a `gaspware/plenum` project:
+
+- Lint, type check and tests (`npm ci && npm run lint && npm run typecheck && npm test`) need no Docker.
+- For a live preview, add the PostgreSQL service and set `APP_ENCRYPTION_KEY` under **Variables**, then `npm run dev`.
+- With Docker on, `docker build -t plenum-sandbox sandbox` lets that development copy start its own sandboxes, and
+  `SANDBOX_IT=1 npx vitest run src/sandbox/terminal.test.ts` runs the Docker tests.
+
 ## Upgrade
 
 1. In **Settings > Database backups**, make a backup and download it. Note the version or commit you run (`git rev-parse HEAD`).

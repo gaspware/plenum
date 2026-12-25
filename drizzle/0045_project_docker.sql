@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "docker" boolean DEFAULT false NOT NULL;

@@ -187,7 +187,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       {!claude && <McpServers projectId={project.id} initial={await listServers(db, project.id)} />}
       {placement && <Computer projectId={project.id} current={project.runnerId} computers={computers} />}
-      <Environment projectId={project.id} image={project.sandboxImage} services={project.services} />
+      <Environment projectId={project.id} image={project.sandboxImage} services={project.services} docker={project.runnerId ? project.docker : null} />
       <DevEnvironment projectId={project.id} initial={project.devSetup} />
       <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />
       <SftpDeploy projectId={project.id} tasks={await listConversations(db, project.id)} />

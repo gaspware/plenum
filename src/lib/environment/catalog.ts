@@ -68,3 +68,8 @@ export function serviceNote(services: ServiceId[]) {
   return `This project has ${services.map((id) => SERVICES[id].label).join(", ")} running beside the sandbox, ` +
     `for development only. The connection details are in the environment (${serviceEnv(services).map((v) => v.split("=")[0]).join(", ")}).`;
 }
+
+export const DOCKER_ENV = ["DOCKER_HOST=tcp://docker:2375"];
+
+export const DOCKER_NOTE = "A Docker daemon of this project's own runs beside the sandbox, and `docker` and `docker compose` use it. " +
+  "Published ports are on the host `docker`, not on localhost. Bind mounts of paths under /workspace work.";

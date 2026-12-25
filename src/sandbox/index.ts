@@ -15,7 +15,8 @@ import * as sandboxUse from "./limit";
 import { createNetwork, removeNetwork } from "./egress";
 import { dockerFor, machines, RunnerError } from "./placement";
 import { withWriteLock } from "./lock";
-import { serviceEnv } from "@/lib/environment/catalog";
+import { DOCKER_ENV, serviceEnv } from "@/lib/environment/catalog";
+import { allowsDocker } from "@/lib/runners/hub";
 import { PathError, WORKSPACE, workspacePath } from "./paths";
 import { TREE_OPS } from "./tree-ops";
 
@@ -254,7 +255,10 @@ export class Sandboxes {
     const Labels = { "plenum.project": projectId };
     await docker.call("POST", "/volumes/create", { Name: names.volume, Labels });
     const network = await createNetwork(docker, names, projectId, Labels);
-    const { image, services } = await environmentOf(projectId);
+    const { image, services, dockerOn } = await environmentOf(projectId);
+    if (dockerOn && !allowsDocker(dockerOn)) {
+      throw new RunnerError("This project needs Docker: start the runner on its computer with PLENUM_ALLOW_DOCKER=1.");
+    }
     await startServices(docker, projectId, names.network, services, (net, mounts, memory) =>
       hostConfig(net, mounts, memory, this.config.nanoCpus));
     const exists = image && (await docker.call<{ Id?: string }>("GET", `/containers/${names.container}/json`, undefined, [404]))?.Id;
@@ -264,7 +268,7 @@ export class Sandboxes {
           { workspace: names.volume, seed: `plenum-seed-${projectId}`, network: names.network },
           (net, mounts, memory) => hostConfig(net, mounts, memory, this.config.nanoCpus))
         : undefined;
-      const env = [...(own?.env ?? []), ...(network ?? []), ...serviceEnv(services)];
+      const env = [...(own?.env ?? []), ...(network ?? []), ...serviceEnv(services), ...(dockerOn ? DOCKER_ENV : [])];
       await docker.call(
         "POST",
         `/containers/create?name=${names.container}`,
@@ -273,7 +277,8 @@ export class Sandboxes {
           Cmd: ["sleep", "infinity"],
           User: "node",
           WorkingDir: WORKSPACE,
-          Labels,
+          // The label asks the runner for the daemon.
+          Labels: dockerOn ? { ...Labels, "plenum.docker": "1" } : Labels,
           Env: env.length ? env : undefined,
           ...own?.config,
           HostConfig: hostConfig(
