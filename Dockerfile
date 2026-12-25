@@ -27,3 +27,5 @@ USER node
 EXPOSE 3000 3001
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s CMD wget -qO /dev/null http://127.0.0.1:3000/api/health || exit 1
 CMD ["node", "server.js"]
+# Lets automatic cleanup remove old builds of Plenum's images, and no one else's.
+LABEL plenum.image=1

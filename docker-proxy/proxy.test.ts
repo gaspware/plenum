@@ -54,6 +54,8 @@ describe("docker proxy", () => {
     expect(await allowed("POST", "/volumes/create", { Name: names.volume, Labels: { a: "b" } })).toBe(true);
     expect(await allowed("DELETE", `/containers/${names.container}?force=true`)).toBe(true);
     expect(await allowed("POST", "/images/create?fromImage=postgres&tag=17")).toBe(true);
+    const dangling = encodeURIComponent(JSON.stringify({ dangling: ["true"], label: ["plenum.image=1"] }));
+    expect(await allowed("POST", `/images/prune?filters=${dangling}`)).toBe(true);
     expect(sandboxConfig({}).dockerHost).toBe("tcp://socket-proxy:2375");
   });
 
@@ -79,6 +81,8 @@ describe("docker proxy", () => {
     expect(await allowed("GET", `/containers/${names.container}/../plenum-web-1/json`)).toBe(false);
     expect(await allowed("POST", "/images/create?fromSrc=http://example.com/a.tar")).toBe(false);
     expect(await allowed("POST", "/build")).toBe(false);
+    expect(await allowed("POST", "/images/prune")).toBe(false);
+    expect(await allowed("POST", `/images/prune?filters=${encodeURIComponent('{"dangling":["true"]}')}`)).toBe(false);
     const connect = JSON.stringify({ Container: "a".repeat(64) });
     expect(await admit("POST", `/networks/${names.network}/connect`, connect, async () => false)).toBeNull();
   });

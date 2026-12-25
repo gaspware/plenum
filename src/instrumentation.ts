@@ -20,5 +20,9 @@ export async function register() {
     startIdleStop();
     const { startBackupSchedule } = await import("./lib/backups/jobs");
     startBackupSchedule();
+    const { startSelfCheck } = await import("./lib/server/selfcheck");
+    startSelfCheck();
+    const { startCleanup } = await import("./lib/server/cleanup");
+    startCleanup();
   }
 }

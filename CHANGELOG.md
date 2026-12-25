@@ -4,6 +4,8 @@
 
 - **Automatic model choice** (project settings, off by default): simple tasks go to a cheaper model you allow, and move up to the agent's own model if it fails.
 - **Rules from your corrections**: after you undo, discard or dismiss something, Plenum may suggest a project rule. It is added only if you accept it.
+- **Self-check after an update** (Server page): sign-in setup, sandbox, preview and GitHub are checked once, with an alert if one fails.
+- **Automatic cleanup** when disk space runs low (5 GB by default), with a log. Running work and unpushed work are kept. Redeploy the Docker proxy too.
 - **Search everything** (the magnifier, or Ctrl/⌘+Shift+K): chats, plans, tasks and files across all your projects. Files are found as the last run left them.
 - **Fixes from the 1.2.0 review:** a hostile web page could stall the server when an agent read it; after an upgrade, stopped sandboxes now move to the new image; settings tabs wrap instead of hiding.
 - **One-command install** on a Linux server: `install.sh` sets up Docker, secrets, HTTPS and the sandbox firewall from the published images. Run it again to upgrade.
