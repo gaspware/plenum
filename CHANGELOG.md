@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `/playtest`: an agent plays a web, desktop or Godot game and reports crashes, slow spots and dead ends.
+- `GAMES=1` adds a window view for desktop programs and games to the Preview tab, and Godot (needs the rebuilt sandbox image).
 - **Releases** (repository tab): suggests the version and notes, updates the changelog and version number, then tags and publishes.
 - **Deploy by SFTP** (project settings) uploads a folder to ordinary web hosting, after you review the file list and confirm the server's key.
 - An **Assets** tab shows a project's images, sounds and 3D models, and replaces them.

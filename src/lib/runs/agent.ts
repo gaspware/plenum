@@ -23,6 +23,7 @@ import { capSummary, headTail } from "@/lib/agents/truncate";
 import { visionOf } from "@/lib/agents/vision";
 import { assetSources, generateAsset } from "@/lib/assets/generate";
 import { browse, type Screenshot } from "@/lib/browser";
+import { play } from "@/lib/games/play";
 import type { McpRun } from "@/lib/mcp";
 import { REMEMBER, remember } from "@/lib/memory";
 import { mayReach } from "@/lib/network/policy";
@@ -325,8 +326,8 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         else if (toolName === "remember" && tools.remember) {
           saved = await remember(db, projectId, name, input, context.saves);
           output = "Saved.";
-        } else if (toolName === "browser" && tools.browser) {
-          const result = await browse(
+        } else if ((toolName === "browser" || toolName === "game") && tools[toolName]) {
+          const result = await (toolName === "game" ? play : browse)(
             { db, sandbox: context.sandbox, projectId, workspace: context.workspace, signal, secrets }, input,
           );
           output = `${result.summary}\n${result.view}`;

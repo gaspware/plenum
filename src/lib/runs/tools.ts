@@ -48,6 +48,19 @@ const DEFINITIONS = {
     },
     ["action"],
   ),
+  game: define(
+    "Play a game. \"start\" launches it: target \"web\" opens a page (url, command, port as for browser), target " +
+      "\"window\" runs a desktop program on a virtual screen (command). \"keys\" holds keys together for ms, " +
+      "\"click\" clicks at x,y on the 1024x640 screen, \"look\" waits for ms. Every action returns a screenshot " +
+      "and the program's errors. Give the same target every time.",
+    {
+      action: { type: "string", enum: ["start", "look", "click", "keys"] },
+      target: { type: "string", enum: ["web", "window"] },
+      command: string, url: string, port: integer, x: integer, y: integer, ms: integer,
+      keys: { type: "array", items: string, description: "Up, Down, Left, Right, Space, Enter, Escape, Tab, Shift, Control, a to z, 0 to 9." },
+    },
+    ["action", "target"],
+  ),
   generate_image: define(
     "Make a picture with an image model and save it in the repository, as .png, .jpg or .webp. Each one costs money.",
     {
@@ -122,7 +135,10 @@ export function toolSet(
   if (mode === "implement") return Object.fromEntries(TOOLS[slot].map((name) => [name, DEFINITIONS[name]]));
   if (!subagents(mode).includes(slot)) return {};
   const command: CommandSpec = COMMANDS[mode];
-  if (slot === "reviewer" && command.runs) return Object.fromEntries(TOOLS.reviewer.map((name) => [name, DEFINITIONS[name]]));
+  if (slot === "reviewer" && command.runs) {
+    const names: ToolName[] = command.plays ? [...TOOLS.reviewer, "game"] : TOOLS.reviewer;
+    return Object.fromEntries(names.map((name) => [name, DEFINITIONS[name]]));
+  }
   return Object.fromEntries(READ_TOOLS.map((name) => [name, DEFINITIONS[name]]));
 }
 

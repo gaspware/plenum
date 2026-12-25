@@ -31,7 +31,7 @@ export type BrowserResult = {
   shot?: Screenshot;
 };
 
-type Context = {
+export type BrowserContext = {
   db: Db;
   sandbox: Workspace;
   projectId: string;
@@ -42,14 +42,15 @@ type Context = {
 
 const ACTIONS = ["open", "click", "type", "press", "scroll", "read", "screenshot"];
 
-export async function browse(context: Context, input: unknown): Promise<BrowserResult> {
+/** `game` allows the playtest's actions, whose input lib/games has checked. */
+export async function browse(context: BrowserContext, input: unknown, game = false): Promise<BrowserResult> {
   const { sandbox, workspace, signal, secrets } = context;
   const args = (input ?? {}) as Record<string, unknown>;
   const action = String(args.action);
-  if (!ACTIONS.includes(action)) throw new Error(`"action" must be one of ${ACTIONS.join(", ")}`);
+  if (!ACTIONS.includes(action) && !(game && ["point", "hold", "look"].includes(action))) throw new Error(`"action" must be one of ${ACTIONS.join(", ")}`);
   signal.throwIfAborted();
   const request: Record<string, unknown> = { action };
-  for (const key of ["ref", "text", "key", "direction", "screen"]) request[key] = args[key];
+  for (const key of ["ref", "text", "key", "direction", "screen", ...(game ? ["x", "y", "keys", "ms"] : [])]) request[key] = args[key];
   if ((action === "click" || action === "type") && !Number.isInteger(args.ref)) {
     throw new Error('"ref" must be the number of an element on the page');
   }
@@ -84,7 +85,7 @@ export async function browse(context: Context, input: unknown): Promise<BrowserR
 }
 
 /** A sandbox made before the image had a browser is recreated once. The files in the workspace stay. */
-async function ensureBrowser({ sandbox, workspace, signal }: Context) {
+async function ensureBrowser({ sandbox, workspace, signal }: BrowserContext) {
   const present = async () => (await sandbox.exec(workspace, ["test", "-f", BROWSER], { signal })).exitCode === 0;
   if (await present()) return;
   await sandbox.upgrade?.(workspace);
@@ -92,7 +93,7 @@ async function ensureBrowser({ sandbox, workspace, signal }: Context) {
 }
 
 /** The address to open, after starting the app if nothing answers on its port. */
-async function serve({ db, sandbox, projectId, workspace, signal, secrets }: Context, args: Record<string, unknown>) {
+async function serve({ db, sandbox, projectId, workspace, signal, secrets }: BrowserContext, args: Record<string, unknown>) {
   const [project] = await db.select({ command: projects.previewCommand, port: projects.previewPort }).from(projects)
     .where(eq(projects.id, projectId));
   const path = typeof args.url === "string" && args.url ? args.url : "/";
