@@ -1,6 +1,6 @@
 "use client";
 
-import { Brain, CalendarClock, FileCode, type LucideIcon, Menu, Settings } from "lucide-react";
+import { Brain, Bug, CalendarClock, FileCode, type LucideIcon, Menu, Settings } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -276,6 +276,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
           <ThemeToggle label="Theme" />
           {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/schedules`} icon={CalendarClock}>Schedules</HeaderLink>}
           {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/settings#memory`} icon={Brain}>Memory</HeaderLink>}
+          {!vibe && owner && <HeaderLink href={`/projects/${projectId}/reports`} icon={Bug}>Reports</HeaderLink>}
           {owner && <HeaderLink href={`/projects/${projectId}/settings`} icon={Settings}>Settings</HeaderLink>}
         </div>
       </header>

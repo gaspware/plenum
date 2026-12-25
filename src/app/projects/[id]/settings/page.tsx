@@ -69,10 +69,10 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
     <Page title={`${project.repository} settings`} back={{ href: `/projects/${project.id}`, label: "Back to project" }}>
       <Tabs
         label="Project settings sections"
-        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#network", "Network"], ["#sharing", "Sharing"]] : [
+        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#network", "Network"], ["#sharing", "Sharing"], [`/projects/${project.id}/reports`, "Reports →"]] : [
           ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
           ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sharing", "Sharing"],
-          [`/projects/${project.id}/schedules`, "Schedules →"],
+          [`/projects/${project.id}/schedules`, "Schedules →"], [`/projects/${project.id}/reports`, "Reports →"],
         ]}
       />
       {justSaved !== undefined && <p role="status" className="rounded-md border p-3 text-sm">Settings saved.</p>}
