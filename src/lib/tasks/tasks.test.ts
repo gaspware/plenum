@@ -96,6 +96,8 @@ describe("parallel tasks", () => {
     expect(next.conversationId).toBe(third);
     expect((await running()).map((t) => t.title).sort()).toEqual(["three", "two"]);
 
+    // Stopped only once both have a checkout, or a stop could miss the one still starting.
+    await vi.waitFor(() => expect(cloned).toHaveLength(2));
     const other = cloned.map((c) => c.projectId);
     for (const workspace of other) stopRun(workspace);
     await Promise.all([second.done, next.done]);

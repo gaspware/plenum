@@ -69,7 +69,7 @@ function RepositoryPublish({ projectId, scope, active, ready, vibe, repo }: Prop
 
   const fail = useCallback((text: string) => setNotice({ text, failed: true }), []);
 
-  const request = useCallback(async <T,>(path: "github" | "changes", method: string, payload: object): Promise<T | null> => {
+  const request = useCallback(async <T,>(path: "github" | "changes" | "quality", method: string, payload: object): Promise<T | null> => {
     const response = await fetch(inRepo(scoped(`/api/projects/${projectId}/${path}`, scope), repo), {
       method, headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
     }).catch(() => null);
@@ -143,6 +143,16 @@ function RepositoryPublish({ projectId, scope, active, ready, vibe, repo }: Prop
     setBody(written.body);
   });
 
+  /** Runs the project's checks, when it has any, and writes them into the description. */
+  async function check(number: number, done = "") {
+    setDoing("Running quality checks…");
+    const made = await request<{ text?: string }>("quality", "POST", { number });
+    if (!made) return;
+    const none = done || "No checks are turned on. Choose them in the project settings.";
+    setNotice({ text: made.text ? `${done} The check results are in the pull request description.`.trim() : none });
+    if (made.text) await loadPull(number);
+  }
+
   /** Commit, push and open a pull request, from wherever the work is. */
   async function ship(action: "ship" | "push" | "open") {
     const steps = [
@@ -172,8 +182,10 @@ function RepositoryPublish({ projectId, scope, active, ready, vibe, repo }: Prop
       }
       setTitle("");
       setBody("");
-      await load();
-      setNotice({ text: opensPullRequest ? "Done. The pull request is open." : "Pushed." });
+      const latest = await load();
+      const done = opensPullRequest ? "Done. The pull request is open." : "Pushed.";
+      setNotice({ text: done });
+      if (!repo && latest?.pullRequest?.state === "open") await check(latest.pullRequest.number, done);
     });
   }
 
@@ -349,6 +361,11 @@ function RepositoryPublish({ projectId, scope, active, ready, vibe, repo }: Prop
           </section>
           {notice && (
             <p role="status" className={cn("text-sm whitespace-pre-wrap", notice.failed && "text-destructive")}>{notice.text}</p>
+          )}
+          {openNumber && !vibe && (
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void act("Running quality checks…", () => check(openNumber))}>
+              Run quality checks
+            </Button>
           )}
           {status.behind > 0 && !status.merging && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">

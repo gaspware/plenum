@@ -11,10 +11,12 @@ import type * as github_ from "@/lib/github-hub";
 import { planRelease, publishRelease } from "@/lib/release";
 import { releaseForge } from "@/lib/release/forges";
 import { findConversation } from "@/lib/runs/engine";
-import { ownProject } from "@/lib/runs/own-project";
+import { ownCheckout, ownProject } from "@/lib/runs/own-project";
 import { listAlerts } from "@/lib/security/alerts";
 import { overall } from "@/lib/ui/hub";
 import { checkoutOf } from "@/lib/workspaces";
+import { Sandboxes } from "@/sandbox";
+import { readOutput } from "@/sandbox/outputs";
 
 type Context = RouteContext<"/api/projects/[id]/hub">;
 type Own = NonNullable<Awaited<ReturnType<typeof ownProject>>>;
@@ -58,6 +60,25 @@ function plain(message: string, forge: string) {
   }
   if (/head branch was modified/i.test(reason)) return "New commits arrived. Refresh, look at them, then merge.";
   return `${forge} refused: ${reason}`;
+}
+
+const MAX_ASSETS = 200 * 1024 * 1024;
+
+/** The chosen outputs of the task's checkout, or null when they cannot all be sent. */
+async function builtFiles(id: string, request: Request, paths: string[]) {
+  const own = await ownCheckout(id, request);
+  if (!own) return null;
+  const sandbox = new Sandboxes();
+  await sandbox.ensure(own.project.workspace);
+  const files: { name: string; data: Buffer }[] = [];
+  let left = MAX_ASSETS;
+  for (const path of paths) {
+    const file = await readOutput(sandbox, own.project.workspace, path, left);
+    if (!file || files.some((f) => f.name === file.name)) return null;
+    left -= file.data.length;
+    files.push(file);
+  }
+  return files;
 }
 
 export function GET(request: Request, context: Context) {
@@ -111,6 +132,7 @@ export function GET(request: Request, context: Context) {
 
 export function POST(request: Request, context: Context) {
   return handle(context, async (own, hub, hubs) => {
+    const id = own.project.id;
     const body = await request.json().catch(() => null);
     const action = body?.action;
     const number = body?.number;
@@ -124,8 +146,14 @@ export function POST(request: Request, context: Context) {
     if (action === "release") {
       const { branch, head, version, tag, prerelease, updateFiles, confirmed } = body;
       if (confirmed !== true || ![branch, head, version, tag].every((v) => typeof v === "string" && v.length <= 255)) return invalid();
+      const paths: unknown = body.assets ?? [];
+      if (!names(paths) || paths.length > 20) return invalid();
+      // Read before anything is made, so that a missing file stops the release.
+      const assets = paths.length ? await builtFiles(id, request, paths) : [];
+      if (!assets) return new Response("A file is gone, too large, or two have the same name.", { status: 409 });
       const made = await publishRelease(releaseForge(own.project.forge, hub), {
         branch, head, version, tag, notes: text, prerelease: prerelease === true, updateFiles: updateFiles === true,
+        assets,
       });
       await recordAudit(own.db, own.project, "release", tag);
       return Response.json(made);
