@@ -825,6 +825,50 @@ export const inboxDismissed = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.key] })],
 );
 
+/**
+ * Lets an app send reports to a project. The key sits in the app's own code, so it is not a secret that
+ * is kept: it can only add reports, and the owner can revoke it. See lib/reports.
+ */
+export const reportKeys = pgTable(
+  "report_keys",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    key: text().notNull().unique(),
+    /** The owner's permission to start a run that proposes a fix for a new error, without being asked. */
+    autoFix: boolean().notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.projectId)],
+);
+
+/** One group of like reports. Everything in it was sent by strangers, as far as Plenum knows. */
+export const reports = pgTable(
+  "reports",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    keyId: uuid().references(() => reportKeys.id, { onDelete: "set null" }),
+    kind: text().$type<"bug" | "error">().notNull(),
+    fingerprint: text().notNull(),
+    message: text().notNull(),
+    stack: text().notNull().default(""),
+    url: text().notNull().default(""),
+    logs: text().notNull().default(""),
+    /** Base64 of a PNG or JPEG. */
+    screenshot: text(),
+    count: integer().notNull().default(1),
+    status: text().$type<"new" | "sent" | "dismissed">().notNull().default("new"),
+    conversationId: uuid().references(() => conversations.id, { onDelete: "set null" }),
+    /** When a run started by itself, for the daily limit. */
+    autoRunAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    lastSeenAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique().on(t.projectId, t.fingerprint), index().on(t.projectId, t.lastSeenAt)],
+);
+
 /** Instructions and variables that apply to all of a user's projects. See lib/account-rules. */
 export const accountInstructions = pgTable("account_instructions", {
   userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),

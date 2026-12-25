@@ -57,6 +57,8 @@ export type RunDeps = {
   quiet?: boolean;
   /** Nobody started this from a page, so a local model that is not there fails the run instead of pausing it. */
   unattended?: boolean;
+  /** The message was written by a stranger, as a report is: no web or external tools, no file mentions. */
+  untrusted?: boolean;
 };
 
 export class RunActiveError extends Error {
@@ -200,7 +202,7 @@ export async function startRun(
       db, sandbox, client, projectId, workspace, userId, mode, settings: project.instructions,
       runId: run.id, conversationId: conversation.id, signal: controller.signal, saves: { count: 0 },
       steer: () => steer(context), steered: [], delivered: 0, team: newTeam(), planId: input.planId,
-      unattended: deps.unattended ?? deps.quiet, model: conversation.model ?? undefined,
+      unattended: deps.unattended ?? deps.quiet, untrusted: deps.untrusted, model: conversation.model ?? undefined,
       environment: serviceNote(project.services),
     };
     const attached = [
@@ -254,7 +256,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     if (await compactHistory(db, conversationId, summarizer, context.client)) {
       await emit(db, conversationId, { type: "notice", text: "Older messages were summarized to save tokens." });
     }
-    const text = message + await mentionNote(sandbox, workspace, message);
+    const text = message + (context.untrusted ? "" : await mentionNote(sandbox, workspace, message));
     const content = context.images
       ? [{ type: "text" as const, text }, ...context.images.map(imageReference)]
       : text;
@@ -270,7 +272,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     ].filter(Boolean).join("\n\n") || undefined;
     context.skills = await loadSkills(db, sandbox, workspace, userId);
     context.customAgents = await listCustomAgents(db, userId);
-    context.mcp = await openMcp(db, projectId);
+    if (!context.untrusted) context.mcp = await openMcp(db, projectId);
     await runLead(context, await loadHistory(db, conversationId));
     signal.throwIfAborted();
     await after?.(signal);
