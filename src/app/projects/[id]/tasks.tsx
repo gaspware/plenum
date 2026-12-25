@@ -39,6 +39,7 @@ export function useTasks(projectId: string, initial: Task[]) {
 const STATE = {
   running: { dot: "bg-green-500 animate-pulse", label: "running" },
   waiting: { dot: "bg-amber-500", label: "waiting for its turn" },
+  failed: { dot: "bg-destructive", label: "failed" },
   idle: { dot: "bg-muted-foreground/40", label: "idle" },
 };
 

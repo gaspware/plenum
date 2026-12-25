@@ -32,8 +32,10 @@ export async function POST(request: Request) {
     kind: newProjectKind(form.get("kind")),
   };
   const chat = text(form, "chat");
+  let created: string;
   try {
     const project = await createProject(withForge({ db: getDb(), github, app: githubApp }, forge, user.id), user.id, input);
+    created = project.id;
     addHook(getDb(), project);
     void runSetup(getDb(), project.id);
     if (chat) {
@@ -51,5 +53,5 @@ export async function POST(request: Request) {
     }
     return NextResponse.redirect(appUrl(`/projects/new?forge=${forge}&error=${code}`), 303);
   }
-  return NextResponse.redirect(appUrl("/"), 303);
+  return NextResponse.redirect(appUrl(`/projects/${created}`), 303);
 }

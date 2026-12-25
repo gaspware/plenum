@@ -727,7 +727,7 @@ function Entry({ event, files }: { event: StoredEvent; files?: FileLinks }) {
         </li>
       );
     case "notice":
-      return <li role="status" className="text-sm italic">{event.text}</li>;
+      return <li role="status" className={event.failed ? "text-destructive text-sm" : "text-sm italic"}>{event.text}</li>;
     case "status":
       return event.status === "stopped" ? <li className="text-sm italic">Stopped.</li> : null;
     case "undo":

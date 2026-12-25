@@ -66,7 +66,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
           </p>
         )}
         <Tabs
-          label="Sections"
+          label="Sections" sticky
           links={[["#models", "Models"], ["#account", "Account"], ["#connections", "Connections"], ["#agents", "Prompts and agents"], ["#alerts", "Alerts"]]}
         />
         <div id="models" className="scroll-mt-20 space-y-3">

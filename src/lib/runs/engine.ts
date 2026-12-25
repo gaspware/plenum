@@ -311,7 +311,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
       const known = [BudgetError, ChangesError, LocalUnavailableError, MissingKeyError, ProviderError].some((type) => error instanceof type);
       const { scrub } = await projectEnv(db, projectId);
       const reason = redact(scrub(error instanceof Error ? error.message : String(error)));
-      await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}` });
+      await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}`, failed: true });
     }
   }
   await context.mcp?.close();

@@ -25,7 +25,7 @@ export type RunEvent =
   | ({ type: "text"; text: string } & Speaker)
   | ({ type: "tool"; tool: string; input: string } & Speaker)
   | ({ type: "tool_result"; ok: boolean; output: string; snapshot?: string; sources?: string[] } & Speaker)
-  | { type: "notice"; text: string }
+  | { type: "notice"; text: string; failed?: boolean }
   /** What an agent saw in its browser. The image is stored like an attached one. */
   | ({ type: "screenshot"; imageId: string; path: string; screen: "desktop" | "phone"; width: number; height: number } & Speaker)
   /** A file an agent showed the user: chart, table, notebook. */

@@ -80,7 +80,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
     <AppHeader login={user.login} />
     <Page title={`${project.repository} settings`} back={{ href: `/projects/${project.id}`, label: "Back to project" }}>
       <Tabs
-        label="Project settings sections"
+        label="Project settings sections" sticky
         links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#quality", "Checks"], ["#network", "Network"], ["#sharing", "Sharing"], [`/projects/${project.id}/reports`, "Reports →"]] : [
           ["#general", "Agents"], ["#memory", "Memory"], ["#import", "Import"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
           ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#quality", "Checks"], ["#sharing", "Sharing"],
