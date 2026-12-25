@@ -8,8 +8,9 @@ import { cn } from "@/lib/utils";
 import { Alerts, ChecksAndBranches, Issues, Pulls } from "./hub";
 import { useForgeName } from "./forge";
 import { Publish } from "./publish";
+import { Releases } from "./releases";
 
-const SECTIONS = ["This task", "Pull requests", "Issues", "Checks & branches", "Security"] as const;
+const SECTIONS = ["This task", "Pull requests", "Issues", "Checks & branches", "Releases", "Security"] as const;
 
 const POLL_MS = 60_000;
 
@@ -63,6 +64,7 @@ export function GitHubTab(props: ComponentProps<typeof Publish>) {
           {section === "Pull requests" && <Pulls projectId={projectId} scope={scope} />}
           {section === "Security" && <Alerts projectId={projectId} scope={scope} />}
           {section === "Issues" && <Issues projectId={projectId} scope={scope} />}
+          {section === "Releases" && <Releases projectId={projectId} scope={scope} />}
           {section === "Checks & branches" && <ChecksAndBranches projectId={projectId} scope={scope} />}
         </div>
       )}

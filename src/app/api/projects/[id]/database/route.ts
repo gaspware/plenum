@@ -5,6 +5,7 @@ import { QueryError } from "@/lib/database/sql";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
 import { SandboxLimitError } from "@/sandbox/limit";
+import { RunnerError } from "@/sandbox/placement";
 
 type Context = RouteContext<"/api/projects/[id]/database">;
 
@@ -25,7 +26,7 @@ async function answer(request: Request, { params }: Context, task: (checkout: st
     return Response.json((await task(own.project.workspace)) ?? {});
   } catch (error) {
     if (error instanceof QueryError) return new Response(error.message, { status: 400 });
-    if (error instanceof SandboxLimitError) return new Response(error.message, { status: 503 });
+    if (error instanceof SandboxLimitError || error instanceof RunnerError) return new Response(error.message, { status: 503 });
     console.error("Database viewer:", (error as Error).message);
     return new Response("Could not reach the database.", { status: 502 });
   }

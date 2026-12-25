@@ -94,6 +94,7 @@ services:
       args:
         CLAUDE_CODE: ${CLAUDE_CODE:-}
         TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
+        GAMES: ${GAMES:-}
     image: plenum-sandbox:latest
     init: true
     restart: unless-stopped

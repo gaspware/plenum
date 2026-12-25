@@ -1,8 +1,9 @@
 /** Which models' changes are kept, and what each kept change cost. */
-import { count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, notInArray, sql } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { modelUsage, runs, runScores } from "@/db/schema";
+import { ASSET_MODELS } from "@/lib/assets/shared";
 
 export async function scoreRun(db: Db, runId: string, status: "done" | "stopped" | "failed", changed: boolean) {
   await db.insert(runScores).values({ runId, status, changed })
@@ -42,7 +43,7 @@ export async function scorecard(db: Db, userId: string): Promise<Score[]> {
     unpriced: sql<number>`${count()} - count(${modelUsage.costUsd})`.mapWith(Number),
   }).from(modelUsage)
     .innerJoin(runScores, eq(runScores.runId, modelUsage.runId))
-    .where(eq(modelUsage.userId, userId))
+    .where(and(eq(modelUsage.userId, userId), notInArray(modelUsage.model, ASSET_MODELS)))
     .groupBy(runScores.runId, modelUsage.provider, modelUsage.model);
 
   const byRun = new Map<string, typeof rows>();

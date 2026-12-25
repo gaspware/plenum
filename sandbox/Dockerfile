@@ -61,6 +61,22 @@ RUN set -e; agents=" $(echo "$TERMINAL_AGENTS" | tr 'A-Z,' 'a-z ') "; \
     UV_TOOL_DIR=/opt/uv/tools UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_TOOL_BIN_DIR=/usr/local/bin \
       uv tool install --no-cache --python 3.13 mistral-vibe==3.2.9 ;; esac; \
   npm cache clean --force
+# Desktop programs and games, only when the operator asks for them: a virtual screen that the preview
+# shows (noVNC), input and screenshots for the playtest agent, software OpenGL, and Godot.
+COPY --chmod=755 window.sh /usr/local/bin/plenum-window
+ARG GAMES
+RUN set -e; if [ "$GAMES" = "1" ]; then \
+    apt-get update; \
+    apt-get install -y --no-install-recommends --fix-broken; \
+    apt-get install -y --no-install-recommends xvfb xauth x11vnc novnc websockify xdotool imagemagick \
+      libgl1 libgl1-mesa-dri libllvm15 libz3-4 libx11-6 libxcursor1 libxext6 libxi6 libxinerama1 libxrandr2 libxrender1 libfontconfig1; \
+    rm -rf /var/lib/apt/lists/*; \
+    printf '<meta http-equiv="refresh" content="0;url=vnc.html?autoconnect=1&resize=scale">' > /usr/share/novnc/index.html; \
+    curl -fsSL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip; \
+    echo "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  /tmp/godot.zip" | sha256sum -c -; \
+    mkdir /opt/godot; unzip -q /tmp/godot.zip -d /opt/godot; rm /tmp/godot.zip; \
+    ln -s /opt/godot/Godot_v4.8-stable_linux.x86_64 /usr/bin/godot; \
+  fi
 # A new volume copies this ownership.
 RUN mkdir /workspace /home/node/.claude /home/node/.codex /home/node/.vibe /home/node/.opencode /home/node/.copilot \
   && chown node:node /workspace /home/node/.claude /home/node/.codex /home/node/.vibe /home/node/.opencode /home/node/.copilot

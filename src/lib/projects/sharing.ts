@@ -2,7 +2,7 @@
 import { and, asc, eq, ne } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { projectMembers, projects, users } from "@/db/schema";
+import { projectMembers, projects, runners, users } from "@/db/schema";
 import { findOwnProject } from "@/lib/agents/project";
 
 export type MemberRole = "viewer" | "editor";
@@ -21,7 +21,16 @@ export async function findProject(db: Db, id: string, userId: string, need: Proj
   const [row] = await db.select({ project: projects, role: projectMembers.role }).from(projectMembers)
     .innerJoin(projects, eq(projects.id, projectMembers.projectId))
     .where(and(eq(projectMembers.projectId, id), eq(projectMembers.userId, userId)));
-  return row && RANK[row.role] >= RANK[need] ? { ...row.project, role: row.role as ProjectRole } : null;
+  if (!row || RANK[row.role] < RANK[need]) return null;
+  // On the owner's own computer, members only look unless the owner lets them run things there.
+  if (need === "editor" && !(await membersMayRun(db, row.project.runnerId))) return null;
+  return { ...row.project, role: row.role as ProjectRole };
+}
+
+export async function membersMayRun(db: Db, runnerId: string | null) {
+  if (!runnerId) return true;
+  const [runner] = await db.select({ allowed: runners.allowMembers }).from(runners).where(eq(runners.id, runnerId));
+  return Boolean(runner?.allowed);
 }
 
 export function listSharedProjects(db: Db, userId: string) {

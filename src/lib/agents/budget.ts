@@ -100,6 +100,8 @@ export async function usageTotals(db: Db, column: "projectId" | "runId", id: str
 type Call = Target & { projectId: string; runId: string; slot: Slot; inputTokens: number; outputTokens: number;
   /** Who pays when `projectId` is not a project, as for a quick chat. */
   account?: { userId: string; repository: string };
+  /** For what is not billed by the token, such as a generated sound. */
+  fixedCostUsd?: number;
 };
 
 /**
@@ -108,7 +110,7 @@ type Call = Target & { projectId: string; runId: string; slot: Slot; inputTokens
  */
 export async function reserveCall(db: Db, call: Call) {
   return db.transaction(async (tx) => {
-    const { account: payer, ...use } = call;
+    const { account: payer, fixedCostUsd, ...use } = call;
     const [{ userId, repository }] = payer ? [payer] : await tx
       .select({ userId: projects.userId, repository: projects.repository })
       .from(projects).where(eq(projects.id, use.projectId));
@@ -122,7 +124,7 @@ export async function reserveCall(db: Db, call: Call) {
     const [month] = await tx.select(totals).from(modelUsage)
       .where(and(eq(modelUsage.userId, userId), gte(modelUsage.createdAt, monthStart())));
     const tokens = call.inputTokens + call.outputTokens;
-    const costUsd = estimateCost(call, call.inputTokens, call.outputTokens);
+    const costUsd = fixedCostUsd ?? estimateCost(call, call.inputTokens, call.outputTokens);
     const over = (used: typeof run, max: number) => used.inputTokens + used.outputTokens + tokens > max;
 
     if (run.calls >= limits.maxSteps) throw new BudgetError("model step limit");
@@ -163,6 +165,11 @@ export async function settleCall(
   await db.update(modelUsage)
     .set({ inputTokens, outputTokens, costUsd: estimateCost(target, inputTokens, outputTokens, cache) })
     .where(eq(modelUsage.id, id));
+}
+
+/** The same, for a generated file, whose price the caller knows. */
+export async function settleAsset(db: Db, id: string, inputTokens: number, outputTokens: number, costUsd: number) {
+  await db.update(modelUsage).set({ inputTokens, outputTokens, costUsd }).where(eq(modelUsage.id, id));
 }
 
 export async function releaseCall(db: Db, id: string) {

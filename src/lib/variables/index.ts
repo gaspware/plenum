@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
 import { projectVariables } from "@/db/schema";
+import { sharedVariables } from "@/lib/account-rules";
 import { decrypt, encrypt } from "@/lib/crypto";
 
 import { entryError, MAX_VARIABLES, type Entry } from "./rules";
@@ -57,7 +58,9 @@ export async function deleteVariable(db: Db, projectId: string, name: string) {
 
 /** What a run needs: the environment for its commands, and how to keep secrets out of model input. */
 export async function projectEnv(db: Db, projectId: string) {
-  const variables = await load(db, projectId);
+  const own = await load(db, projectId);
+  const names = new Set(own.map((v) => v.name));
+  const variables = [...own, ...(await sharedVariables(db, projectId)).filter((v) => !names.has(v.name))];
   return {
     env: variables.map((v) => `${v.name}=${v.value}`),
     names: variables.map((v) => v.name),

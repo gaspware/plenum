@@ -11,6 +11,8 @@ import { getCredential } from "@/lib/agents/keys";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { isLocalProvider } from "@/lib/local/shared";
 import { listApiTokens } from "@/lib/api-tokens";
+import { listRunners } from "@/lib/runners";
+import { VERSION } from "@/lib/updates";
 import { appUrl } from "@/lib/config";
 
 import { cn } from "@/lib/utils";
@@ -18,13 +20,16 @@ import { AGENTS } from "@/lib/terminal/agents";
 import { enabledAgents } from "@/sandbox/config";
 
 import { ApiTokens } from "./api-tokens";
+import { Computers } from "./computers";
 import { Alerts } from "./alerts";
 import { Chat } from "./chat";
 import { Coolify } from "./coolify";
+import { SoundKey } from "./sound-key";
 import { Forges } from "./forges";
 import { LocalModels } from "./local-models";
 import { Prompts } from "./prompts";
 import { CustomAgents } from "./agents";
+import { SharedRules } from "./rules";
 import { Skills } from "./skills";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +40,7 @@ const SOURCES = { yours: "Your key", instance: "Server key" };
 export default async function AccountSettings({ searchParams }: PageProps<"/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const { check, saved, removed, error, alerts, claude, prompt, skill, agent, connected, failed, chat, coolify } = await searchParams;
+  const { check, saved, removed, error, alerts, claude, prompt, skill, agent, connected, failed, chat, coolify, rules } = await searchParams;
   const providers = await discoverModels(getDb(), user.id, { refresh: check !== undefined });
   const total = countModels(providers);
   const endpoint = await getCredential(getDb(), user.id, "openai-compatible");
@@ -157,13 +162,16 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             <h2 className="font-semibold">Sign-in and security</h2>
             <Button asChild size="sm" variant="outline"><a href="/settings/security">Passwords, passkeys, two-factor</a></Button>
           </Card>
+          <Computers initial={await listRunners(getDb(), user.id)} origin={appUrl("").toString().replace(/\/$/, "")} version={VERSION} />
           <ApiTokens initial={await listApiTokens(getDb(), user.id)} origin={appUrl("").toString().replace(/\/$/, "")} />
         </div>
         <div id="connections" className="scroll-mt-20 space-y-6 empty:hidden">
           <Forges userId={user.id} connected={connected} failed={failed} />
+          <SoundKey userId={user.id} />
           <Coolify userId={user.id} result={typeof coolify === "string" ? coolify : undefined} />
         </div>
         <div id="agents" className="scroll-mt-20 space-y-6">
+          <SharedRules userId={user.id} result={typeof rules === "string" ? rules : undefined} />
           <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />
           <Skills userId={user.id} result={typeof skill === "string" ? skill : undefined} />
           <CustomAgents userId={user.id} result={typeof agent === "string" ? agent : undefined} />

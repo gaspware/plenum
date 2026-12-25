@@ -5,9 +5,9 @@
 import { isServiceId, SERVICES } from "@/lib/environment/catalog";
 import { Sandboxes } from "@/sandbox";
 import { sandboxConfig } from "@/sandbox/config";
-import { Docker } from "@/sandbox/docker";
 import { environmentOf, serviceNames } from "@/sandbox/environment";
 import { withWriteLock } from "@/sandbox/lock";
+import { dockerFor } from "@/sandbox/placement";
 
 import { type Change, changeSql, type Engine, identifier, literal, MAX_CELL, parseCsv, parseXml, QueryError, type Result, shown, type Table, tableName } from "./sql";
 
@@ -84,7 +84,7 @@ async function open(checkout: string, id: string): Promise<Target> {
       // As an argument: an exec's stdin is never closed. A leading backslash would be a command to psql itself.
       if (sql.trimStart().startsWith("\\")) throw new QueryError("Only SQL is run here");
       const exec = { ...command, Cmd: [...command.Cmd, sql] };
-      const result = await new Docker(sandboxConfig().dockerHost).exec(serviceNames(id, checkout).container, exec, {
+      const result = await (await dockerFor(checkout, sandboxConfig())).exec(serviceNames(id, checkout).container, exec, {
         maxOutputBytes: MAX_OUTPUT, signal: AbortSignal.timeout((SECONDS + 10) * 1000),
       });
       check(result);

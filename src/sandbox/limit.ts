@@ -1,9 +1,14 @@
 /** Which running sandboxes may be stopped to save memory. In memory: the app runs as a single instance. */
-type State = { lastUsed: Map<string, number>; uses: Map<string, number> };
+type State = { lastUsed: Map<string, number>; uses: Map<string, number>; signals?: Map<string, AbortSignal> };
 
 // On globalThis: route bundles can each load their own copy of this module.
 const shared = globalThis as { plenumSandboxUse?: State };
-const { lastUsed, uses } = (shared.plenumSandboxUse ??= { lastUsed: new Map(), uses: new Map() });
+const state: State = (shared.plenumSandboxUse ??= { lastUsed: new Map(), uses: new Map() });
+const { lastUsed, uses } = state;
+const signals = (state.signals ??= new Map());
+
+/** The abort signal of the task using this checkout, if one is. */
+export const runSignal = (id: string) => signals.get(id.toLowerCase());
 
 export class SandboxLimitError extends Error {
   constructor(max: number) {
@@ -15,14 +20,16 @@ export class SandboxLimitError extends Error {
 export const touch = (id: string) => void lastUsed.set(id.toLowerCase(), Date.now());
 
 /** Marks a sandbox busy, so it is not stopped, until the returned function is called. */
-export function markBusy(id: string) {
+export function markBusy(id: string, signal?: AbortSignal) {
   const key = id.toLowerCase();
+  if (signal) signals.set(key, signal);
   uses.set(key, (uses.get(key) ?? 0) + 1);
   touch(key);
   let released = false;
   return () => {
     if (released) return;
     released = true;
+    if (signal && signals.get(key) === signal) signals.delete(key);
     touch(key);
     const left = (uses.get(key) ?? 1) - 1;
     if (left) uses.set(key, left);

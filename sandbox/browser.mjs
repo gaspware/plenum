@@ -162,7 +162,7 @@ async function daemon() {
   const send = (method, params) => browser.send(method, params, session);
   const run = async (fn, ...args) => {
     const { result, exceptionDetails } = await send("Runtime.evaluate", {
-      expression: `(${fn})(...${JSON.stringify(args)})`, returnByValue: true,
+      expression: `(${fn})(...${JSON.stringify(args)})`, returnByValue: true, awaitPromise: true,
     });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? "The page script failed");
     return result.value;
@@ -232,8 +232,43 @@ async function daemon() {
     await send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
   };
 
+  const NAMED = {
+    Up: [38, "ArrowUp"], Down: [40, "ArrowDown"], Left: [37, "ArrowLeft"], Right: [39, "ArrowRight"],
+    Space: [32, " ", "Space"], Enter: [13, "Enter"], Escape: [27, "Escape"], Tab: [9, "Tab"],
+    Shift: [16, "Shift", "ShiftLeft"], Control: [17, "Control", "ControlLeft"],
+  };
+  /** Holds keys down together, as a game expects. */
+  const hold = async (names, ms) => {
+    const events = names.map((name) => {
+      if (NAMED[name]) {
+        const [code, key, physical = key] = NAMED[name];
+        return { key, code: physical, windowsVirtualKeyCode: code, text: name === "Space" ? " " : name === "Enter" ? "\r" : undefined };
+      }
+      const upper = name.toUpperCase();
+      return { key: name, code: /\d/.test(name) ? `Digit${name}` : `Key${upper}`, windowsVirtualKeyCode: upper.charCodeAt(0), text: name };
+    });
+    for (const event of events) await send("Input.dispatchKeyEvent", { type: event.text ? "keyDown" : "rawKeyDown", ...event });
+    await sleep(ms);
+    for (const event of events) await send("Input.dispatchKeyEvent", { ...event, type: "keyUp", text: undefined });
+  };
+  /** Frames per second over one second, and the longest gap between two frames. */
+  const frames = () => new Promise((resolve) => {
+    let count = 0, worst = 0, last = performance.now();
+    const end = last + 1000;
+    const tick = (now) => {
+      worst = Math.max(worst, now - last);
+      last = now;
+      count++;
+      if (now < end) requestAnimationFrame(tick);
+      else resolve(`${count} frames in a second, longest ${Math.round(worst)} ms`);
+    };
+    requestAnimationFrame(tick);
+    setTimeout(() => resolve(`${count} frames in three seconds: the page is stalled or does not draw`), 3000);
+  });
+
   const act = async (input) => {
     let done = "";
+    const game = ["point", "hold", "look"].includes(input.action);
     if (input.screen) await resize(input.screen);
     if (input.action === "open") {
       problems.length = 0;
@@ -241,6 +276,19 @@ async function daemon() {
       if (errorText) throw new Error(`Could not open the page: ${errorText}`);
     } else if ((await run(() => location.href)) === "about:blank") {
       throw new Error('No page is open. Use the "open" action first.');
+    } else if (input.action === "point") {
+      const at = { x: input.x, y: input.y, button: "left", clickCount: 1 };
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: input.x, y: input.y });
+      await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+      await sleep(80);
+      await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+      done = `Clicked at ${input.x},${input.y}.`;
+    } else if (input.action === "hold") {
+      await hold(input.keys, input.ms);
+      done = `Held ${input.keys.join("+")} for ${input.ms} ms.`;
+    } else if (input.action === "look") {
+      await sleep(input.ms);
+      done = `Waited ${input.ms} ms. ${await run(frames)}.`;
     } else if (input.action === "click") {
       const found = await click(input.ref);
       done = `Clicked ${found.name}.${found.covered ? ` It was covered by ${found.covered}, which got the click.` : ""}`;
@@ -260,10 +308,10 @@ async function daemon() {
     } else if (input.action === "scroll") {
       await run((up) => window.scrollBy(0, (up ? -0.8 : 0.8) * innerHeight), input.direction === "up");
     }
-    await settle();
+    if (!game) await settle();
     const page = await run(view, VIEW_CHARS);
     const reply = { ok: true, done, screen, ...page, problems: problems.splice(0) };
-    if (input.action === "screenshot") {
+    if (game || input.action === "screenshot") {
       const { data } = await send("Page.captureScreenshot", { format: "jpeg", quality: 60 });
       const { width, height } = SCREENS[screen];
       reply.shot = { data, width, height };

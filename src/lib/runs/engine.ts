@@ -17,10 +17,13 @@ import { repoMap } from "@/lib/agents/repo-map";
 import { listCustomAgents } from "@/lib/custom-agents";
 import { redact } from "@/lib/agents/redact";
 import { COMMANDS, type CommandSpec } from "@/lib/commands";
+import { stopPreview } from "@/lib/preview/process";
 import { listFiles } from "@/lib/files";
 import { LocalUnavailableError } from "@/lib/local/relay";
 import { openMcp } from "@/lib/mcp";
 import { notePrompt } from "@/lib/memory";
+import { accountRules } from "@/lib/account-rules";
+import { documentList, listDocuments } from "@/lib/claude-project";
 import { findImages, imageInfo, imageReference, saveImages, type Upload } from "@/lib/images";
 import { MAX_IMAGES } from "@/lib/images/shared";
 import { loadSkills } from "@/lib/skills";
@@ -30,6 +33,9 @@ import { recordAudit } from "@/lib/audit";
 import { closeBuild, updatePlan } from "@/lib/plans";
 import { createConversation, checkoutOf, planWorkspace, prepareCheckout, type CloneDeps } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
+import { RunnerError, runnerOf } from "@/sandbox/placement";
+import { membersMayRun } from "@/lib/projects/sharing";
+import { connected } from "@/lib/runners/hub";
 import { sandboxConfig } from "@/sandbox/config";
 import { markBusy } from "@/sandbox/limit";
 
@@ -55,6 +61,8 @@ export type RunDeps = {
   quiet?: boolean;
   /** Nobody started this from a page, so a local model that is not there fails the run instead of pausing it. */
   unattended?: boolean;
+  /** The message was written by a stranger, as a report is: no web or external tools, no file mentions. */
+  untrusted?: boolean;
 };
 
 export class RunActiveError extends Error {
@@ -173,8 +181,11 @@ export async function startRun(
 ) {
   const { db, sandbox = new Sandboxes(), client } = deps;
   const { projectId, userId, mode = "implement" } = input;
-  const [target] = await db.select({ kind: projects.kind, userId: projects.userId }).from(projects).where(eq(projects.id, projectId));
+  const [target] = await db.select({ kind: projects.kind, userId: projects.userId, runnerId: projects.runnerId }).from(projects).where(eq(projects.id, projectId));
   if (target?.kind === "terminal") throw new TerminalProjectError();
+  if (target && userId !== target.userId && !(await membersMayRun(db, target.runnerId))) {
+    throw new RunnerError("This project runs on its owner's computer, which does not take members' tasks.");
+  }
   const message = redact((await projectEnv(db, projectId)).scrub(input.message));
   const existing = input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined;
   const workspaceId = existing ? existing.workspaceId
@@ -198,7 +209,7 @@ export async function startRun(
       db, sandbox, client, projectId, workspace, userId, mode, settings: project.instructions,
       runId: run.id, conversationId: conversation.id, signal: controller.signal, saves: { count: 0 },
       steer: () => steer(context), steered: [], delivered: 0, team: newTeam(), planId: input.planId,
-      unattended: deps.unattended ?? deps.quiet, model: conversation.model ?? undefined,
+      unattended: deps.unattended ?? deps.quiet, untrusted: deps.untrusted, model: conversation.model ?? undefined,
       environment: serviceNote(project.services),
     };
     const attached = [
@@ -214,7 +225,7 @@ export async function startRun(
     throw error;
   }
   // Kept running while the run uses it.
-  const release = markBusy(workspace);
+  const release = markBusy(workspace, controller.signal);
   const done = execute(context, message, deps).finally(() => {
     release();
     end();
@@ -230,6 +241,10 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   let checkpoint: Checkpoint | undefined;
   try {
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
+    const runner = project.runnerId ? await runnerOf(projectId) : null;
+    if (runner && !runner.revokedAt && !connected().includes(runner.id)) {
+      await emit(db, conversationId, { type: "notice", text: `Waiting for the computer "${runner.name}" to come online.` });
+    }
     await prepareCheckout(db, await checkoutOf(db, project, workspace), cloneDeps);
     signal.throwIfAborted();
     await sandbox.ensure(workspace);
@@ -252,7 +267,7 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     if (await compactHistory(db, conversationId, summarizer, context.client)) {
       await emit(db, conversationId, { type: "notice", text: "Older messages were summarized to save tokens." });
     }
-    const text = message + await mentionNote(sandbox, workspace, message);
+    const text = message + (context.untrusted ? "" : await mentionNote(sandbox, workspace, message));
     const content = context.images
       ? [{ type: "text" as const, text }, ...context.images.map(imageReference)]
       : text;
@@ -260,10 +275,15 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     context.repoFile = await loadRepoFile(sandbox, workspace);
       context.officeNote = await loadOfficeNote(sandbox, workspace);
     context.repoMap = await loadRepoMap(context);
-    context.notes = await notePrompt(db, projectId);
+    context.documents = await listDocuments(db, projectId);
+    context.notes = [
+      await accountRules(db, project.userId),
+      context.documents.length ? documentList(context.documents) : undefined,
+      await notePrompt(db, projectId),
+    ].filter(Boolean).join("\n\n") || undefined;
     context.skills = await loadSkills(db, sandbox, workspace, userId);
     context.customAgents = await listCustomAgents(db, userId);
-    context.mcp = await openMcp(db, projectId);
+    if (!context.untrusted) context.mcp = await openMcp(db, projectId);
     await runLead(context, await loadHistory(db, conversationId));
     signal.throwIfAborted();
     await after?.(signal);
@@ -277,6 +297,10 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     }
   }
   await context.mcp?.close();
+  // A game left running would keep a processor busy.
+  if ((COMMANDS[context.mode as keyof typeof COMMANDS] as CommandSpec | undefined)?.plays) {
+    await stopPreview(sandbox, workspace).catch((error: Error) => console.error("Could not stop the game:", error.message));
+  }
   if (context.planId) await closeBuild(db, projectId, context.planId, status === "done");
   // Kept for the next run if this one ended before the orchestrator read them.
   const unread = context.steered.slice(context.delivered);
