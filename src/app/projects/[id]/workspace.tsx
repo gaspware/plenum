@@ -334,7 +334,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             }}
             className="aria-current:border-primary aria-current:text-foreground text-muted-foreground flex-auto border-b-2 border-transparent px-1 py-2 text-sm font-medium capitalize"
           >
-            {name === "editor" ? tr("Editor") : tr(name)}
+            {name === "editor" ? tr("Work") : tr(name)}
           </button>
         ))}
       </nav>
@@ -362,10 +362,12 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             onResize={(size) => writeStored("plenum:size:tree", size)} />
         )}
         <div className={cn(panel(mobile === "editor" || mobile === "preview" || (mobile === "terminal" && !terminalProject)), "flex-1")}>
-          <section aria-label={vibe ? tr("App") : tr("Editor")} className={cn(panel(mobile === "editor" || mobile === "preview"), "flex-1")}>
+          <section aria-label={vibe ? tr("App") : tr("Editor")} className={cn(panel(mobile === "editor" || mobile === "preview"), "@container flex-1")}>
             <div
               role="tablist" aria-label={vibe ? tr("App views") : tr("Editor views")} // On a phone, vibe mode's panel buttons already say the same.
-              className={cn("gap-1 overflow-x-auto border-b px-2 lg:flex-wrap", vibe || mobile === "preview" ? "hidden lg:flex" : "flex")}
+              className={cn("gap-1 overflow-x-auto border-b px-2", vibe || mobile === "preview" ? "hidden" : "flex",
+                // Beside the other panels: one row where all fit, otherwise two rows of five, never one tab alone.
+                vibe ? "lg:flex" : "lg:grid lg:grid-cols-[repeat(4,auto)] lg:justify-start lg:@min-[28rem]:grid-cols-[repeat(5,auto)] lg:@min-[52rem]:flex")}
               onKeyDown={(e) => {
                 const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
                 if (!step) return;
@@ -378,7 +380,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
                 <button
                   key={name} type="button" role="tab" aria-selected={shown === name} tabIndex={shown === name ? 0 : -1} onClick={() => setView(name)}
                   className={cn(
-                    "aria-selected:border-primary aria-selected:text-foreground text-muted-foreground hover:text-foreground border-b-2 border-transparent px-2.5 py-2 text-sm font-medium capitalize",
+                    "aria-selected:border-primary aria-selected:text-foreground text-muted-foreground hover:text-foreground border-b-2 border-transparent px-2.5 py-2 text-sm font-medium capitalize lg:px-1.5 lg:@min-[52rem]:px-2.5",
                     name === "preview" && "max-lg:hidden",
                   )}
                 >

@@ -54,6 +54,7 @@ export const nb: Record<string, string> = {
   "Inbox": "Innboks",
   "Go to: {page}": "Gå til: {page}",
   "Start then": "Start da",
+  "Work": "Arbeid",
   "Repositories": "Repositorier",
   "Task board": "Oppgavetavle",
   "Quick chat": "Hurtigchat",
