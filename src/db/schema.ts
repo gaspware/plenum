@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
+import type { Registry } from "@/lib/packages/rules";
+import type { QualityChecks } from "@/lib/quality/rules";
 import type { ServiceId } from "@/lib/environment/catalog";
 import type { InstructionSettings } from "../lib/agents/instructions";
 import type { Provider } from "../lib/agents/models";
@@ -153,6 +155,17 @@ export const coolifyConnections = pgTable("coolify_connections", {
 });
 
 /** Ordinary web hosting a project is uploaded to by SFTP. `secret` is encrypted with APP_ENCRYPTION_KEY. */
+/** Tokens for publishing packages, encrypted. Only the app reads them; they never reach a sandbox. */
+export const registryTokens = pgTable(
+  "registry_tokens",
+  {
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    registry: text().$type<Registry>().notNull(),
+    token: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.registry] })],
+);
+
 export const sftpTargets = pgTable("sftp_targets", {
   projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
   host: text().notNull(),
@@ -235,6 +248,8 @@ export const projects = pgTable("projects", {
   phpVersions: jsonb().$type<string[]>().notNull().default([]),
   /** Containers have no direct internet, and a new website waits for the owner's approval. */
   networkAsk: boolean().notNull().default(false),
+  /** Checks run on the project's pull requests; all off by default. */
+  qualityChecks: jsonb().$type<QualityChecks>().notNull().default({}),
   /** The computer the sandboxes run on. Null for the Plenum server. */
   runnerId: uuid().references(() => runners.id, { onDelete: "set null" }),
   /** Pinned projects are listed first. */

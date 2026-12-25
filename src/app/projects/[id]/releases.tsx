@@ -5,13 +5,17 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { ReleasePlan } from "@/lib/release";
+import { scoped } from "@/lib/ui/scope";
 
 import { useForgeName } from "./forge";
 import { useHub, type Props } from "./hub";
+import { Packages, useBuiltFiles } from "./packages";
 
 const field = "bg-background w-full rounded-md border p-2 text-sm";
 
 export function Releases(props: Props) {
+  const files = useBuiltFiles(scoped(`/api/projects/${props.projectId}/outputs`, props.scope));
+  const [assets, setAssets] = useState<string[]>([]);
   const forge = useForgeName();
   const { get, post, busy, status } = useHub(props);
   const [plan, setPlan] = useState<ReleasePlan>();
@@ -19,7 +23,7 @@ export function Releases(props: Props) {
   const [notes, setNotes] = useState("");
   const [updateFiles, setUpdateFiles] = useState(true);
   const [prerelease, setPrerelease] = useState(false);
-  const [published, setPublished] = useState<{ url: string; tag: string }>();
+  const [published, setPublished] = useState<{ url: string; tag: string; failed: string[] }>();
 
   const load = useCallback(async (branch = "") => {
     const found = await get<ReleasePlan>({ view: "release", branch });
@@ -38,23 +42,28 @@ export function Releases(props: Props) {
     event.preventDefault();
     if (!plan) return;
     const tag = `${plan.prefix}${version}`;
-    const files = updateFiles ? `commit the changelog and version number to ${plan.branch}, ` : "";
-    if (!window.confirm(`This will ${files}create the tag ${tag} and publish the release on ${forge}. It may start your release workflows. Continue?`)) return;
-    const made = await post<{ url: string }>({
+    const attached = assets.length ? ` with ${assets.length} attached file(s)` : "";
+    const commit = updateFiles ? `commit the changelog and version number to ${plan.branch}, ` : "";
+    if (!window.confirm(`This will ${commit}create the tag ${tag} and publish the release${attached} on ${forge}. It may start your release workflows. Continue?`)) return;
+    const made = await post<{ url: string; failed: string[] }>({
       action: "release", confirmed: true, branch: plan.branch, head: plan.head, version, tag, body: notes, updateFiles, prerelease,
+      assets,
     });
     if (made) {
-      setPublished({ url: made.url, tag });
+      setPublished({ url: made.url, tag, failed: made.failed });
       await load(plan.branch);
     }
   }
 
-  if (!plan) return <>{status || <p className="text-muted-foreground text-sm">Loading…</p>}</>;
+  const packages = <Packages {...props} files={files} />;
+  if (!plan) return <>{status || <p className="text-muted-foreground text-sm">Loading…</p>}{packages}</>;
   return (
+    <div className="space-y-6">
     <form onSubmit={publish} className="space-y-3 text-sm">
       {published && (
         <p role="status">
           Published <a className="underline" href={published.url} target="_blank" rel="noreferrer">{published.tag}</a>.
+          {published.failed.length > 0 && ` Could not attach ${published.failed.join(", ")}; add them on ${forge}.`}
         </p>
       )}
       <p className="text-muted-foreground">
@@ -92,8 +101,24 @@ export function Releases(props: Props) {
           Pre-release
         </label>
       )}
+      {files.length > 0 && (
+        <fieldset className="max-h-40 overflow-y-auto">
+          <legend>Attach built files</legend>
+          {files.map((path) => (
+            <label key={path} className="flex items-center gap-2 break-all">
+              <input
+                type="checkbox" checked={assets.includes(path)}
+                onChange={(e) => setAssets(e.target.checked ? [...assets, path] : assets.filter((a) => a !== path))}
+              />
+              {path}
+            </label>
+          ))}
+        </fieldset>
+      )}
       {status}
       <Button type="submit" disabled={busy}>{busy ? "Publishing…" : `Publish ${plan.prefix}${version}`}</Button>
     </form>
+      {packages}
+    </div>
   );
 }

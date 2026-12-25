@@ -39,8 +39,8 @@ COPY --from=composer:2.9@sha256:b09bccd91a78fe8a9ab4b33d707b862e8fe54fec17782e32
 # A project with its own image takes Plenum's tools from here, so ripgrep is among them.
 RUN cp /usr/bin/rg /usr/local/bin/rg
 COPY fsop.mjs browser.mjs claude-chat.mjs /usr/local/lib/plenum/
-# The editor's code intelligence for TypeScript and Python.
-RUN npm install --prefix /usr/local/lib/plenum/ts --no-audit --no-fund typescript@7.1.2 pyright@1.1.414 && npm cache clean --force
+# The editor's code intelligence for TypeScript and Python, and axe-core for the accessibility check.
+RUN npm install --prefix /usr/local/lib/plenum/ts --no-audit --no-fund typescript@7.1.2 pyright@1.1.414 axe-core@4.14.1 && npm cache clean --force
 # Office Scripts: Microsoft's ExcelScript types (MIT), pinned, for `office-check`.
 COPY office-globals.dts /usr/local/lib/plenum/office-globals.d.ts
 COPY office-check.sh /usr/local/bin/office-check

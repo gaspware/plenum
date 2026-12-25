@@ -54,3 +54,20 @@ export async function openOutput(sandbox: Sandbox, checkout: string, path: strin
     stream: await sandbox.stream(checkout, ["sh", "-c", SEND, WORKSPACE, relative]),
   };
 }
+
+/** A built file's bytes, for sending on. Null when there is no such file or it is larger than `max`. */
+export async function readOutput(sandbox: Sandbox, checkout: string, path: string, max: number) {
+  const output = await openOutput(sandbox, checkout, path);
+  if (!output) return null;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of output.stream) {
+    size += (chunk as Buffer).length;
+    if (size > max) {
+      output.stream.destroy();
+      return null;
+    }
+    chunks.push(chunk as Buffer);
+  }
+  return { name: output.name, data: Buffer.concat(chunks) };
+}

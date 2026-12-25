@@ -13,7 +13,7 @@ function forge(files: Record<string, string>) {
     commits: async () => ["feat: maps", "Merge next", "Merge pull request #4 from a/b\n\nFix saving"],
     read: async (path) => files[path] ?? null,
     commit: async (_, __, ___, changes) => (made.commits.push(changes), "def"),
-    release: async ({ tag, sha }) => (made.releases.push(`${tag}@${sha}`), "url"),
+    release: async ({ tag, sha }) => (made.releases.push(`${tag}@${sha}`), { url: "url", attach: async () => {} }),
   };
   return { fake, made };
 }

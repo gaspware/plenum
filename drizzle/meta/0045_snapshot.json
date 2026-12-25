@@ -1,5 +1,5 @@
 {
-  "id": "113d921b-a35b-49cd-afc0-c6b34b97156c",
+  "id": "d6faf7a8-cc85-458e-887b-3a084d50546c",
   "prevId": "53400678-bc74-4b3c-a715-ae3b272b7a0c",
   "version": "7",
   "dialect": "postgresql",
@@ -2962,19 +2962,19 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
-        "php_versions": {
-          "name": "php_versions",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
         "network_ask": {
           "name": "network_ask",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "quality_checks": {
+          "name": "quality_checks",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "runner_id": {
           "name": "runner_id",
@@ -3342,6 +3342,59 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.registry_tokens": {
+      "name": "registry_tokens",
+      "schema": "",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "registry": {
+          "name": "registry",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token": {
+          "name": "token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "registry_tokens_project_id_projects_id_fk": {
+          "name": "registry_tokens_project_id_projects_id_fk",
+          "tableFrom": "registry_tokens",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "registry_tokens_project_id_registry_pk": {
+          "name": "registry_tokens_project_id_registry_pk",
+          "columns": [
+            "project_id",
+            "registry"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
