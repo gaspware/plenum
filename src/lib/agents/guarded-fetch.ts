@@ -61,7 +61,7 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
   });
 };
 
-const publicOnly = new Agent({ connect: { lookup: publicLookup } });
+export const publicOnly = new Agent({ connect: { lookup: publicLookup } });
 
 /** `fetch` for user-supplied URLs. Redirects are refused, as they could lead anywhere. */
 export const guardedFetch: typeof fetch = async (input, init) => {

@@ -10,6 +10,8 @@ const VERBS: Record<string, [verb: string, key?: string]> = {
   shell: ["Run", "command"],
   delegate: ["Ask", "agent"],
   remember: ["Save a note:", "note"],
+  web_search: ["Search the web for", "query"],
+  web_fetch: ["Read", "url"],
 };
 
 function browserLabel(input: string) {

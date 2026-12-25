@@ -235,7 +235,7 @@ describe("runs", () => {
     expect(vi.mocked(sandbox.exec).mock.calls.map(([, command]) => command[1])).toEqual(["ls-files", "ls-files"]);
     // Builder, the scout's edit, reviewer and the plan with code.
     expect((await events()).filter((e) => e.type === "tool_result" && !e.ok)).toHaveLength(4);
-    expect(Object.keys(fake.requests[2].tools!)).toEqual(["list", "read", "search", "git_status"]);
+    expect(Object.keys(fake.requests[2].tools!)).toEqual(["list", "read", "search", "git_status", "web_fetch"]);
     expect(await db.select().from(schema.plans)).toMatchObject([{ title: "Greeting", status: "draft", content: PLAN }]);
   });
 
