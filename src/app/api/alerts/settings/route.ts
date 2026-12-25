@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getDb } from "@/db";
-import { removeDevice, saveAlertSettings } from "@/lib/alerts";
+import { getAlertSettings, removeDevice, saveAlertSettings } from "@/lib/alerts";
 import { emailConfigured, isEmail } from "@/lib/alerts/email";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { appUrl } from "@/lib/config";
@@ -18,6 +18,11 @@ export async function POST(request: Request) {
   }
   const email = String(form.get("email") ?? "").trim();
   if (email && !isEmail(email)) return back("email");
+  // Members get mail only at their confirmed address, so the server cannot be made to mail strangers.
+  // An address saved earlier is kept.
+  if (email && emailConfigured() && user.role !== "owner" && !(user.emailVerifiedAt && email.toLowerCase() === user.email)) {
+    if (email !== (await getAlertSettings(getDb(), user.id)).email) return back("unconfirmed");
+  }
   await saveAlertSettings(getDb(), user.id, {
     finished: form.has("finished"), failed: form.has("failed"), needsYou: form.has("needsYou"),
     // Without SMTP the field is not shown, so a saved address stays.

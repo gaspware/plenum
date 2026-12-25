@@ -8,13 +8,13 @@ import { and, asc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import { boards, boardTasks, modelUsage, projects, runs, workspaces } from "@/db/schema";
-import { getAccountLimits, monthStart } from "@/lib/agents/budget";
+import { getAccountLimits, getMemberLimits, monthStart } from "@/lib/agents/budget";
 import { mayRunFor } from "@/lib/auth/access";
 import { ownBranch } from "@/lib/changes";
 import { allowedLogins } from "@/lib/config";
 import { github } from "@/lib/github";
 import { githubApp } from "@/lib/github-app";
-import { atCapacity, onIdle, RunActiveError, startRun } from "@/lib/runs/engine";
+import { atCapacity, onIdle, RunActiveError, startRun, taskSlots } from "@/lib/runs/engine";
 import { every } from "@/lib/schedule/ticker";
 import { commitAndOpen, free, hasChanges, type ScheduleDeps } from "@/lib/schedules/runner";
 import { addWorkspace, checkoutOf, createConversation, type Checkout } from "@/lib/workspaces";
@@ -30,13 +30,15 @@ const update = (deps: BoardDeps, id: string, values: Partial<Task>) =>
 
 /** Every task would stop at its first model call, so the queue waits instead. */
 async function capReached({ db }: BoardDeps, userId: string) {
-  const { monthlyUsd, monthlyTokens } = await getAccountLimits(db, userId);
-  if (monthlyUsd === null && monthlyTokens === null) return false;
+  // The user's own caps, and the ones the server's owner set for a member.
+  const caps = [await getAccountLimits(db, userId), await getMemberLimits(db, userId)];
+  if (caps.every((c) => c.monthlyUsd === null && c.monthlyTokens === null)) return false;
   const [month] = await db.select({
     usd: sql<number>`coalesce(sum(${modelUsage.costUsd}), 0)`.mapWith(Number),
     tokens: sql<number>`coalesce(sum(${modelUsage.inputTokens} + ${modelUsage.outputTokens}), 0)`.mapWith(Number),
   }).from(modelUsage).where(and(eq(modelUsage.userId, userId), gte(modelUsage.createdAt, monthStart())));
-  return (monthlyUsd !== null && month.usd >= monthlyUsd) || (monthlyTokens !== null && month.tokens >= monthlyTokens);
+  return caps.some(({ monthlyUsd, monthlyTokens }) =>
+    (monthlyUsd !== null && month.usd >= monthlyUsd) || (monthlyTokens !== null && month.tokens >= monthlyTokens));
 }
 
 /** Starts queued tasks in order while sandboxes are free. Returns those it started. */
@@ -50,7 +52,7 @@ export async function startQueuedTasks(deps: BoardDeps, now = new Date()) {
       await db.update(boards).set({ running: false, reason: "The monthly cap was reached." }).where(eq(boards.userId, userId));
       continue;
     }
-    while (!atCapacity()) {
+    while (!atCapacity() && (await taskSlots(db, userId))) {
       const [next] = await db.select().from(boardTasks)
         .where(and(eq(boardTasks.userId, userId), eq(boardTasks.status, "pending")))
         .orderBy(asc(boardTasks.position)).limit(1);

@@ -6,7 +6,7 @@ import { Card, field } from "@/components/page";
 import { Button } from "@/components/ui/button";
 
 export function Invite() {
-  const [result, setResult] = useState<{ url?: string; existing?: string | null; error?: string }>({});
+  const [result, setResult] = useState<{ url?: string; existing?: string | null; unconfirmed?: boolean; error?: string }>({});
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const email = new FormData(event.currentTarget).get("email");
@@ -25,6 +25,7 @@ export function Invite() {
       {result.url && (
         <p role="status">
           {result.existing && <>This link sets a new password for {result.existing}. </>}
+          {result.unconfirmed && <>That account has not confirmed this email, so make sure it is the person you mean to send the link to. </>}
           <code className="break-all">{result.url}</code>
         </p>
       )}

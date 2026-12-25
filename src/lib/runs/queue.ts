@@ -14,7 +14,7 @@ import { addWorkspace, createConversation, type Project } from "@/lib/workspaces
 import { projectEnv } from "@/lib/variables";
 
 import {
-  atCapacity, findConversation, holdCheckout, isRunActive, onIdle, RunActiveError, startRun, type RunDeps,
+  atCapacity, findConversation, holdCheckout, isRunActive, onIdle, RunActiveError, startRun, taskSlots, type RunDeps,
 } from "./engine";
 import { emit } from "./events";
 import { addQueued, countQueued, listReady, MAX_QUEUED, takeQueued, type Queued } from "./followups";
@@ -102,7 +102,8 @@ export async function queueRun(
     db, projectId, { title: title.slice(0, 80), pendingMessage: redact(message), pendingPull },
     await mentionWorkspace(db, projectId, pendingPull?.branch),
   );
-  if (isRunActive(conversation.workspaceId ?? projectId) || atCapacity()) {
+  const [project] = await db.select({ userId: projects.userId }).from(projects).where(eq(projects.id, projectId));
+  if (isRunActive(conversation.workspaceId ?? projectId) || atCapacity() || !(await taskSlots(db, project.userId))) {
     await emit(db, conversation.id, { type: "notice", text: "Waiting for a running task to finish." });
   }
   return conversation.id;
@@ -117,6 +118,9 @@ export async function startNext(
 ): Promise<Awaited<ReturnType<typeof startRun>> | null> {
   const { db } = deps;
   if (atCapacity()) return null;
+  // Checked before anything changes a checkout for a mention.
+  const [owner] = await db.select({ userId: projects.userId }).from(projects).where(eq(projects.id, projectId));
+  if (owner && !(await taskSlots(db, owner.userId))) return null;
   const waiting = (await listReady(db, projectId)).find((m) => !isRunActive(m.workspace));
   if (waiting) {
     const row = await takeQueued(db, projectId, waiting.id);

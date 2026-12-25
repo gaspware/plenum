@@ -52,8 +52,9 @@ describe.runIf(process.env.SANDBOX_IT === "1")("sandbox isolation", () => {
 
   it("cannot reach PostgreSQL", async () => {
     const filters = encodeURIComponent(JSON.stringify({ label: ["com.docker.compose.service=postgres"] }));
-    const [postgres] = await docker.call<{ Id: string }[]>("GET", `/containers/json?filters=${filters}`);
-    expect(await reaches((await address(postgres.Id)).IPAddress, 5432)).toBe(false);
+    // From the list: the Docker proxy does not let the app inspect Compose's own containers.
+    const [postgres] = await docker.call<{ NetworkSettings: { Networks: Networks } }[]>("GET", `/containers/json?filters=${filters}`);
+    expect(await reaches(Object.values(postgres.NetworkSettings.Networks)[0].IPAddress, 5432)).toBe(false);
   }, 20_000);
 
   it("cannot reach the host, on its gateway or its own address", async () => {

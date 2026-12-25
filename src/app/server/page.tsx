@@ -9,10 +9,12 @@ import { getOwner } from "@/lib/auth/current-user";
 import { allowedLogins } from "@/lib/config";
 import { FORGE_NAMES, type ForgeId } from "@/lib/forges/config";
 import { freeSpace, listCheckouts, type Checkout } from "@/lib/server/disk";
+import { listServerMembers } from "@/lib/members";
 import { runChecks } from "@/lib/server/health";
 import { availableUpdate, VERSION } from "@/lib/updates";
 
 import { Invite } from "./invite";
+import { Members } from "./members";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Server" };
@@ -63,9 +65,9 @@ function Row({ checkout }: { checkout: Checkout }) {
 export default async function Server({ searchParams }: PageProps<"/server">) {
   const user = await getOwner();
   if (!user) redirect("/");
-  const { check, freed } = await searchParams;
+  const { check, freed, member } = await searchParams;
   const db = getDb();
-  const [checks, checkouts, disk, people, invited, update] = await Promise.all([
+  const [checks, checkouts, disk, people, invited, update, members] = await Promise.all([
     check !== undefined ? runChecks(db) : null,
     listCheckouts(db).catch((error: Error) => {
       console.error("Could not read disk usage:", error.message);
@@ -75,6 +77,7 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
     approvedPeople(db, allowedLogins()),
     invitedPeople(db),
     availableUpdate(),
+    listServerMembers(db),
   ]);
 
   return (
@@ -117,6 +120,7 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
           )}
         </Card>
         <Invite />
+        <Members members={members} result={typeof member === "string" ? member : undefined} />
         <Card className="space-y-2">
           <h2 className="font-semibold">People you let in</h2>
           <p className="text-muted-foreground text-sm">
@@ -153,8 +157,7 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
           {freed === "failed" && <Alert>Could not clean up. A task may be running there.</Alert>}
           {!checkouts && (
             <p className="text-muted-foreground text-sm">
-              Sizes are not available. Docker must be reachable, and the socket proxy needs <code>SYSTEM=1</code>, which the current
-              compose files set. Redeploy to apply it.
+              Sizes are not available. Docker and the Docker proxy must be running. Redeploy to update the proxy.
             </p>
           )}
           {checkouts && !checkouts.length && <p className="text-muted-foreground text-sm">No checkouts yet.</p>}
