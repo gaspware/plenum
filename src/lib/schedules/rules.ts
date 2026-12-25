@@ -9,7 +9,7 @@ export const DEFAULT_TOKENS = 200_000;
 
 export type ScheduleInput = {
   name: string; prompt: string; days: number[]; time: string; timeZone: string;
-  openPullRequest: boolean; testsOnly: boolean; maxTokens: number; maxUsd: number | null;
+  openPullRequest: boolean; testsOnly: boolean; updatesPackages?: boolean; maxTokens: number; maxUsd: number | null;
 };
 
 export type RunStatus =
@@ -35,11 +35,12 @@ export const WRITE_TESTS = {
   testsOnly: true,
 };
 
-export const TEMPLATES: { label: string; name: string; prompt: string; testsOnly?: boolean }[] = [
+export const TEMPLATES: { label: string; name: string; prompt: string; testsOnly?: boolean; updatesPackages?: boolean }[] = [
   WRITE_TESTS,
   {
     label: msg("Update dependencies"),
     name: "Update dependencies",
+    updatesPackages: true,
     prompt: "Update the project's dependencies to their latest compatible versions. Keep major upgrades out. " +
       "Run the tests afterwards and fix what the updates broke. List what changed.",
   },
@@ -72,6 +73,6 @@ export function parseSchedule(body: unknown): ScheduleInput | string {
   if (maxUsd !== null && !(maxUsd > 0 && maxUsd <= 10_000)) return "The cost limit must be more than $0, or left empty.";
   return {
     name, prompt, days: days as number[], time: b.time, timeZone: b.timeZone,
-    openPullRequest: b.openPullRequest === true, testsOnly: b.testsOnly === true, maxTokens, maxUsd,
+    openPullRequest: b.openPullRequest === true, testsOnly: b.testsOnly === true, updatesPackages: b.updatesPackages === true, maxTokens, maxUsd,
   };
 }

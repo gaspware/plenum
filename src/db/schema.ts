@@ -247,6 +247,8 @@ export const projects = pgTable("projects", {
   autoModels: boolean().notNull().default(false),
   cheapModels: jsonb().$type<{ provider: Provider; model: string }[]>().notNull().default([]),
   autoRepair: boolean().notNull().default(true),
+  /** Keeps a checkout for the next task cloned and set up ahead of time. */
+  fasterStarts: boolean().notNull().default(false),
   /** Review comments on Plenum's pull requests start runs that commit and push. */
   autopilot: boolean().notNull().default(false),
   /** The Coolify application the Deploy button deploys. */
@@ -353,6 +355,10 @@ export const workspaces = pgTable(
     startFrom: text(),
     /** False until the repository has been cloned into its volume. */
     ready: boolean().notNull().default(false),
+    /** Prepared ahead of time and not yet taken by a task. */
+    spare: boolean().notNull().default(false),
+    /** When a spare was ready. Set on a taken one until it has caught up with the repository. */
+    preparedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index().on(t.projectId)],
@@ -422,6 +428,17 @@ export const plans = pgTable("plans", {
   builtAt: timestamp({ withTimezone: true }),
   createdAt: createdAt(),
 }, (t) => [index().on(t.projectId)]);
+
+/** A short explanation of how a project works, written by a model. */
+export const projectGuides = pgTable("project_guides", {
+  projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  content: text().notNull().default(""),
+  /** Rewrite it after changes, at most once a day. */
+  auto: boolean().notNull().default(false),
+  /** The language it was last written in. */
+  locale: text().notNull().default("en"),
+  writtenAt: timestamp({ withTimezone: true }),
+});
 
 /** A sub-agent's work, kept so that the orchestrator can send it a follow-up. */
 export const threads = pgTable("threads", {
@@ -590,6 +607,8 @@ export const runs = pgTable("runs", {
   /** A limit of this run alone, within the project's, as a schedule sets. */
   maxTokens: integer(),
   maxUsd: doublePrecision(),
+  /** The plan this run built, to estimate later ones from. No foreign key: a plan may be deleted. */
+  planId: uuid(),
   createdAt: createdAt(),
 }, (t) => [
   // One run at a time in each checkout.
@@ -777,6 +796,8 @@ export const schedules = pgTable(
     openPullRequest: boolean().notNull().default(false),
     /** The run adds tests, and may change nothing else. */
     testsOnly: boolean().notNull().default(false),
+    /** A package update: nothing is pushed unless the tests still pass. */
+    updatesPackages: boolean().notNull().default(false),
     maxTokens: integer().notNull(),
     maxUsd: doublePrecision(),
     nextRunAt: timestamp({ withTimezone: true }).notNull(),

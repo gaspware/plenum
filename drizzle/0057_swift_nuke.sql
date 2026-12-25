@@ -1,0 +1,1 @@
+ALTER TABLE "schedules" ADD COLUMN "updates_packages" boolean DEFAULT false NOT NULL;

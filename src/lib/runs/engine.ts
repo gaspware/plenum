@@ -42,7 +42,7 @@ import { projectEnv } from "@/lib/variables";
 import { recordAudit } from "@/lib/audit";
 import { isStopped } from "@/lib/stop/state";
 import { closeBuild, updatePlan } from "@/lib/plans";
-import { createConversation, checkoutOf, planWorkspace, prepareCheckout, type CloneDeps } from "@/lib/workspaces";
+import { createConversation, checkoutOf, planWorkspace, prepareCheckout, returnSpare, type CloneDeps } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
 import { RunnerError, runnerOf } from "@/sandbox/placement";
 import { membersMayRun } from "@/lib/projects/sharing";
@@ -55,6 +55,7 @@ import { closeCheckpoint, takeCheckpoint } from "./checkpoints";
 import { emit } from "./events";
 import { StuckError } from "./stuck";
 import { indexFiles } from "@/lib/search/index-files";
+import { refreshGuide } from "@/lib/guide";
 import { recordProof } from "./proof";
 import { waitNotice } from "./waiting";
 import { hasWaiting, holdQueued, takeSteering } from "./followups";
@@ -226,7 +227,15 @@ export async function startRun(
   // The project owner's limit: an editor's run counts against it, like its budget.
   const ownerId = target?.userId ?? userId;
   const { maxTasks } = await getMemberLimits(db, ownerId);
-  const { controller, end } = claim(projectId, workspace, true, { id: ownerId, maxTasks });
+  let claimed: Claim;
+  try {
+    claimed = claim(projectId, workspace, true, { id: ownerId, maxTasks });
+  } catch (error) {
+    // A prepared checkout taken for a task that did not start stays prepared.
+    if (!existing && input.workspaceId === undefined && workspaceId) await returnSpare(db, workspaceId);
+    throw error;
+  }
+  const { controller, end } = claimed;
   let context: RunContext;
   try {
     // After the claim, so that a stop either finds this run or is seen here.
@@ -235,7 +244,7 @@ export async function startRun(
     const conversation = existing ??
       (await createConversation(db, projectId, { title: (input.title ?? message).slice(0, 80) }, workspaceId));
     const [run] = await db.insert(runs)
-      .values({ projectId, workspaceId, conversationId: conversation.id, status: "running", ...input.limits })
+      .values({ projectId, workspaceId, conversationId: conversation.id, status: "running", planId: input.planId, ...input.limits })
       .onConflictDoNothing().returning();
     if (!run) throw new RunActiveError();
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
@@ -377,6 +386,8 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   // A run that could not change files has no checkpoint, and nothing new to index.
   if (checkpoint) await indexFiles(db, sandbox, { projectId, workspace, conversationId, repositories: await listProjectRepositories(db, projectId) })
     .catch((error: Error) => console.error("Could not index the files for search:", error.message));
+  // Not waited for: the task is done.
+  if (checkpoint) void refreshGuide(db, projectId, context.client).catch((error: Error) => console.error("Could not update the project guide:", error.message));
   // Still running, so Stop also ends the tests.
   if ((status === "done" || notDone) && !context.team.savedPlan) {
     // Pictures are extra, so failing to take them changes nothing about the run.

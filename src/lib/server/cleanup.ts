@@ -2,7 +2,7 @@
  * Frees disk before it fills: rebuildable folders, then old Plenum images, then the files of idle tasks
  * whose work is all pushed. Stops as soon as enough is free.
  */
-import { eq, max } from "drizzle-orm";
+import { and, eq, max } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import { conversations, projects, queuedMessages, runs, workspaces } from "@/db/schema";
@@ -45,6 +45,7 @@ const note = (what: string) =>
 async function isFinished(db: Db, id: string, now: number) {
   const [workspace] = await db.select().from(workspaces).where(eq(workspaces.id, id));
   if (!workspace) return true; // Left over: no task uses it.
+  if (workspace.spare) return Boolean(workspace.preparedAt); // Nobody's yet.
   if (!workspace.ready) return false;
   const [project] = await db.select().from(projects).where(eq(projects.id, workspace.projectId));
   // Deleting a checkout also deletes its services' data, which git cannot vouch for.
@@ -103,6 +104,8 @@ export async function cleanUp(db: Db, { sandboxes, agents, free, maxRunning }: D
         await sandboxes.ensure(checkout.id);
         return (await sandboxes.exec(checkout.id, ["sh", "-c", SAVED])).exitCode === 0;
       });
+      // A spare is made again when there is room, not cloned on next use.
+      if (removed) await db.delete(workspaces).where(and(eq(workspaces.id, checkout.id), eq(workspaces.spare, true)));
       if (removed) await note(`Removed the files of ${label(checkout)}. All of its work was pushed.`);
     });
   }

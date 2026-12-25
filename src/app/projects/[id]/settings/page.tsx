@@ -125,6 +125,10 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
         </fieldset>
         {!claude && <>
           <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="fasterStarts" defaultChecked={project.fasterStarts} />
+            <T k="Faster starts: keep one copy of the code prepared for the next task (uses disk space, not memory)" />
+          </label>
+          <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="autoRepair" defaultChecked={project.autoRepair} />
             <T k="Repair failing CI automatically (commits and pushes to the failing branch)" />
           </label>

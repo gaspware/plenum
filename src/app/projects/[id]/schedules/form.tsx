@@ -56,7 +56,7 @@ export function ScheduleForm({ initial, baseBranch, busy, error, onSave, onCance
             <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
               <T k="Start from:" />
               {TEMPLATES.map((t) => (
-                <Button key={t.label} type="button" variant="outline" size="sm" onClick={() => set({ name: t.name, prompt: t.prompt, testsOnly: t.testsOnly === true })}>
+                <Button key={t.label} type="button" variant="outline" size="sm" onClick={() => set({ name: t.name, prompt: t.prompt, testsOnly: t.testsOnly === true, updatesPackages: t.updatesPackages === true, ...(t.updatesPackages && { openPullRequest: true }) })}>
                   {tr(t.label)}
                 </Button>
               ))}
@@ -132,6 +132,14 @@ export function ScheduleForm({ initial, baseBranch, busy, error, onSave, onCance
             onChange={(e) => set({ testsOnly: e.target.checked })}
           />
           <T k="Tests only: the run fails if it changes other files or the tests do not pass" />
+        </label>
+
+        <label className="flex items-center gap-3 text-sm">
+          <input
+            type="checkbox" className="size-4 shrink-0" checked={draft.updatesPackages === true}
+            onChange={(e) => set({ updatesPackages: e.target.checked })}
+          />
+          <T k="Package update: nothing is pushed unless the tests still pass" />
         </label>
 
         <label className="flex gap-3 rounded-md border p-3 text-sm">
