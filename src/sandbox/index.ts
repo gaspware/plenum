@@ -215,6 +215,17 @@ export class Sandboxes {
     return sizes;
   }
 
+  /** Removes images no tag or container uses, as upgrades leave behind. Null when Docker may not be asked. */
+  async pruneImages(): Promise<number | null> {
+    const filters = encodeURIComponent(JSON.stringify({ dangling: ["true"] }));
+    const result = await new Docker(this.config.dockerHost).call<{ SpaceReclaimed?: number }>("POST", `/images/prune?filters=${filters}`)
+      .catch((error: Error & { status?: number }) => {
+        if (error.status === 403) return null;
+        throw error;
+      });
+    return result ? result.SpaceReclaimed ?? 0 : null;
+  }
+
   /**
    * Starts a throwaway container on a sandbox network and asks it to reach the host, which
    * sandbox/firewall.sh forbids. Also shows that the sandbox image exists.

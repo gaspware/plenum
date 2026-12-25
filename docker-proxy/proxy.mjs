@@ -117,6 +117,8 @@ const ROUTES = [
   ["GET", /^\/images\/[a-zA-Z0-9_.\-/:@]+\/json$/, {}],
   // Pull only. `fromSrc`, which imports from any address, is not listed.
   ["POST", /^\/images\/create$/, { query: { fromImage: string, tag: string, platform: string }, required: ["fromImage"] }],
+  // Only images without a tag that no container uses.
+  ["POST", /^\/images\/prune$/, { query: { filters: (v) => v === '{"dangling":["true"]}' }, required: ["filters"] }],
   ["POST", /^\/volumes\/create$/, { body: volume }],
   ["POST", /^\/networks\/create$/, { body: network }],
   ["POST", /^\/containers\/create$/, { query: { name: ours }, required: ["name"], body: container }],

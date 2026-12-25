@@ -185,6 +185,11 @@ async function asApp(path: string, init?: Parameters<typeof api>[2]) {
 
 type ApiComment = { user: { login: string } | null; body: string | null; created_at: string };
 
+/** Asks GitHub who the app is, which only works with the right ID and key. */
+export async function checkApp() {
+  await asApp("/app");
+}
+
 let slug: string | undefined;
 
 export const encodeRef = (branch: string) => branch.split("/").map(encodeURIComponent).join("/");

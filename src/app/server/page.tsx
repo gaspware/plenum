@@ -10,7 +10,8 @@ import { allowedLogins } from "@/lib/config";
 import { FORGE_NAMES, type ForgeId } from "@/lib/forges/config";
 import { freeSpace, listCheckouts, type Checkout } from "@/lib/server/disk";
 import { listServerMembers } from "@/lib/members";
-import { runChecks } from "@/lib/server/health";
+import { runChecks, type Check } from "@/lib/server/health";
+import { getMaintenance, type Maintenance } from "@/lib/server/state";
 import { availableUpdate, VERSION } from "@/lib/updates";
 
 import { Invite } from "./invite";
@@ -23,6 +24,67 @@ const MARK = { ok: "✓", warning: "⚠", failed: "✕" };
 
 const size = (bytes: number) =>
   bytes < 1024 ** 3 ? `${Math.round(bytes / 1024 ** 2)} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+
+function CheckList({ checks }: { checks: Check[] }) {
+  return (
+    <ul className="space-y-2 text-sm">
+      {checks.map((c) => (
+        <li key={c.name} className={c.state === "failed" ? "text-destructive" : ""}>
+          <span className="font-medium">{MARK[c.state]} {c.name}</span>
+          <span className="sr-only">: {c.state}</span>
+          <span className="text-muted-foreground block break-words">{c.detail}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const when = (at: string) => `${at.slice(0, 16).replace("T", " ")} UTC`;
+
+function SelfCheck({ last }: { last: Maintenance["selfCheck"] }) {
+  return (
+    <Card className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="selfcheck" className="font-semibold">Self-check after update</h2>
+        <form method="post" action="/api/server">
+          <Button type="submit" size="sm" variant="outline" name="action" value="selfcheck">Run again</Button>
+        </form>
+      </div>
+      <p className="text-muted-foreground text-sm">
+        {last
+          ? `Plenum ${last.version}, ${when(last.at)}. Sign-in is checked for setup and reachability only.`
+          : "Runs by itself about a minute after an update."}
+      </p>
+      {last && <CheckList checks={last.checks} />}
+    </Card>
+  );
+}
+
+function Cleanup({ minFreeGb, log }: Pick<Maintenance, "minFreeGb" | "log">) {
+  return (
+    <Card className="space-y-3 text-sm">
+      <h2 id="cleanup" className="font-semibold">Automatic cleanup</h2>
+      <p className="text-muted-foreground">
+        When less than this is free, Plenum removes dependencies and builds, then unused images, then the files of tasks
+        idle for three days. It skips running work and anything not pushed.
+      </p>
+      <form method="post" action="/api/server" className="flex flex-wrap items-center gap-2">
+        <label htmlFor="minFreeGb">Keep free (GB, 0 is off)</label>
+        <input id="minFreeGb" name="minFreeGb" type="number" min={0} max={10000} required defaultValue={minFreeGb}
+          className="border-input w-24 rounded-md border bg-transparent px-2 py-1" />
+        <Button type="submit" size="sm" name="action" value="limit">Save</Button>
+      </form>
+      {!log.length && <p className="text-muted-foreground">Nothing has been removed.</p>}
+      {log.length > 0 && (
+        <ul className="max-h-64 space-y-1 overflow-auto">
+          {log.map((entry, i) => (
+            <li key={i} className="break-words"><span className="text-muted-foreground">{when(entry.at)}</span> {entry.what}</li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
 
 function Action({ id, action, label }: { id: string; action: "prune" | "remove"; label: string }) {
   return (
@@ -67,7 +129,7 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
   if (!user) redirect("/");
   const { check, freed, member } = await searchParams;
   const db = getDb();
-  const [checks, checkouts, disk, people, invited, update, members] = await Promise.all([
+  const [checks, checkouts, disk, people, invited, update, members, maintenance] = await Promise.all([
     check !== undefined ? runChecks(db) : null,
     listCheckouts(db).catch((error: Error) => {
       console.error("Could not read disk usage:", error.message);
@@ -78,6 +140,7 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
     invitedPeople(db),
     availableUpdate(),
     listServerMembers(db),
+    getMaintenance(),
   ]);
 
   return (
@@ -107,18 +170,9 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
             </Button>
           </div>
           {!checks && <p className="text-muted-foreground text-sm">Checks start a short-lived sandbox, which takes a few seconds.</p>}
-          {checks && (
-            <ul className="space-y-2 text-sm">
-              {checks.map((c) => (
-                <li key={c.name} className={c.state === "failed" ? "text-destructive" : ""}>
-                  <span className="font-medium">{MARK[c.state]} {c.name}</span>
-                  <span className="sr-only">: {c.state}</span>
-                  <span className="text-muted-foreground block break-words">{c.detail}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          {checks && <CheckList checks={checks} />}
         </Card>
+        <SelfCheck last={maintenance.selfCheck} />
         <Invite />
         <Members members={members} result={typeof member === "string" ? member : undefined} />
         <Card className="space-y-2">
@@ -163,6 +217,7 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
           {checkouts && !checkouts.length && <p className="text-muted-foreground text-sm">No checkouts yet.</p>}
           {checkouts && <ul className="divide-y">{checkouts.map((c) => <Row key={c.id} checkout={c} />)}</ul>}
         </Card>
+        <Cleanup minFreeGb={maintenance.minFreeGb} log={maintenance.log} />
       </Page>
     </>
   );

@@ -42,29 +42,54 @@ export async function listCheckouts(db: Db, sandboxes: Pick<Sandboxes, "diskUsag
 }
 
 /** Git-ignored folders that a build or install brings back. */
+const REBUILDABLE = "*/node_modules/|*/.next/|*/dist/|*/build/|*/target/|*/.venv/|*/__pycache__/";
+
 export const PRUNE = `
 set -eu
 git -c core.fsmonitor=false ls-files -z --others --ignored --exclude-standard --directory |
   xargs -0 -r sh -c 'for p; do case "/$p" in
-    */node_modules/|*/.next/|*/dist/|*/build/|*/target/|*/.venv/|*/__pycache__/) rm -rf -- "$p" ;;
+    ${REBUILDABLE}) rm -rf -- "$p" ;;
   esac; done' sh
+`;
+
+/**
+ * Succeeds only when nothing would be lost by deleting the checkout: no uncommitted, stashed or
+ * unpushed work, and no ignored files other than ones a build brings back.
+ */
+export const SAVED = `
+set -eu
+[ -d .git ]
+g() { git -c core.fsmonitor=false "$@"; }
+out=$(g status --porcelain --untracked-files=all); [ -z "$out" ]
+out=$(g stash list); [ -z "$out" ]
+out=$(g rev-list -n 1 HEAD --branches --not --remotes); [ -z "$out" ]
+g ls-files -z --others --ignored --exclude-standard --directory |
+  xargs -0 -r sh -c 'for p; do case "/$p" in ${REBUILDABLE}) ;; *) exit 1 ;; esac; done' sh
 `;
 
 type Deps = Pick<Sandboxes, "ensure" | "exec" | "discard">;
 
-/** `prune` removes rebuildable folders. `remove` deletes a task's or an orphan's files altogether. */
-export async function freeCheckout(db: Db, id: string, action: "prune" | "remove", sandboxes: Deps = new Sandboxes(sandboxConfig(), true)) {
+/**
+ * `prune` removes rebuildable folders. `remove` deletes a task's or an orphan's files altogether,
+ * unless `allow`, asked while no run can start there, says no. Returns whether it did anything.
+ */
+export async function freeCheckout(
+  db: Db, id: string, action: "prune" | "remove", sandboxes: Deps = new Sandboxes(sandboxConfig(), true),
+  allow: () => Promise<boolean> = async () => true,
+) {
   const [project] = await db.select().from(projects).where(eq(projects.id, id));
   const [workspace] = await db.select().from(workspaces).where(eq(workspaces.id, id));
   if (action === "remove" && project) throw new Error("A project's first checkout cannot be removed.");
   const projectId = project?.id ?? workspace?.projectId;
   if (!projectId) {
-    if (action === "remove") await sandboxes.discard(id);
-    return;
+    if (action !== "remove" || !await allow()) return false;
+    await sandboxes.discard(id);
+    return true;
   }
   if (isRunActive(id)) throw new RunActiveError("Stop the task first.");
   const release = await holdCheckout(projectId, id);
   try {
+    if (!await allow()) return false;
     if (action === "prune") {
       await sandboxes.ensure(id);
       const result = await sandboxes.exec(id, ["sh", "-c", PRUNE]);
@@ -76,6 +101,7 @@ export async function freeCheckout(db: Db, id: string, action: "prune" | "remove
         .set({ ready: false, ...(workspace.branch === ownBranch(id) && !workspace.startFrom && { startFrom: workspace.branch }) })
         .where(eq(workspaces.id, id));
     }
+    return true;
   } finally {
     release();
     notifyIdle(projectId);

@@ -247,6 +247,9 @@ export function pushBranch(deps: PublishDeps, project: Project, attempt = 0) {
       ).catch((error) => {
         throw error instanceof ChangesError ? new ChangesError(pushProblem(error.message)) : error;
       });
+      // The push goes through another repository, so this one is told what the remote now has.
+      // Automatic cleanup relies on it to see that the work is saved.
+      await output(deps, project, "update-ref", `refs/remotes/origin/${project.workingBranch}`, head);
       return { commit: head.slice(0, 7) };
     });
   });
