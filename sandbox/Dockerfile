@@ -8,6 +8,12 @@ RUN apt-get update \
 COPY fsop.mjs browser.mjs claude-chat.mjs /usr/local/lib/plenum/
 # The editor's code intelligence for TypeScript and Python.
 RUN npm install --prefix /usr/local/lib/plenum/ts --no-audit --no-fund typescript@7.1.2 pyright@1.1.414 && npm cache clean --force
+# Office Scripts: Microsoft's ExcelScript types (MIT), pinned, for `office-check`.
+COPY office-globals.dts /usr/local/lib/plenum/office-globals.d.ts
+COPY office-check.sh /usr/local/bin/office-check
+RUN curl -fsSL -o /usr/local/lib/plenum/office-scripts.d.ts https://raw.githubusercontent.com/OfficeDev/office-scripts-docs-reference/62ece5e91853e28c8266f1c0ab307032ddceef8f/generate-docs/script-inputs/office-scripts-docs.d.ts \
+  && echo "76e9d9bb7bed539185ef8e92f91000c042fb1731f7f6d449f5d207b5d2542eaf  /usr/local/lib/plenum/office-scripts.d.ts" | sha256sum -c - \
+  && chmod 644 /usr/local/lib/plenum/office-scripts.d.ts
 # Claude Code, only when the operator asks for it. The published package, unmodified.
 ARG CLAUDE_CODE
 RUN if [ "$CLAUDE_CODE" = "1" ]; then npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.356 && npm cache clean --force; fi

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } fro
 import { Button } from "@/components/ui/button";
 import type { GitStatus } from "@/lib/files/git";
 import { FILES_CHANGED } from "@/lib/files/signals";
+import { isWorkbookPath, WORKBOOK_NOTICE } from "@/lib/files/vba";
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
 
@@ -104,6 +105,9 @@ export function FileTree({ listing, error, selected, onOpen, onMenu, status = {}
       {error && <p role="alert" className="text-destructive">{error}</p>}
       {!listing && !error && <p>Loading files…</p>}
       {listing?.truncated && <p className="italic">Too many files; the list is cut off.</p>}
+      {listing?.paths.some(isWorkbookPath) && (
+        <p role="alert" className="text-destructive">This repository holds a workbook. {WORKBOOK_NOTICE}</p>
+      )}
       <Tree node={tree} prefix="" selected={selected} onOpen={onOpen} onMenu={onMenu} status={status} changed={changed} />
     </nav>
   );

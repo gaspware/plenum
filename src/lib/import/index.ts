@@ -1,4 +1,5 @@
 /** Writes uploaded files into a checkout. Nothing is committed here. */
+import { isWorkbookPath } from "@/lib/files/vba";
 import type { Sandboxes } from "@/sandbox";
 import { withWriteLock } from "@/sandbox/lock";
 
@@ -28,7 +29,8 @@ export async function importFiles(
   const plain: typeof files = [];
   let secret: typeof files = [];
   for (const file of files) {
-    if (!isImportPath(file.path)) result.failed.push({ path: file.path, error: "That path is not allowed" });
+    if (isWorkbookPath(file.path)) result.failed.push({ path: file.path, error: "Workbooks are not imported" });
+    else if (!isImportPath(file.path)) result.failed.push({ path: file.path, error: "That path is not allowed" });
     else if (file.content.length > MAX_IMPORT_FILE) result.failed.push({ path: file.path, error: "File is too large" });
     else if (isSecret(file.path, file.content.toString("latin1"))) secret.push(file);
     else plain.push(file);

@@ -1,6 +1,8 @@
 /** The file browser's view of the sandbox checkout. */
 import { fileVersion, type Sandboxes } from "@/sandbox";
 
+import { decodeText, encodeText, isWorkbookPath, WORKBOOK_NOTICE } from "./vba";
+
 type Files = Pick<Sandboxes, "exec" | "readFile">;
 
 /** Hidden even when the repository does not ignore them. */
@@ -36,6 +38,7 @@ export const EMPTY_FOLDERS = `find . \\( -name .git -o -name node_modules -o -na
 export type OpenFile = { content: string; version: string } | { notice: string };
 
 export async function openFile(sandbox: Files, projectId: string, path: string): Promise<OpenFile> {
+  if (isWorkbookPath(path)) return { notice: WORKBOOK_NOTICE };
   let data: Buffer;
   try {
     data = await sandbox.readFile(projectId, path);
@@ -45,13 +48,17 @@ export async function openFile(sandbox: Files, projectId: string, path: string):
     }
     throw error;
   }
-  const binary = { notice: "This is a binary file." };
-  if (data.includes(0)) return binary;
-  try {
-    // ignoreBOM keeps a byte order mark, so saving does not drop it.
-    const content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
-    return { content, version: fileVersion(data) };
-  } catch {
-    return binary;
-  }
+  const content = decodeText(path, data);
+  return content === null ? { notice: "This is a binary file." } : { content, version: fileVersion(data) };
+}
+
+/** Writes the user's text and returns the new version. With `expected`, only over that version. */
+export async function saveFile(
+  sandbox: Pick<Sandboxes, "readFile" | "writeFile">, projectId: string, path: string, content: string, expected?: string,
+) {
+  // Read for VBA's encoding; if the file changes meanwhile, `expected` still catches it.
+  const previous = await sandbox.readFile(projectId, path).catch(() => null);
+  const data = encodeText(path, content, previous);
+  await sandbox.writeFile(projectId, path, data, expected);
+  return fileVersion(data);
 }
