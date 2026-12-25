@@ -30,6 +30,7 @@ import { Coolify } from "./coolify";
 import { SoundKey } from "./sound-key";
 import { Forges } from "./forges";
 import { Language } from "./language";
+import { ProviderCheck } from "./check";
 import { LocalModels } from "./local-models";
 import { Prompts } from "./prompts";
 import { CustomAgents } from "./agents";
@@ -140,6 +141,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
             </Card>
           ))}
           <LocalModels />
+          <ProviderCheck />
         </div>
         {/* Plain links, so the providers are asked again. */}
         {total === 0 && <Button asChild variant="outline" size="sm"><a href="/settings?check"><T k="Check again" /></a></Button>}
