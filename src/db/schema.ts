@@ -420,6 +420,19 @@ export const threads = pgTable("threads", {
   createdAt: createdAt(),
 });
 
+/** The tracked text files of a project as the last run left them, so that search needs no sandbox. */
+export const indexedFiles = pgTable(
+  "indexed_files",
+  {
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    path: text().notNull(),
+    content: text().notNull(),
+    /** The task whose checkout was read. */
+    conversationId: uuid().references(() => conversations.id, { onDelete: "set null" }),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.path] })],
+);
+
 export const runEvents = pgTable(
   "run_events",
   {

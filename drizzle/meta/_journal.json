@@ -351,6 +351,13 @@
       "when": 1798195553588,
       "tag": "0049_project_docker",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798217459753,
+      "tag": "0050_minor_stellaris",
+      "breakpoints": true
     }
   ]
 }
