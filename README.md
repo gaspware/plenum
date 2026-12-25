@@ -2,7 +2,7 @@
 
 Self-hosted coding agent web app, developed by Gaspware.
 
-Plenum runs as a Compose stack: the web app, PostgreSQL, a Docker socket proxy and the sandbox image. **It is for a trusted Docker host and trusted users** (see [Sandboxes](#sandboxes)).
+Plenum runs as a Compose stack: the web app, PostgreSQL, a Docker proxy and the sandbox image. **It is for a trusted Docker host and trusted users** (see [Sandboxes](#sandboxes)).
 
 To install on a server, upgrade or roll back, see [docs/install.md](docs/install.md). Changes are in [CHANGELOG.md](CHANGELOG.md).
 
@@ -44,6 +44,7 @@ For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm tes
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY` | Optional instance-wide keys. Users can save their own in Settings |
 | `OPENROUTER_BASE_URL` | Optional, for another OpenRouter-compatible endpoint |
 | `MODEL_ALLOWED_HOSTS` | Optional. Private `host:port` pairs that OpenAI-compatible APIs and MCP servers set in Settings may use. Public addresses always work |
+| `BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY` or `SEARXNG_URL` | Optional. Lets agents search the web; the first one set is used. SearXNG needs its JSON format enabled. Reading pages works without them |
 | `SMTP_URL`, `SMTP_FROM` | Optional, for email alerts and password reset, such as `smtps://user:password@smtp.example.com:465` and `plenum@example.com`. Browser alerts need no setup |
 | `UPDATE_CHECK` | Optional. `off` stops the owner's check for new releases on GitHub |
 | `PREVIEW_URL` | Optional. Turns on the [live app preview](#live-app-preview) |
@@ -74,7 +75,7 @@ Only the project's owner, signed in to Plenum, can open a preview. Traffic reach
 ## Server page
 
 The owner finds health checks (sandbox firewall, webhooks, disk, backups) and each checkout's disk usage at
-**Settings > Server** (`/server`). Disk usage needs `SYSTEM=1` on the socket proxy, which the compose files set.
+**Settings > Server** (`/server`).
 
 ## Health endpoint
 
@@ -93,7 +94,7 @@ Create a GitHub App (Settings → Developer settings → GitHub Apps) named Plen
 - Events: check suite, check run, workflow run, status, issue comment, pull request review, pull request review comment
 - Generate a private key, and install the app on the repositories Plenum should work on
 
-People sign in with GitHub, GitLab, Gitea, an email password or a passkey, with optional two-factor codes. The first account becomes the owner: an allowlisted provider sign-in, or an email account made at `/setup` with the code from the server log. The owner can invite people by email, approve other accounts, and remove them again under **Settings > Server**.
+People sign in with GitHub, GitLab, Gitea, an email password or a passkey, with optional two-factor codes. The first account becomes the owner: an allowlisted provider sign-in, or an email account made at `/setup` with the code from the server log. The owner can invite people by email, approve other accounts, and remove them again under **Settings > Server**. Under **Member limits** there, the owner sets a monthly budget and a task limit for each member, and confirms a member's email on servers that send none.
 
 ### CI repair and mentions
 
@@ -132,7 +133,11 @@ A project setting (**Network**). Its containers then have no direct internet: an
 
 Each project runs in its own container, on its own network and workspace volume.
 
-**This deployment is for a trusted Coolify host and trusted users.** The app manages containers through `tecnativa/docker-socket-proxy`, which is required: never mount the Docker socket into the app, because that is root on the host. The proxy filters by API path, not by request body, so a compromised app can still create a privileged container.
+**This deployment is for a trusted Coolify host and trusted users.** The app manages containers through Plenum's own Docker proxy (`docker-proxy/proxy.mjs`), which is required: never mount the Docker socket into the app, because that is root on the host. The proxy reads every request and its body, and allows only unprivileged sandbox containers, without host directories or host namespaces.
+
+### Images and services
+
+A project's settings can swap the sandbox image and add PostgreSQL, MariaDB or Redis on the project's own network, with `app` as user, password and database. An image of its own must be Debian or Ubuntu based and contain git; it runs as user 1000 without the browser tool, and terminal agents stay in the default image. Images come from Docker Hub, GHCR, MCR, Quay, public ECR and GitLab's registry; add others with `SANDBOX_REGISTRIES`. Each service may use 512 MB.
 
 ### Host firewall (required)
 

@@ -9,8 +9,10 @@ import { anchorKey, anchors, diffPath, sideBySide, type Side } from "@/lib/ui/di
 import { problem } from "@/lib/ui/problem";
 import { useStored, writeStored } from "@/lib/ui/stored";
 import { scoped } from "@/lib/ui/scope";
+import { PREFILL } from "@/lib/files/signals";
 
 import { Finding, findingId, findingsAt, ReviewBar, useReview, type ReviewHandle } from "./review";
+import { SwipeReview } from "./swipe-review";
 
 type Diff = { diff: string; truncated: boolean; hash: string };
 type Comments = Map<string, ReviewFinding[]>;
@@ -95,6 +97,7 @@ export function Changes(
   const [busy, setBusy] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [stale, setStale] = useState(0);
+  const [swiping, setSwiping] = useState<string>();
   const url = scoped(`/api/projects/${projectId}/changes`, scope);
   const review = useReview(projectId, scope, active);
 
@@ -189,10 +192,25 @@ export function Changes(
         >
           {split ? "Unified view" : "Side-by-side view"}
         </Button>
+        {changes?.diff && (
+          <Button type="button" variant="outline" size="sm" className="lg:hidden" onClick={() => setSwiping(changes.diff)}>
+            Swipe review
+          </Button>
+        )}
       </div>
       {notice && <p role="status" className="text-sm whitespace-pre-wrap">{notice}</p>}
       {!changes && !notice && <p className="text-muted-foreground text-sm">Loading changes…</p>}
       {changes && !changes.diff && <p className="text-muted-foreground text-sm">No uncommitted changes. Edits by you or the agents show up here.</p>}
+      {/* The diff as it was when opened, so that a running agent does not shuffle the files under a finger. */}
+      {swiping && (
+        <SwipeReview
+          diff={swiping} onClose={() => setSwiping(undefined)}
+          onAsk={reviewable ? (text) => {
+            setSwiping(undefined);
+            window.dispatchEvent(new CustomEvent(PREFILL, { detail: text }));
+          } : undefined}
+        />
+      )}
       {changes?.diff && (
         <>
           {reviewable && <ReviewBar review={review} hash={changes.hash} inline={inline} onJump={jump} />}

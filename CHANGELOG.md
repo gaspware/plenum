@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- PHP 8.4 with Composer and the usual extensions is in the default sandbox image, so rebuild it.
+- A project can use an image of its own: a ready-made Go, Rust, Java, .NET or Ruby one, or any from a public registry (**Settings > Image and services**).
+- A project can run PostgreSQL, MariaDB and Redis beside its sandbox.
+- An **Outputs** tab downloads what a task built.
+- Member limits: the owner sets a monthly budget and a task limit for each member under **Settings > Server**.
+- Member emails can be confirmed, by email or by the owner. Members can set alerts only to their confirmed address. Sign-in does not change.
+- Plenum's own Docker proxy replaces `tecnativa/docker-socket-proxy`. It checks request bodies, not only paths. Compose setups of your own must use the new `socket-proxy` service.
+- Build actions and base images are pinned to exact versions.
+
 ## 1.1.0 (2026-12-25)
 
 - A model scorecard on **Usage** shows which models' changes you keep, and what each kept change cost.

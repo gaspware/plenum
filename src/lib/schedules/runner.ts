@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, isNotNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lte, notInArray } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import { projects, queuedMessages, runs, scheduleRuns, schedules, workspaces } from "@/db/schema";
@@ -19,7 +19,7 @@ import { withForge } from "@/lib/forges";
 import { github, type GitHubClient } from "@/lib/github";
 import { githubApp, type PublishClient } from "@/lib/github-app";
 import { openPullRequest, pushBranch } from "@/lib/publish";
-import { atCapacity, holdCheckout, notifyIdle, onIdle, RunActiveError, startRun } from "@/lib/runs/engine";
+import { atCapacity, holdCheckout, notifyIdle, onIdle, RunActiveError, startRun, taskSlots } from "@/lib/runs/engine";
 import type { Workspace } from "@/lib/runs/tools";
 import { nextRun } from "@/lib/schedule/time";
 import { every } from "@/lib/schedule/ticker";
@@ -75,10 +75,18 @@ export async function claimDue(db: Db, now = new Date()) {
 export async function startPending(deps: ScheduleDeps) {
   const { db } = deps;
   const started: Promise<void>[] = [];
+  // Projects whose owner is at their task limit. Their runs wait without holding up others'.
+  const blocked: string[] = [];
   while (!atCapacity()) {
-    const [next] = await db.select().from(scheduleRuns).where(eq(scheduleRuns.status, "pending"))
+    const [next] = await db.select().from(scheduleRuns)
+      .where(and(eq(scheduleRuns.status, "pending"), notInArray(scheduleRuns.projectId, blocked)))
       .orderBy(asc(scheduleRuns.dueAt)).limit(1);
     if (!next) break;
+    const [project] = await db.select({ userId: projects.userId }).from(projects).where(eq(projects.id, next.projectId));
+    if (project && !(await taskSlots(db, project.userId))) {
+      blocked.push(next.projectId);
+      continue;
+    }
     // Claimed, so that two callers cannot start the same run.
     const [claimed] = await db.update(scheduleRuns).set({ status: "running" })
       .where(and(eq(scheduleRuns.id, next.id), eq(scheduleRuns.status, "pending"))).returning();
@@ -171,25 +179,36 @@ export async function hasChanges({ sandbox }: Pick<ScheduleDeps, "sandbox">, che
 
 /** While the run still holds its checkout: commit, push the run's own branch and open the pull request. */
 async function publish(deps: ScheduleDeps, entry: ScheduleRun, checkout: Checkout) {
-  const { db, sandbox } = deps;
+  const { db } = deps;
   // Read again: the permission may have been taken back while the agents worked.
   const [schedule] = await db.select().from(schedules).where(eq(schedules.id, entry.scheduleId));
   if (!schedule?.openPullRequest || !(await hasChanges(deps, checkout))) return;
-  const label = `schedule “${schedule.name}”`;
+  await commitAndOpen(deps, checkout, {
+    title: schedule.name, label: `schedule “${schedule.name}”`, prompt: schedule.prompt,
+    opened: (pullRequest) => db.update(scheduleRuns).set({ pullRequest }).where(eq(scheduleRuns.id, entry.id)),
+  });
+}
+
+/** Commits what the run left, pushes its branch and opens the pull request. The caller has permission. */
+export async function commitAndOpen(
+  deps: ScheduleDeps, checkout: Checkout,
+  { title, label, prompt, opened }: { title: string; label: string; prompt: string; opened: (url: string) => Promise<unknown> },
+) {
+  const { db, sandbox } = deps;
   const dirty = (await run(sandbox, checkout.workspace, [...GIT, "status", "--porcelain"])).stdout.toString().trim();
   if (dirty) {
     const author = await commitAuthor(db, checkout.userId, withForge(deps, checkout.forge, checkout.userId).github);
-    const commit = await commitChanges(sandbox, checkout, author, schedule.name);
+    const commit = await commitChanges(sandbox, checkout, author, title);
     await recordAudit(db, checkout, "commit", `${commit} by ${label}`);
   }
   const pushed = await pushBranch(deps, checkout);
   await recordAudit(db, checkout, "push", `${pushed.commit} to ${checkout.workingBranch} by ${label}`);
-  const quoted = schedule.prompt.split("\n").map((line) => `> ${line}`).join("\n");
+  const quoted = prompt.split("\n").map((line) => `> ${line}`).join("\n");
   const { pullRequest } = await openPullRequest(
-    deps, checkout, schedule.name, `Opened by the Plenum ${label}.\n\n**Task**\n\n${quoted}`,
+    deps, checkout, title, `Opened by the Plenum ${label}.\n\n**Task**\n\n${quoted}`,
   );
   await recordAudit(db, checkout, "pull_request", `${pullRequest} by ${label}`);
-  await db.update(scheduleRuns).set({ pullRequest }).where(eq(scheduleRuns.id, entry.id));
+  await opened(pullRequest);
 }
 
 /** Records how the run ended, and frees its sandbox when nothing in it would be lost. */
@@ -216,7 +235,7 @@ async function close(deps: ScheduleDeps, id: string, runId: string, checkout: Ch
  * Removes the sandbox and its files. The task stays: opening it clones the branch again, from
  * GitHub when it was pushed.
  */
-async function free({ db, sandbox }: ScheduleDeps, checkout: Checkout, pushed: boolean) {
+export async function free({ db, sandbox }: ScheduleDeps, checkout: Checkout, pushed: boolean) {
   let release;
   try {
     release = await holdCheckout(checkout.id, checkout.workspace);

@@ -22,6 +22,7 @@ export async function Alerts({ userId, result }: { userId: string; result?: stri
         </p>
       </div>
       {result && RESULTS[result] && <p role="status" className="rounded-md border p-3 text-sm">{RESULTS[result]}</p>}
+      {result === "unconfirmed" && <Alert>Use your own confirmed email. Confirm it under Sign-in and security.</Alert>}
       {result === "email" && <Alert>Enter one email address, or leave the field empty.</Alert>}
       <Card className="space-y-3">
         <h3 className="font-semibold">Devices</h3>

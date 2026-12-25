@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { passkeys } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { emailConfigured } from "@/lib/alerts/email";
 import { githubSignIn } from "@/lib/config";
 
+import { EmailStatus } from "./email-status";
 import { Security } from "./security";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +19,7 @@ export const metadata = { title: "Sign-in and security" };
 export default async function SecurityPage({ searchParams }: PageProps<"/settings/security">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const { error } = await searchParams;
+  const { error, confirm } = await searchParams;
   const keys = await getDb().select().from(passkeys).where(eq(passkeys.userId, user.id)).orderBy(passkeys.createdAt);
   return (
     <>
@@ -29,6 +31,12 @@ export default async function SecurityPage({ searchParams }: PageProps<"/setting
             <span><span className="font-medium">GitHub</span> <span className="text-muted-foreground">{user.githubId === null ? "Not connected" : user.login}</span></span>
             {user.githubId === null && <Button asChild size="sm"><a href="/api/auth/login">Connect</a></Button>}
           </Card>
+        )}
+        {user.email && (
+          <EmailStatus
+            email={user.email} confirmed={Boolean(user.emailVerifiedAt)} canSend={emailConfigured()}
+            token={typeof confirm === "string" ? confirm : undefined}
+          />
         )}
         <Security
           email={user.email ?? ""} hasPassword={Boolean(user.passwordHash)} totp={Boolean(user.totpEnabledAt)}

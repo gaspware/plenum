@@ -13,6 +13,9 @@ export const sendEmail = (to: string, { title, body, url }: Payload) => send(to,
 export const sendReset = (to: string, url: string) => send(to, "Reset your Plenum password",
   `Set a new password with this link. It works once, for one hour.\n\n${url}\n\nIf you did not ask for it, ignore this email.\n`);
 
+export const sendConfirmation = (to: string, url: string) => send(to, "Confirm your Plenum email",
+  `Sign in to Plenum, then open this link to confirm the address. It works for one day.\n\n${url}\n\nIf you have no Plenum account, ignore this email.\n`);
+
 async function send(to: string, subject: string, text: string) {
   try {
     const transport = createTransport({

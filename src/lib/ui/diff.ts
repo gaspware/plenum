@@ -70,3 +70,16 @@ export function anchors(diff: string): (string | undefined)[] {
     return undefined;
   });
 }
+
+/** A diff cut into its files, without git's header lines. */
+export function fileDiffs(diff: string) {
+  const files: { path: string; lines: string[] }[] = [];
+  for (const line of diff.replace(/\n$/, "").split("\n")) {
+    if (line.startsWith("diff --git")) files.push({ path: diffPath(line) ?? line, lines: [] });
+    else if (files.length && !/^(index |--- |\+\+\+ )/.test(line)) files.at(-1)!.lines.push(line);
+  }
+  return files;
+}
+
+export const reviewMessage = (files: { path: string; note?: string }[]) =>
+  "Please change these files:\n" + files.map(({ path, note }) => `- ${path}${note?.trim() ? `: ${note.trim()}` : ""}`).join("\n");

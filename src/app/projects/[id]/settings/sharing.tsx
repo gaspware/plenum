@@ -10,7 +10,8 @@ export async function Sharing({ projectId, ownerId }: { projectId: string; owner
     listMembers(db, projectId), listPeople(db, ownerId), listShares(db, projectId),
   ]);
   const others = people.filter((person) => !members.some((m) => m.userId === person.id));
-  const name = (login: string, email: string | null) => (email ? `${login} (${email})` : login);
+  const name = ({ login, email, emailVerifiedAt }: { login: string; email: string | null; emailVerifiedAt: Date | null }) =>
+    (email ? `${login} (${email}${emailVerifiedAt ? "" : ", not confirmed"})` : login);
   return (
     <Card className="space-y-3">
       <h2 id="sharing" className="scroll-mt-4 font-semibold">Sharing</h2>
@@ -23,7 +24,7 @@ export async function Sharing({ projectId, ownerId }: { projectId: string; owner
           <li key={member.userId}>
             <form method="post" action={`/api/projects/${projectId}/members`} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="userId" value={member.userId} />
-              <span className="grow wrap-anywhere">{name(member.login, member.email)}: {member.role}</span>
+              <span className="grow wrap-anywhere">{name(member)}: {member.role}</span>
               <Button type="submit" size="sm" variant="outline" name="role" value={member.role === "editor" ? "viewer" : "editor"}>
                 Make {member.role === "editor" ? "viewer" : "editor"}
               </Button>
@@ -37,7 +38,7 @@ export async function Sharing({ projectId, ownerId }: { projectId: string; owner
           <label className="min-w-48 grow text-sm">
             Person
             <select name="userId" required className={field}>
-              {others.map((person) => <option key={person.id} value={person.id}>{name(person.login, person.email)}</option>)}
+              {others.map((person) => <option key={person.id} value={person.id}>{name(person)}</option>)}
             </select>
           </label>
           <label className="text-sm">

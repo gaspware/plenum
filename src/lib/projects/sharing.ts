@@ -25,20 +25,22 @@ export async function findProject(db: Db, id: string, userId: string, need: Proj
 }
 
 export function listSharedProjects(db: Db, userId: string) {
-  return db.select({ id: projects.id, repository: projects.repository, role: projectMembers.role }).from(projectMembers)
+  return db.select({ id: projects.id, repository: projects.repository, kind: projects.kind, role: projectMembers.role }).from(projectMembers)
     .innerJoin(projects, eq(projects.id, projectMembers.projectId))
     .where(eq(projectMembers.userId, userId)).orderBy(asc(projects.repository));
 }
 
 export function listMembers(db: Db, projectId: string) {
-  return db.select({ userId: users.id, login: users.login, email: users.email, role: projectMembers.role })
+  return db.select({
+    userId: users.id, login: users.login, email: users.email, emailVerifiedAt: users.emailVerifiedAt, role: projectMembers.role,
+  })
     .from(projectMembers).innerJoin(users, eq(users.id, projectMembers.userId))
     .where(eq(projectMembers.projectId, projectId)).orderBy(asc(users.login));
 }
 
 /** Everyone on this server the project could be shared with. */
 export function listPeople(db: Db, ownerId: string) {
-  return db.select({ id: users.id, login: users.login, email: users.email }).from(users)
+  return db.select({ id: users.id, login: users.login, email: users.email, emailVerifiedAt: users.emailVerifiedAt }).from(users)
     .where(ne(users.id, ownerId)).orderBy(asc(users.login));
 }
 

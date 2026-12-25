@@ -182,7 +182,7 @@ export class Sandboxes {
       Containers?: { Labels?: Record<string, string>; SizeRw?: number }[];
     };
     const df = await this.docker.call<Df>("GET", "/system/df").catch((error: Error & { status?: number }) => {
-      // A socket proxy from before this needed SYSTEM=1.
+      // A Docker proxy that does not allow it.
       if (error.status === 403) return null;
       throw error;
     });

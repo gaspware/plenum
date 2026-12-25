@@ -1,7 +1,7 @@
 import { and, count, eq, gte, lt, sql } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { accountLimits, modelUsage, projectLimits, projects, runs, users } from "@/db/schema";
+import { accountLimits, memberLimits, modelUsage, projectLimits, projects, runs, users } from "@/db/schema";
 
 import { estimateCost, type CacheUse, type Slot, type Target } from "./models";
 
@@ -19,12 +19,14 @@ export const DEFAULT_LIMITS: Limits = {
 
 export type LimitName =
   "run token budget" | "project token budget" | "run cost budget" | "project cost budget" |
-  "model step limit" | "sub-agent call limit" | "monthly cost cap" | "monthly token cap" | "schedule token budget" | "schedule cost budget";
+  "model step limit" | "sub-agent call limit" | "monthly cost cap" | "monthly token cap" |
+  "member cost budget" | "member token budget" | "schedule token budget" | "schedule cost budget";
 
 /** Stops the run. The message names the limit, for the conversation. */
 export class BudgetError extends Error {
   constructor(readonly limit: LimitName) {
-    const where = limit.startsWith("monthly") ? "on the Usage page"
+    const where = limit.startsWith("member") ? "on the Server page (the server's owner can)"
+      : limit.startsWith("monthly") ? "on the Usage page"
       : limit.startsWith("schedule") ? "in the schedule" : "in project settings";
     super(`Run stopped: the ${limit} was reached. Raise it ${where} to continue.`);
     this.name = "BudgetError";
@@ -58,6 +60,18 @@ export async function saveAccountLimits(db: Db, userId: string, limits: AccountL
     .onConflictDoUpdate({ target: accountLimits.userId, set: limits });
 }
 
+export type MemberLimits = Omit<typeof memberLimits.$inferSelect, "userId">;
+
+export async function getMemberLimits(db: Db, userId: string): Promise<MemberLimits> {
+  const [row] = await db.select().from(memberLimits).where(eq(memberLimits.userId, userId));
+  return row ?? { monthlyUsd: null, monthlyTokens: null, maxTasks: null };
+}
+
+export async function saveMemberLimits(db: Db, userId: string, limits: MemberLimits) {
+  await db.insert(memberLimits).values({ userId, ...limits })
+    .onConflictDoUpdate({ target: memberLimits.userId, set: limits });
+}
+
 /** Months are calendar months in UTC. */
 export const monthStart = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth()));
 
@@ -83,7 +97,10 @@ export async function usageTotals(db: Db, column: "projectId" | "runId", id: str
   return row;
 }
 
-type Call = Target & { projectId: string; runId: string; slot: Slot; inputTokens: number; outputTokens: number };
+type Call = Target & { projectId: string; runId: string; slot: Slot; inputTokens: number; outputTokens: number;
+  /** Who pays when `projectId` is not a project, as for a quick chat. */
+  account?: { userId: string; repository: string };
+};
 
 /**
  * Checks every limit and records the call's estimate in one transaction. The user row is locked,
@@ -91,12 +108,15 @@ type Call = Target & { projectId: string; runId: string; slot: Slot; inputTokens
  */
 export async function reserveCall(db: Db, call: Call) {
   return db.transaction(async (tx) => {
-    const [{ userId, repository }] = await tx.select({ userId: projects.userId, repository: projects.repository })
-      .from(projects).where(eq(projects.id, call.projectId));
+    const { account: payer, ...use } = call;
+    const [{ userId, repository }] = payer ? [payer] : await tx
+      .select({ userId: projects.userId, repository: projects.repository })
+      .from(projects).where(eq(projects.id, use.projectId));
     // "no key update" leaves rows that only reference the user free to be inserted.
     await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
     const limits = await getLimits(tx, call.projectId);
     const account = await getAccountLimits(tx, userId);
+    const member = await getMemberLimits(tx, userId);
     const run = await usageTotals(tx, "runId", call.runId);
     const project = await usageTotals(tx, "projectId", call.projectId);
     const [month] = await tx.select(totals).from(modelUsage)
@@ -109,6 +129,9 @@ export async function reserveCall(db: Db, call: Call) {
     if (account.monthlyTokens !== null && over(month, account.monthlyTokens)) {
       throw new BudgetError("monthly token cap");
     }
+    if (member.monthlyTokens !== null && over(month, member.monthlyTokens)) {
+      throw new BudgetError("member token budget");
+    }
     const [own] = await tx.select({ maxTokens: runs.maxTokens, maxUsd: runs.maxUsd }).from(runs)
       .where(eq(runs.id, call.runId));
     if (own?.maxTokens != null && over(run, own.maxTokens)) throw new BudgetError("schedule token budget");
@@ -118,13 +141,16 @@ export async function reserveCall(db: Db, call: Call) {
       if (account.monthlyUsd !== null && month.costUsd + costUsd > account.monthlyUsd) {
         throw new BudgetError("monthly cost cap");
       }
+      if (member.monthlyUsd !== null && month.costUsd + costUsd > member.monthlyUsd) {
+        throw new BudgetError("member cost budget");
+      }
       if (own?.maxUsd != null && run.costUsd + costUsd > own.maxUsd) throw new BudgetError("schedule cost budget");
       if (limits.runUsd !== null && run.costUsd + costUsd > limits.runUsd) throw new BudgetError("run cost budget");
       if (limits.projectUsd !== null && project.costUsd + costUsd > limits.projectUsd) {
         throw new BudgetError("project cost budget");
       }
     }
-    const [row] = await tx.insert(modelUsage).values({ ...call, userId, repository, costUsd })
+    const [row] = await tx.insert(modelUsage).values({ ...use, userId, repository, costUsd })
       .returning({ id: modelUsage.id });
     return row.id;
   });

@@ -7,7 +7,7 @@ import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { conversations, projects, runs, type Checkpoint } from "@/db/schema";
 import { alertInBackground } from "@/lib/alerts";
-import { BudgetError } from "@/lib/agents/budget";
+import { BudgetError, getMemberLimits } from "@/lib/agents/budget";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { serviceNote } from "@/lib/environment/catalog";
@@ -63,7 +63,7 @@ export class RunActiveError extends Error {
   }
 }
 
-type Claim = { projectId: string; run: boolean; controller: AbortController; ended: Promise<void>; end: () => void };
+type Claim = { projectId: string; run: boolean; ownerId?: string; controller: AbortController; ended: Promise<void>; end: () => void };
 
 const shared = globalThis as {
   plenumRuns?: Map<string, Claim>;
@@ -76,10 +76,16 @@ const active = (shared.plenumRuns ??= new Map());
 const closing = (shared.plenumClosing ??= new Set());
 
 /** Throws when the checkout is taken or, for a run, when every sandbox already has one. */
-function claim(projectId: string, workspace: string, run: boolean): Claim {
+function claim(
+  projectId: string, workspace: string, run: boolean, owner?: { id: string; maxTasks: number | null },
+): Claim {
   if (closing.has(projectId) || active.has(workspace)) throw new RunActiveError();
   if (run && atCapacity()) {
     throw new RunActiveError("As many tasks as may run at once are running. This one has to wait.");
+  }
+  // Checked here, with no await before the claim is stored, so that two starts cannot both pass.
+  if (run && owner && owner.maxTasks !== null && runningOf(owner.id) >= owner.maxTasks) {
+    throw new RunActiveError(`You have ${owner.maxTasks} tasks running, the most you may run at once. This one has to wait.`);
   }
   const controller = new AbortController();
   let resolve = () => {};
@@ -88,12 +94,20 @@ function claim(projectId: string, workspace: string, run: boolean): Claim {
     active.delete(workspace);
     resolve();
   };
-  const held = { projectId, run, controller, ended, end };
+  const held = { projectId, run, ownerId: owner?.id, controller, ended, end };
   active.set(workspace, held);
   return held;
 }
 
 export const atCapacity = () => [...active.values()].filter((c) => c.run).length >= sandboxConfig().maxRunning;
+
+const runningOf = (ownerId: string) => [...active.values()].filter((c) => c.run && c.ownerId === ownerId).length;
+
+/** How many more tasks this user's projects may start now, under the limit the server's owner set. */
+export async function taskSlots(db: Db, userId: string) {
+  const { maxTasks } = await getMemberLimits(db, userId);
+  return maxTasks === null ? Infinity : Math.max(0, maxTasks - runningOf(userId));
+}
 
 /** Stops any run in the checkout, waits for it, and keeps new ones out until the returned function is called. */
 export async function holdCheckout(projectId: string, workspace = projectId) {
@@ -158,14 +172,17 @@ export async function startRun(
 ) {
   const { db, sandbox = new Sandboxes(), client } = deps;
   const { projectId, userId, mode = "implement" } = input;
-  const [target] = await db.select({ kind: projects.kind }).from(projects).where(eq(projects.id, projectId));
+  const [target] = await db.select({ kind: projects.kind, userId: projects.userId }).from(projects).where(eq(projects.id, projectId));
   if (target?.kind === "terminal") throw new TerminalProjectError();
   const message = redact((await projectEnv(db, projectId)).scrub(input.message));
   const existing = input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined;
   const workspaceId = existing ? existing.workspaceId
     : input.workspaceId !== undefined ? input.workspaceId : await planWorkspace(db, projectId);
   const workspace = workspaceId ?? projectId;
-  const { controller, end } = claim(projectId, workspace, true);
+  // The project owner's limit: an editor's run counts against it, like its budget.
+  const ownerId = target?.userId ?? userId;
+  const { maxTasks } = await getMemberLimits(db, ownerId);
+  const { controller, end } = claim(projectId, workspace, true, { id: ownerId, maxTasks });
   let context: RunContext;
   try {
     // No id starts a new conversation.

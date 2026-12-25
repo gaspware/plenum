@@ -27,6 +27,8 @@ export const users = pgTable("users", {
   role: userRole().notNull().default("member"),
   /** Lowercase. Used to sign in with a password. */
   email: text().unique(),
+  /** When someone showed, or the owner said, that `email` is this person's. Sign-in does not depend on it. */
+  emailVerifiedAt: timestamp({ withTimezone: true }),
   passwordHash: text(),
   /** Encrypted. Asked for at sign-in once `totpEnabledAt` is set. */
   totpSecret: text(),
@@ -544,6 +546,15 @@ export const accountLimits = pgTable("account_limits", {
   monthlyTokens: bigint({ mode: "number" }),
 });
 
+/** What the server's owner allows a member. No row or null means no limit. Members cannot change these. */
+export const memberLimits = pgTable("member_limits", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  monthlyUsd: doublePrecision(),
+  monthlyTokens: bigint({ mode: "number" }),
+  /** How many of the member's tasks may run at once. */
+  maxTasks: integer(),
+});
+
 export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply"]);
 
 /** Kept after its project is deleted, so the project is not a foreign key. */
@@ -747,4 +758,65 @@ export const customAgents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.userId, t.name)],
+);
+
+/** A user's queue of tasks, which Plenum works through in order. See lib/board. */
+export const boardTasks = pgTable(
+  "board_tasks",
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    prompt: text().notNull(),
+    position: integer().notNull(),
+    /** "pending" is queued. */
+    status: text().$type<ScheduleStatus>().notNull().default("pending"),
+    reason: text(),
+    /** The user's permission to push the task's branch and open a pull request. */
+    openPullRequest: boolean().notNull().default(false),
+    conversationId: uuid().references(() => conversations.id, { onDelete: "set null" }),
+    pullRequest: text(),
+    createdAt: createdAt(),
+    finishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [index().on(t.userId, t.status, t.position)],
+);
+
+/** No row means the queue has never been started. */
+export const boards = pgTable("boards", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  running: boolean().notNull().default(false),
+  /** When to begin, as for overnight work. Null begins at once. */
+  startsAt: timestamp({ withTimezone: true }),
+  /** Why Plenum paused the queue by itself. */
+  reason: text(),
+});
+
+export type QuickMessage = { role: "user" | "assistant"; content: string };
+
+/** A conversation with a model and no repository. */
+export const quickChats = pgTable(
+  "quick_chats",
+  {
+    id: id(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    title: text().notNull(),
+    provider: text().$type<Provider>().notNull(),
+    model: text().notNull(),
+    messages: jsonb().$type<QuickMessage[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.userId, t.updatedAt)],
+);
+
+/** Inbox items the user put away. The key names the exact event, so a new one shows again. */
+export const inboxDismissed = pgTable(
+  "inbox_dismissed",
+  {
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    key: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
 );

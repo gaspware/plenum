@@ -1,10 +1,36 @@
-/** The service worker: shows push alerts and opens what they are about. Served from the root for its scope. */
+import { SHARE_CACHE } from "@/lib/share-target";
+
+/** The service worker: shows push alerts, and keeps what other apps share. Served from the root for its scope. */
 const WORKER = `
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(clients.claim()));
 
 const windows = () => clients.matchAll({ type: "window", includeUncontrolled: true });
 const at = (client, url) => new URL(client.url).pathname === url.pathname;
+
+// A share from another app. It never reaches the server: it waits in the cache until a project is chosen.
+async function receive(request) {
+  const form = await request.formData();
+  await caches.delete("${SHARE_CACHE}");
+  const cache = await caches.open("${SHARE_CACHE}");
+  const parts = ["title", "text", "url"].map((name) => String(form.get(name) || "").trim()).filter(Boolean);
+  // Android often puts a link in the text, and a page's title beside it.
+  const text = [...new Set(parts)].join("\\n").slice(0, 10000);
+  await cache.put("/shared/text", new Response(JSON.stringify({ text })));
+  const images = form.getAll("images").filter((file) => file.type && file.type.startsWith("image/")).slice(0, 8);
+  for (const [i, file] of images.entries()) {
+    await cache.put("/shared/image/" + i, new Response(file, {
+      headers: { "content-type": file.type, "x-name": encodeURIComponent(file.name) },
+    }));
+  }
+  return Response.redirect("/receive", 303);
+}
+
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== "POST" || url.pathname !== "/receive" || url.origin !== location.origin) return;
+  event.respondWith(receive(event.request));
+});
 
 self.addEventListener("push", (event) => {
   const { title, body, url, tag } = event.data.json();

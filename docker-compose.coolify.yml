@@ -38,6 +38,9 @@ services:
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
       MODEL_ALLOWED_HOSTS: ${MODEL_ALLOWED_HOSTS:-}
+      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      SEARXNG_URL: ${SEARXNG_URL:-}
       # Live app preview: a second domain of this service, on port 3001.
       PREVIEW_URL: ${PREVIEW_URL:-}
       UPDATE_CHECK: ${UPDATE_CHECK:-}
@@ -97,7 +100,7 @@ services:
     network_mode: none
 
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
     environment:
       POSTGRES_USER: plenum
@@ -112,22 +115,20 @@ services:
       retries: 10
     networks: [database]
 
+  # The only holder of the Docker socket. It checks each request and its body, see docker-proxy/proxy.mjs.
   socket-proxy:
-    image: tecnativa/docker-socket-proxy:v0.4.1
+    build: .
+    command: ["node", "docker-proxy/proxy.mjs"]
+    # Root only to open the socket; it has no capabilities.
+    user: root
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
     restart: unless-stopped
-    # Only what per-project sandboxes need. POST also permits DELETE.
-    environment:
-      CONTAINERS: 1
-      EXEC: 1
-      NETWORKS: 1
-      VOLUMES: 1
-      # Read-only: disk usage on the Server page.
-      SYSTEM: 1
-      # Downloading the images of projects that chose their own, and of services.
-      IMAGES: 1
-      POST: 1
+    healthcheck:
+      disable: true
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run/docker.sock:/var/run/docker.sock
     networks: [docker]
 
 volumes:

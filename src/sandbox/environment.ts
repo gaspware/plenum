@@ -95,7 +95,7 @@ export async function connectServices(docker: Docker, checkout: string, network:
 export async function stopUnusedServices(docker: Docker, only?: string) {
   const list = async (label: string) => {
     const filters = encodeURIComponent(JSON.stringify({ label: [label], status: ["running"] }));
-    return (await docker.call<{ Id: string; Labels?: Record<string, string> }[]>("GET", `/containers/json?filters=${filters}`)) ?? [];
+    return (await docker.call<{ Names: string[]; Labels?: Record<string, string> }[]>("GET", `/containers/json?filters=${filters}`)) ?? [];
   };
   const running = await list(only ? `${SERVICE_LABEL}=${only}` : SERVICE_LABEL);
   if (!running.length) return;
@@ -105,7 +105,8 @@ export async function stopUnusedServices(docker: Docker, only?: string) {
   ]);
   for (const container of running) {
     if (!used.has(container.Labels?.[SERVICE_LABEL])) {
-      await docker.call("POST", `/containers/${container.Id}/stop?t=10`, undefined, [404]);
+      // By name: the Docker proxy knows Plenum's containers by it.
+      await docker.call("POST", `/containers/${container.Names[0].slice(1)}/stop?t=10`, undefined, [404]);
     }
   }
 }

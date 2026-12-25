@@ -31,7 +31,7 @@ export async function createOwner(db: Db, email: string, password: string): Prom
   return db.transaction(async (tx) => {
     await tx.execute(admitLock);
     if (await findOwner(tx)) return null;
-    const [user] = await tx.insert(users).values({ email, passwordHash, login: nameOf(email), role: "owner" }).returning();
+    const [user] = await tx.insert(users).values({ email, emailVerifiedAt: new Date(), passwordHash, login: nameOf(email), role: "owner" }).returning();
     return user;
   });
 }
@@ -47,7 +47,7 @@ export async function createInvite(db: Db, email: string) {
   const [user] = await db.select().from(users).where(eq(users.email, email));
   if (user?.role === "owner") return null;
   const token = await saveLink(db, email, user?.id, randomBytes(32).toString("base64url"), INVITE_MS);
-  return { token, existing: user?.login ?? null };
+  return { token, existing: user?.login ?? null, unconfirmed: Boolean(user) && !user.emailVerifiedAt };
 }
 
 async function saveLink(db: Db, email: string, userId: string | undefined, token: string, lasts: number) {
@@ -82,12 +82,16 @@ export async function acceptInvite(db: Db, token: string, password: string): Pro
     if (invite.userId) {
       await tx.delete(sessions).where(eq(sessions.userId, invite.userId));
       await tx.delete(apiTokens).where(eq(apiTokens.userId, invite.userId));
-      const [user] = await tx.update(users).set(token.startsWith(RESET) ? { passwordHash } : { passwordHash, invited: true })
+      // Either the link was mailed to the address, or the owner made it for that address.
+      const confirmed = { passwordHash, emailVerifiedAt: new Date() };
+      const [user] = await tx.update(users).set(token.startsWith(RESET) ? confirmed : { ...confirmed, invited: true })
         .where(and(eq(users.id, invite.userId), eq(users.email, invite.email))).returning();
       return user ?? null;
     }
     const [user] = await tx.insert(users)
-      .values({ email: invite.email, passwordHash, login: nameOf(invite.email), invited: true })
+      .values({
+        email: invite.email, emailVerifiedAt: new Date(), passwordHash, login: nameOf(invite.email), invited: true,
+      })
       .onConflictDoNothing({ target: users.email }).returning();
     return user ?? null;
   });

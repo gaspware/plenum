@@ -12,5 +12,5 @@ export async function POST(request: Request) {
   if (!email) return new Response("Enter an email address.", { status: 400 });
   const invite = await createInvite(getDb(), email);
   if (!invite) return new Response("That is your own account.", { status: 400 });
-  return NextResponse.json({ url: appUrl(`/invite/${invite.token}`).href, existing: invite.existing });
+  return NextResponse.json({ url: appUrl(`/invite/${invite.token}`).href, existing: invite.existing, unconfirmed: invite.unconfirmed });
 }

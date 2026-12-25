@@ -14,7 +14,7 @@ export function sandboxConfig(env: Record<string, string | undefined> = process.
     maxRunning: Math.max(1, Math.floor(positive(env.SANDBOX_MAX_RUNNING, 3))),
     idleMs: positive(env.SANDBOX_IDLE_MINUTES, 30) * 60_000,
     nanoCpus: Math.round(positive(env.SANDBOX_CPUS, 2) * 1e9),
-    // The socket proxy drops a silent connection after 10 minutes.
+    // Long enough for builds and test runs.
     commandTimeoutSeconds: Math.min(positive(env.SANDBOX_COMMAND_TIMEOUT_SECONDS, 600), 600),
   };
 }
