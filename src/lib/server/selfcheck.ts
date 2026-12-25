@@ -6,6 +6,7 @@ import { eq, isNotNull, and } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import { users } from "@/db/schema";
+import { msg } from "@/lib/i18n";
 import { alertOwner } from "@/lib/alerts";
 import { checkApp } from "@/lib/github-app";
 import { PREVIEW_PORT, previewConfig } from "@/lib/preview/config";
@@ -46,30 +47,30 @@ const probes = (): Probes => ({
 
 export function selfChecks(db: Db, { env, sandboxes, reach, preview, github }: Probes = probes()): Promise<Check[]> {
   return Promise.all([
-    check("Sign-in", async () => {
-      if (!env.APP_ENCRYPTION_KEY) return failed("APP_ENCRYPTION_KEY is not set.");
-      if (!URL.canParse(env.APP_URL ?? "")) return failed("APP_URL is not a full URL.");
+    check(msg("Sign-in"), async () => {
+      if (!env.APP_ENCRYPTION_KEY) return failed(msg("APP_ENCRYPTION_KEY is not set."));
+      if (!URL.canParse(env.APP_URL ?? "")) return failed(msg("APP_URL is not a full URL."));
       const [owner] = await db.select({ id: users.id }).from(users)
         .where(and(eq(users.role, "owner"), isNotNull(users.passwordHash)));
       const oauth = [["GITHUB_APP_CLIENT_ID", "GITHUB_APP_CLIENT_SECRET"], ["GITLAB_CLIENT_ID", "GITLAB_CLIENT_SECRET"],
         ["GITEA_CLIENT_ID", "GITEA_CLIENT_SECRET"]].some((names) => names.every((name) => env[name]));
-      if (!oauth && !owner) return warning("No sign-in provider is set up, and the owner has no password.");
+      if (!oauth && !owner) return warning(msg("No sign-in provider is set up, and the owner has no password."));
       const reached = await reach(new URL("/api/health", env.APP_URL)).catch(() => false);
-      return reached ? ok("Set up, and Plenum answers at its address.")
-        : warning("Set up, but the server could not reach its own APP_URL. Check that you can sign in.");
+      return reached ? ok(msg("Set up, and Plenum answers at its address."))
+        : warning(msg("Set up, but the server could not reach its own APP_URL. Check that you can sign in."));
     }),
     sandboxCheck(sandboxes),
-    check("Preview", async () => {
-      if (!env.PREVIEW_URL) return warning("PREVIEW_URL is not set, so previews are off.");
+    check(msg("Preview"), async () => {
+      if (!env.PREVIEW_URL) return warning(msg("PREVIEW_URL is not set, so previews are off."));
       const config = previewConfig(env);
       if ("problem" in config) return failed(config.problem!);
-      return await preview() ? ok("The preview server answers. Its public address is not tried.")
-        : failed("The preview server does not answer.");
+      return await preview() ? ok(msg("The preview server answers. Its public address is not tried."))
+        : failed(msg("The preview server does not answer."));
     }),
-    check("GitHub", async () => {
-      if (!env.GITHUB_APP_ID && !env.GITHUB_APP_CLIENT_ID) return warning("GitHub is not set up.");
+    check(msg("GitHub"), async () => {
+      if (!env.GITHUB_APP_ID && !env.GITHUB_APP_CLIENT_ID) return warning(msg("GitHub is not set up."));
       await github();
-      return ok("GitHub accepts the app's ID and private key.");
+      return ok(msg("GitHub accepts the app's ID and private key."));
     }),
   ]);
 }

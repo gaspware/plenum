@@ -83,7 +83,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
                 <h2 className="font-semibold">{tr(PROVIDER_INFO[provider].label)}</h2>
                 {source && <span className="bg-secondary rounded-full px-2 py-0.5 text-xs">{tr(SOURCES[source])}</span>}
                 <span className={cn("ml-auto text-sm", result.ok ? "text-foreground" : result.reason === "no-key" ? "text-muted-foreground" : "text-destructive")}>
-                  {result.ok ? `${result.models.length} ${result.models.length === 1 ? "model" : "models"}` : result.reason === "no-key" ? <T k={"Add key"} /> : <T k={"Problem"} />}
+                  {result.ok ? `${result.models.length} ${result.models.length === 1 ? tr("model") : tr("models")}` : result.reason === "no-key" ? <T k={"Add key"} /> : <T k={"Problem"} />}
                 </span>
                 <ChevronDown aria-hidden className="text-muted-foreground size-4 transition-transform group-open:rotate-180" />
               </summary>
