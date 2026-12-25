@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Releases** (repository tab): suggests the version and notes, updates the changelog and version number, then tags and publishes.
+- **Deploy by SFTP** (project settings) uploads a folder to ordinary web hosting, after you review the file list and confirm the server's key.
 - PHP 8.4 with Composer and the usual extensions is in the default sandbox image, so rebuild it.
 - A project can use an image of its own: a ready-made Go, Rust, Java, .NET or Ruby one, or any from a public registry (**Settings > Image and services**).
 - A project can run PostgreSQL, MariaDB and Redis beside its sandbox.
