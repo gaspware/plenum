@@ -95,6 +95,9 @@ export function sandboxNames(projectId: string) {
   };
 }
 
+/** On a sandbox's container: the id of the default image its tools came from. */
+const IMAGE_LABEL = "plenum.image";
+
 export const volumeMount = (Source: string, Target: string) => ({ Type: "volume", Source, Target });
 
 /** The limits of every container that runs a task's code. No restart policy: after a reboot the firewall must be in place first. */
@@ -266,8 +269,16 @@ export class Sandboxes {
     const image = android ? null : chosen;
     await startServices(docker, projectId, names.network, services, (net, mounts, memory) =>
       hostConfig(net, mounts, memory, this.config.nanoCpus));
-    const exists = image && (await docker.call<{ Id?: string }>("GET", `/containers/${names.container}/json`, undefined, [404]))?.Id;
-    if (!exists) {
+    // What an upgrade built. A container made from an earlier one is replaced once it has stopped.
+    const current = (await docker.call<{ Id?: string }>("GET", `/images/${this.config.image}/json`, undefined, [404]))?.Id;
+    type Found = { Id?: string; Image?: string; State?: { Running?: boolean }; Config?: { Labels?: Record<string, string> } };
+    let found = await docker.call<Found | undefined>("GET", `/containers/${names.container}/json`, undefined, [404]);
+    const made = found?.Config?.Labels?.[IMAGE_LABEL] ?? found?.Image;
+    if (found?.Id && current && made && made !== current && !found.State?.Running) {
+      await docker.call("DELETE", `/containers/${names.container}?force=true`, undefined, [404]);
+      found = undefined;
+    }
+    if (!found?.Id) {
       const own = image
         ? await ownImage(docker, image, this.config.image,
           { workspace: names.volume, seed: `plenum-seed-${projectId}`, network: names.network },
@@ -283,7 +294,7 @@ export class Sandboxes {
           User: "node",
           WorkingDir: WORKSPACE,
           // The label asks the runner for the daemon.
-          Labels: dockerOn ? { ...Labels, "plenum.docker": "1" } : Labels,
+          Labels: { ...Labels, ...(current && { [IMAGE_LABEL]: current }), ...(dockerOn && { "plenum.docker": "1" }) },
           Env: env.length ? env : undefined,
           ...own?.config,
           HostConfig: hostConfig(

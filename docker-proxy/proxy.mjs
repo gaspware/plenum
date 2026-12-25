@@ -28,7 +28,8 @@ const shape = (rules, required = []) => (value) =>
   object(value) && required.every((key) => Object.hasOwn(value, key))
   && Object.entries(value).every(([key, v]) => Object.hasOwn(rules, key) && rules[key](v));
 
-const notRoot = (value) => string(value) && !/^(root|0*)(:|$)/i.test(value);
+// Docker reads "+0" and "-0" as root too.
+const notRoot = (value) => string(value) && !/^(root|[+-]?0*)(:|$)/i.test(value);
 
 /** Plenum's tools, copied by Docker from the sandbox image and shared by projects with an image of their own. */
 const TOOLS = /^plenum-tools-(lib|bin)-[0-9a-f]{12}$/;

@@ -32,7 +32,7 @@ export function Page({ title, intro, back, action, children }: PageProps) {
 /** A row of links between related pages, or to the sections of one. */
 export function Tabs({ label, current, links }: { label: string; current?: string; links: readonly (readonly [string, string])[] }) {
   return (
-    <nav aria-label={label} className="bg-muted flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg p-1 text-sm whitespace-nowrap">
+    <nav aria-label={label} className="bg-muted flex w-fit max-w-full flex-wrap gap-1 rounded-lg p-1 text-sm whitespace-nowrap">
       {links.map(([href, name]) => (
         <a
           key={href} href={href} aria-current={current === href ? "page" : undefined}

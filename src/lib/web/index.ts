@@ -65,20 +65,58 @@ export async function webSearch(query: string, signal: AbortSignal): Promise<Fou
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
+const UNSHOWN = /^(script|style|noscript|svg|template|head)$/;
+const BLOCK = /^(p|div|section|article|ul|ol|table|tr|pre|blockquote|br|header|footer|nav|main)$/;
+
+/**
+ * The page's tags turned into line breaks, list marks and links. One pass, because a page is a
+ * stranger's text: a pattern that rescans for a closing mark can hold the server for minutes.
+ */
+function strip(html: string, base: URL) {
+  const out: string[] = [];
+  const unclosed = new Set<string>();
+  let link: { url: URL; from: number } | undefined;
+  let at = 0;
+  while (at < html.length) {
+    const open = html.indexOf("<", at);
+    if (open < 0) break;
+    out.push(html.slice(at, open));
+    const comment = html.startsWith("<!--", open);
+    const close = html.indexOf(comment ? "-->" : ">", open);
+    // The rest has no tag left to find.
+    if (close < 0) {
+      at = open;
+      break;
+    }
+    at = close + (comment ? 3 : 1);
+    if (comment) continue;
+    const tag = html.slice(open + 1, close);
+    const [, slash, name = ""] = /^(\/?)([a-z][a-z0-9]*)?/i.exec(tag)!;
+    const element = name.toLowerCase();
+    if (!slash && UNSHOWN.test(element) && !unclosed.has(element)) {
+      const end = new RegExp(`</${element}\\s*>`, "gi");
+      end.lastIndex = at;
+      if (end.exec(html)) at = end.lastIndex;
+      else unclosed.add(element);
+    } else if (element === "a" && !slash) {
+      const href = /\shref\s*=\s*(?:"([^"#][^"]*)"|'([^'#][^']*)')/i.exec(tag);
+      const url = href && URL.parse(href[1] ?? href[2], base);
+      link = url && /^https?:$/.test(url.protocol) ? { url, from: out.length } : undefined;
+    } else if (element === "a" && link) {
+      const label = out.splice(link.from).join("");
+      out.push(label.trim() ? `[${label}](${link.url.href})` : label);
+      link = undefined;
+    } else if (element === "li" && !slash) out.push("\n- ");
+    else if (/^h[1-6]$/.test(element)) out.push(slash ? "\n" : `\n\n${"#".repeat(Number(element[1]))} `);
+    else if (BLOCK.test(element)) out.push("\n");
+  }
+  out.push(html.slice(at));
+  return out.join("");
+}
+
 /** The readable text of a page, with links kept so that documentation can be followed. */
 export function htmlToText(html: string, base: URL) {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|template|head)\b[\s\S]*?<\/\1\s*>/gi, " ")
-    .replace(/<a\b[^>]*?\bhref\s*=\s*["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href, label) => {
-      const url = URL.parse(href, base);
-      return url && /^https?:$/.test(url.protocol) && label.replace(/<[^>]*>/g, "").trim()
-        ? `[${label}](${url.href})` : label;
-    })
-    .replace(/<li\b[^>]*>/gi, "\n- ")
-    .replace(/<h([1-6])\b[^>]*>/gi, (_, level) => `\n\n${"#".repeat(Number(level))} `)
-    .replace(/<\/?(p|div|section|article|ul|ol|table|tr|pre|blockquote|h[1-6]|br|header|footer|nav|main)\b[^>]*>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
+  return strip(html, base)
     .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (all, code: string) => {
       if (code[0] !== "#") return ENTITIES[code.toLowerCase()] ?? all;
       const point = Number(code[1] === "x" || code[1] === "X" ? `0x${code.slice(2)}` : code.slice(1));

@@ -33,3 +33,9 @@ test("pages become text with their links", async () => {
   expect(found.sources).toEqual(["https://a.example/p"]);
   expect(found.output).toContain("## Use & keep");
 });
+
+test("a page of unclosed marks does not stall the server", () => {
+  const started = Date.now();
+  for (const mark of ["<", "<!--", "<a ", "<script>"]) htmlToText(mark.repeat(2_000_000 / mark.length), new URL("https://example.com"));
+  expect(Date.now() - started).toBeLessThan(10_000);
+});
