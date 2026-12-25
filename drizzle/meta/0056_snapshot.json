@@ -1,5 +1,5 @@
 {
-  "id": "44febc38-709a-4661-976a-35d8360da847",
+  "id": "f847f904-95b5-42f3-9481-0973d24cc274",
   "prevId": "95ab3fac-bce3-419e-addc-2273b9e8ae0f",
   "version": "7",
   "dialect": "postgresql",
@@ -404,6 +404,24 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "summary_time": {
+          "name": "summary_time",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_time_zone": {
+          "name": "summary_time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_next_at": {
+          "name": "summary_next_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -641,21 +659,13 @@
           "name": "project_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "repository": {
           "name": "repository",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "actor": {
-          "name": "actor",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
+          "notNull": true
         },
         "type": {
           "name": "type",
@@ -5559,12 +5569,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "stopped_at": {
-          "name": "stopped_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "locale": {
           "name": "locale",
           "type": "text",
@@ -5772,11 +5776,7 @@
         "deploy",
         "chat_reply",
         "release",
-        "test_link",
-        "token",
-        "key",
-        "sign",
-        "stop"
+        "test_link"
       ]
     },
     "public.ci_status": {

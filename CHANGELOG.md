@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Check keys and terminal agents** (Settings): one button sends a tiny request with each model key and starts each terminal agent, and shows what works.
 - **Norwegian (bokmål)** interface: chosen under Settings, Account, or follows the browser. Each further language is one file in `src/lib/i18n`.
 - **Plugins** (project settings): tools, skills, agents and buttons from a repository or a file, shown in full before you install. Their commands run only in the sandbox. See [docs/plugins.md](docs/plugins.md).
 - **Full backup and restore** (`plenum` command on the server): database, project files, service data and settings in one file locked with your passphrase, restored on a new server with one command.
