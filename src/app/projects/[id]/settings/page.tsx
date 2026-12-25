@@ -21,6 +21,7 @@ import { listVariables } from "@/lib/variables";
 import { DeleteProject } from "./delete";
 import { Deploy } from "./deploy";
 import { DevEnvironment } from "./dev-setup";
+import { Environment } from "./environment";
 import { McpServers } from "./mcp";
 import { Memory } from "./memory";
 import { ModelPicker } from "./model-picker";
@@ -68,9 +69,9 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
     <Page title={`${project.repository} settings`} back={{ href: `/projects/${project.id}`, label: "Back to project" }}>
       <Tabs
         label="Project settings sections"
-        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#network", "Network"], ["#sharing", "Sharing"]] : [
+        links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#network", "Network"], ["#sharing", "Sharing"]] : [
           ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
-          ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sharing", "Sharing"],
+          ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sharing", "Sharing"],
           [`/projects/${project.id}/schedules`, "Schedules →"],
         ]}
       />
@@ -175,6 +176,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       {!claude && <Memory projectId={project.id} initial={await listNotes(db, project.id)} />}
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       {!claude && <McpServers projectId={project.id} initial={await listServers(db, project.id)} />}
+      <Environment projectId={project.id} image={project.sandboxImage} services={project.services} />
       <DevEnvironment projectId={project.id} initial={project.devSetup} />
       <Deploy projectId={project.id} connected={Boolean(await getConnection(db, user.id))} />
       {(claude || enabledAgents().length > 0) && <ProjectType projectId={project.id} kind={project.kind} />}

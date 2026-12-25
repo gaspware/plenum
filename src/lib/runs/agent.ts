@@ -57,6 +57,8 @@ export type RunContext = {
   mcp?: McpRun;
   /** The prompt section as the run started, and how many notes its agents have saved. */
   notes?: string;
+  /** What runs beside the sandbox. */
+  environment?: string;
   /** The files as the run started. */
   repoMap?: string;
   /** The skills there were when the run started. */
@@ -144,7 +146,8 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     : mode === "implement" ? INSTRUCTIONS[slot]
     : root ? COMMANDS[mode].role
     : (COMMANDS[mode] as CommandSpec).helperRoles?.[slot as "scout" | "reviewer"] ?? READ_ONLY_ROLES[slot] ?? INSTRUCTIONS[slot];
-  let instructions = assembleInstructions(role, slot, context.settings, context.repoFile, context.notes);
+  let instructions = assembleInstructions(role, slot, context.settings, context.repoFile,
+    [context.environment, context.notes].filter(Boolean).join("\n\n"));
   // The reviewer starts from the diff.
   if (context.repoMap && slot !== "reviewer") instructions += `\n\n${mapInstructions(context.repoMap)}`;
   const external = context.mcp?.tools(slot, mode) ?? {};

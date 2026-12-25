@@ -1,10 +1,30 @@
+# PHP, built from the official image with the extensions applications usually need.
+FROM php:8.4-cli-bookworm AS php
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends libfreetype6-dev libicu-dev libjpeg62-turbo-dev libpng-dev libpq-dev libzip-dev \
+  && docker-php-ext-configure gd --with-freetype --with-jpeg \
+  && docker-php-source extract \
+  && mkdir /usr/src/php/ext/redis \
+  && curl -fsSL https://github.com/phpredis/phpredis/archive/refs/tags/6.2.0.tar.gz | tar -xz -C /usr/src/php/ext/redis --strip-components=1 \
+  && docker-php-ext-install -j"$(nproc)" bcmath exif gd intl mysqli pcntl pdo_mysql pdo_pgsql pgsql redis zip \
+  && rm -rf /usr/local/include/php /usr/local/php /usr/local/bin/phpdbg /usr/local/bin/php-cgi
+
 FROM node:22-bookworm-slim
+# The second half of the list is what PHP loads, and clients for the services a project can add.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     build-essential ca-certificates chromium-headless-shell curl fonts-liberation git python3 python3-pip python3-venv ripgrep unzip \
+    libargon2-1 libcurl4 libfreetype6 libicu72 libjpeg62-turbo libonig5 libpng16-16 libpq5 libreadline8 libsodium23 libsqlite3-0 libxml2 libzip4 \
+    mariadb-client postgresql-client redis-tools \
   # The browser draws without a GPU, so Mesa's drivers and LLVM (about 160 MB) can go.
   && dpkg --purge --force-depends libgl1-mesa-dri libllvm15 libz3-4 \
   && rm -rf /var/lib/apt/lists/*
+COPY --from=php /usr/local/bin/php /usr/local/bin/
+COPY --from=php /usr/local/lib/php /usr/local/lib/php
+COPY --from=php /usr/local/etc/php /usr/local/etc/php
+COPY --from=composer:2.9 /usr/bin/composer /usr/local/bin/composer
+# A project with its own image takes Plenum's tools from here, so ripgrep is among them.
+RUN cp /usr/bin/rg /usr/local/bin/rg
 COPY fsop.mjs browser.mjs claude-chat.mjs /usr/local/lib/plenum/
 # The editor's code intelligence for TypeScript and Python.
 RUN npm install --prefix /usr/local/lib/plenum/ts --no-audit --no-fund typescript@7.1.2 pyright@1.1.414 && npm cache clean --force

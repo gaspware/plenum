@@ -8,8 +8,10 @@ import { AGENT_IDS, AGENTS, isAgentId, type AgentId } from "@/lib/terminal/agent
 
 import { claudeConfig, enabledAgents, sandboxConfig, type ClaudeConfig, type SandboxConfig } from "./config";
 import { Docker } from "./docker";
+import { serviceEnv } from "@/lib/environment/catalog";
+import { connectServices, environmentOf, startServices } from "./environment";
 import { createNetwork } from "./egress";
-import { agentNames, hostConfig, KILL_MARKED, KILL_TERMINALS, lifecycle, removed, TERMINAL, volumeMount } from "./index";
+import { agentNames, hostConfig, KILL_MARKED, KILL_TERMINALS, lifecycle, removed, sandboxNames, TERMINAL, volumeMount } from "./index";
 import * as sandboxUse from "./limit";
 import { withWriteLock } from "./lock";
 import { WORKSPACE } from "./paths";
@@ -79,6 +81,7 @@ export class ClaudeSandboxes {
           // A redeploy made a new egress service, which has to be attached again.
           const names = agentNames(checkout, agent);
           await createNetwork(this.docker, names, checkout, { "plenum.claude": checkout, "plenum.user": this.userId }, agent);
+          await this.services(checkout, names.network);
           return;
         }
         for (const other of sandboxUse.toStop(running, this.claude.maxRunning)) await this.stop(other);
@@ -94,6 +97,7 @@ export class ClaudeSandboxes {
     await this.docker.call("POST", "/volumes/create", { Name: names.workspaceVolume, Labels: { "plenum.project": checkout } });
     await this.docker.call("POST", "/volumes/create", { Name: login, Labels: { "plenum.claude-login": this.userId } });
     const Env = await createNetwork(this.docker, names, checkout, Labels, agent);
+    const services = await this.services(checkout, names.network);
     await this.docker.call("DELETE", `/containers/${names.container}?force=true`, undefined, [404]);
     await this.docker.call("POST", `/containers/create?name=${names.container}`, {
       Image: this.sandbox.image,
@@ -101,7 +105,7 @@ export class ClaudeSandboxes {
       User: "node",
       WorkingDir: WORKSPACE,
       Labels,
-      Env,
+      Env: services.length ? [...(Env ?? []), ...serviceEnv(services)] : Env,
       HostConfig: hostConfig(
         names.network,
         [volumeMount(names.workspaceVolume, WORKSPACE), volumeMount(login, AGENTS[agent].dir)],
@@ -110,6 +114,20 @@ export class ClaudeSandboxes {
       ),
     });
     await this.docker.call("POST", `/containers/${names.container}/start`);
+  }
+
+  /** The project's services, shared with its sandbox and reachable from the agent's own network. */
+  private async services(checkout: string, network: string) {
+    const { services } = await environmentOf(checkout);
+    // They start on the sandbox's network, which has to exist.
+    const home = sandboxNames(checkout);
+    if (services.length) {
+      await createNetwork(this.docker, home, checkout, { "plenum.project": checkout });
+      await startServices(this.docker, checkout, home.network, services, (net, mounts, memory) =>
+        hostConfig(net, mounts, memory, this.sandbox.nanoCpus));
+      await connectServices(this.docker, checkout, network, services);
+    }
+    return services;
   }
 
   private async list(label: string, all = false) {

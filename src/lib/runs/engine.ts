@@ -10,6 +10,7 @@ import { alertInBackground } from "@/lib/alerts";
 import { BudgetError } from "@/lib/agents/budget";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
+import { serviceNote } from "@/lib/environment/catalog";
 import { MAX_REPO_FILE_CHARS, type RepoFile } from "@/lib/agents/instructions";
 import { repoMap } from "@/lib/agents/repo-map";
 import { listCustomAgents } from "@/lib/custom-agents";
@@ -180,6 +181,7 @@ export async function startRun(
       runId: run.id, conversationId: conversation.id, signal: controller.signal, saves: { count: 0 },
       steer: () => steer(context), steered: [], delivered: 0, team: newTeam(), planId: input.planId,
       unattended: deps.unattended ?? deps.quiet, model: conversation.model ?? undefined,
+      environment: serviceNote(project.services),
     };
     const attached = [
       ...(await findImages(db, conversation.id, input.imageIds ?? [])),

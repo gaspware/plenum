@@ -8,9 +8,13 @@ import { AGENT_IDS, type AgentId } from "@/lib/terminal/agents";
 
 import { sandboxConfig, type SandboxConfig } from "./config";
 import { Docker, type ExecResult } from "./docker";
+import {
+  environmentOf, ownImage, removeServiceData, removeServices, startServices, stopUnusedServices,
+} from "./environment";
 import * as sandboxUse from "./limit";
 import { createNetwork, removeNetwork } from "./egress";
 import { withWriteLock } from "./lock";
+import { serviceEnv } from "@/lib/environment/catalog";
 import { PathError, WORKSPACE, workspacePath } from "./paths";
 import { TREE_OPS } from "./tree-ops";
 
@@ -186,7 +190,7 @@ export class Sandboxes {
     const sizes = new Map<string, number>();
     const add = (id: string | undefined, bytes: number) => id && sizes.set(id, (sizes.get(id) ?? 0) + Math.max(0, bytes));
     for (const volume of df.Volumes ?? []) {
-      if (volume.Name.startsWith("plenum-workspace-")) add(volume.Labels?.["plenum.project"], volume.UsageData?.Size ?? 0);
+      if (/^plenum-(workspace|data)-/.test(volume.Name)) add(volume.Labels?.["plenum.project"], volume.UsageData?.Size ?? 0);
     }
     for (const container of df.Containers ?? []) add(container.Labels?.["plenum.project"], container.SizeRw ?? 0);
     return sizes;
@@ -224,6 +228,8 @@ export class Sandboxes {
   async stopIdle(): Promise<void> {
     await withWriteLock("admission", async () => {
       for (const id of sandboxUse.idle(await this.running(), this.config.idleMs)) await this.stop(id);
+      // Services of a terminal agent that stopped on its own.
+      await stopUnusedServices(this.docker);
     });
   }
 
@@ -231,21 +237,36 @@ export class Sandboxes {
     const names = sandboxNames(projectId);
     const Labels = { "plenum.project": projectId };
     await this.docker.call("POST", "/volumes/create", { Name: names.volume, Labels });
-    const Env = await createNetwork(this.docker, names, projectId, Labels);
-    await this.docker.call(
-      "POST",
-      `/containers/create?name=${names.container}`,
-      {
-        Image: this.config.image,
-        Cmd: ["sleep", "infinity"],
-        User: "node",
-        WorkingDir: WORKSPACE,
-        Labels,
-        Env,
-        HostConfig: hostConfig(names.network, [volumeMount(names.volume, WORKSPACE)], this.config.memoryBytes, this.config.nanoCpus),
-      },
-      [409],
-    );
+    const network = await createNetwork(this.docker, names, projectId, Labels);
+    const { image, services } = await environmentOf(projectId);
+    await startServices(this.docker, projectId, names.network, services, (net, mounts, memory) =>
+      hostConfig(net, mounts, memory, this.config.nanoCpus));
+    const exists = image && (await this.docker.call<{ Id?: string }>("GET", `/containers/${names.container}/json`, undefined, [404]))?.Id;
+    if (!exists) {
+      const own = image
+        ? await ownImage(this.docker, image, this.config.image,
+          { workspace: names.volume, seed: `plenum-seed-${projectId}`, network: names.network },
+          (net, mounts, memory) => hostConfig(net, mounts, memory, this.config.nanoCpus))
+        : undefined;
+      const env = [...(own?.env ?? []), ...(network ?? []), ...serviceEnv(services)];
+      await this.docker.call(
+        "POST",
+        `/containers/create?name=${names.container}`,
+        {
+          Image: this.config.image,
+          Cmd: ["sleep", "infinity"],
+          User: "node",
+          WorkingDir: WORKSPACE,
+          Labels,
+          Env: env.length ? env : undefined,
+          ...own?.config,
+          HostConfig: hostConfig(
+            names.network, own ? [own.workspace, ...own.tools] : [volumeMount(names.volume, WORKSPACE)],
+            this.config.memoryBytes, this.config.nanoCpus),
+        },
+        [409],
+      );
+    }
     // 304: already running.
     await this.docker.call("POST", `/containers/${names.container}/start`);
   }
@@ -253,6 +274,7 @@ export class Sandboxes {
   async stop(projectId: string): Promise<void> {
     const { container } = sandboxNames(projectId);
     await this.docker.call("POST", `/containers/${container}/stop?t=5`, undefined, [404]);
+    await stopUnusedServices(this.docker, projectId);
   }
 
   /** Deletes the container, network, and workspace volume. */
@@ -275,6 +297,7 @@ export class Sandboxes {
 
   private async removeContainers(projectId: string): Promise<void> {
     const names = sandboxNames(projectId);
+    await removeServices(this.docker, projectId);
     for (const agent of AGENT_IDS) {
       const beside = agentNames(projectId, agent);
       await this.docker.call("DELETE", `/containers/${beside.container}?force=true`, undefined, [404]);
@@ -288,6 +311,7 @@ export class Sandboxes {
     // The containers mount the workspace volume, so they go first.
     await this.removeContainers(projectId);
     await this.docker.call("DELETE", `/volumes/${sandboxNames(projectId).volume}`, undefined, [404]);
+    await removeServiceData(this.docker, projectId);
   }
 
   /** Runs a command in the workspace. Callers that change files wrap this in `withWriteLock`. */
@@ -333,6 +357,12 @@ export class Sandboxes {
   tunnel(projectId: string, port: number) {
     sandboxUse.touch(projectId);
     return this.docker.stream(sandboxNames(projectId).container, ["node", "-e", TUNNEL, String(port)]);
+  }
+
+  /** What a command in the workspace prints, as it comes: for files too large for `exec` to hold. */
+  stream(projectId: string, command: string[]) {
+    sandboxUse.touch(projectId);
+    return this.docker.stream(sandboxNames(projectId).container, command);
   }
 
   /** An interactive shell in the workspace. `id` marks its processes, for `killTerminals`. */

@@ -39,12 +39,13 @@ import type { AgentId } from "@/lib/terminal/agents";
 
 import { ClaudeChat } from "./claude-chat";
 import { NetworkRequests } from "./network-requests";
+import { OutputsPanel } from "./outputs";
 import { TerminalPanel, type TerminalHandle } from "./terminal";
 
 /** What a narrow screen shows, one at a time. */
 const MOBILE = ["files", "editor", "preview", "terminal", "chat"] as const;
 /** The tabs of the editor area. */
-const VIEWS = ["editor", "preview", "plan", "changes", "github", "ci"] as const;
+const VIEWS = ["editor", "preview", "plan", "changes", "outputs", "github", "ci"] as const;
 /** The same, in vibe mode. */
 const VIBE_MOBILE = ["chat", "preview", "publish"] as const;
 const VIBE_VIEWS = ["preview", "github", "plan"] as const;
@@ -381,6 +382,9 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "changes" && "hidden")}>
               {ready ? <Changes key={scope} projectId={projectId} scope={scope} active={shown === "changes"} reviewable={!terminalProject} /> : <NoCheckout />}
+            </div>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "outputs" && "hidden")}>
+              {ready ? <OutputsPanel key={scope} projectId={projectId} scope={scope} active={shown === "outputs"} /> : <NoCheckout />}
             </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "github" && "hidden")}>
               {/* Also without a checkout: tasks start from issues here. */}

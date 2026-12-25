@@ -49,7 +49,7 @@ export async function createNetwork(
   const url = proxyUrl(checkout, agent);
   return [
     `HTTP_PROXY=${url}`, `HTTPS_PROXY=${url}`, `http_proxy=${url}`, `https_proxy=${url}`,
-    "NO_PROXY=localhost,127.0.0.1", "no_proxy=localhost,127.0.0.1", "NODE_USE_ENV_PROXY=1",
+    "NO_PROXY=localhost,127.0.0.1,postgres,mariadb,mysql,redis", "no_proxy=localhost,127.0.0.1,postgres,mariadb,mysql,redis", "NODE_USE_ENV_PROXY=1",
   ];
 }
 

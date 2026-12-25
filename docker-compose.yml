@@ -44,6 +44,8 @@ services:
       SANDBOX_COMMAND_TIMEOUT_SECONDS: ${SANDBOX_COMMAND_TIMEOUT_SECONDS:-}
       SANDBOX_MAX_RUNNING: ${SANDBOX_MAX_RUNNING:-}
       SANDBOX_IDLE_MINUTES: ${SANDBOX_IDLE_MINUTES:-}
+      # Registries, besides the public ones, that a project\'s image may come from.
+      SANDBOX_REGISTRIES: ${SANDBOX_REGISTRIES:-}
       # Claude Code, off unless set to 1. Turning it on accepts Anthropic's Commercial Terms; see README.
       CLAUDE_CODE: ${CLAUDE_CODE:-}
       CLAUDE_CODE_CHAT: ${CLAUDE_CODE_CHAT:-}
@@ -119,6 +121,8 @@ services:
       VOLUMES: 1
       # Read-only: disk usage on the Server page.
       SYSTEM: 1
+      # Downloading the images of projects that chose their own, and of services.
+      IMAGES: 1
       POST: 1
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
