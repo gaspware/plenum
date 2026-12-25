@@ -5,8 +5,12 @@ import Link from "next/link";
 
 import { T } from "@/lib/i18n/client";
 import { Logo } from "@/components/logo";
+import { StopAll, Stopped } from "@/components/stop-all";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
+import { getDb } from "@/db";
+import { getCurrentUser } from "@/lib/auth/current-user";
+import { stopsFor } from "@/lib/stop/state";
 
 const LINKS = [
   ["/", msg("Projects"), FolderGit2],
@@ -17,6 +21,8 @@ const LINKS = [
 
 export async function AppHeader({ current, login }: { current?: (typeof LINKS)[number][0]; login: string }) {
   const tr = await getT();
+  const user = await getCurrentUser();
+  const stops = user ? await stopsFor(getDb(), user.id) : [];
   return (
     <>
       <header className="bg-background/85 sticky top-0 z-30 border-b backdrop-blur">
@@ -34,6 +40,7 @@ export async function AppHeader({ current, login }: { current?: (typeof LINKS)[n
             <Button asChild variant="ghost" size="sm">
               <Link href="/search" title={tr("Search all projects")}><Search aria-hidden /><span className="sr-only"><T k="Search all projects" /></span></Link>
             </Button>
+            {user && <StopAll everyone={user.role === "owner"} />}
             <ThemeToggle />
             <form method="post" action="/api/auth/logout">
               <Button type="submit" variant="ghost" size="sm" title={tr("Sign out")}>
@@ -44,6 +51,7 @@ export async function AppHeader({ current, login }: { current?: (typeof LINKS)[n
           </div>
         </div>
       </header>
+      {stops.length > 0 && <Stopped mine={stops.some((s) => s.id === user!.id)} />}
       {/* On phones: a bar at the bottom, within reach of a thumb. Outside the header, whose blur would hold it. */}
       <nav data-tabbar aria-label={tr("Main")} className="bg-card fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t px-2 py-1 sm:hidden">
         <Links current={current} />

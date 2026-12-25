@@ -84,7 +84,7 @@ export async function POST(request: Request, { params }: Context) {
         return new Response(msg("The files or settings changed. Look at the list again."), { status: 409 });
       }
       const count = await upload(target, found.files);
-      await recordAudit(db, project, "deploy", `SFTP ${target.host}:${target.remoteDir}, ${count} files from ${found.branch}`);
+      await recordAudit(db, project, "deploy", `SFTP ${target.host}:${target.remoteDir}, ${count} files from ${found.branch}`, own.user.login);
       return Response.json({ count });
     });
   } catch (error) {

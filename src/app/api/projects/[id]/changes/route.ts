@@ -73,7 +73,7 @@ export function DELETE(request: Request, context: Context) {
 }
 
 export function POST(request: Request, context: Context) {
-  return handle(request, context, async ({ db, project, sandbox, extra }) => {
+  return handle(request, context, async ({ db, user, project, sandbox, extra }) => {
     const body = await request.json().catch(() => null);
     const message = typeof body?.message === "string" ? body.message.trim() : "";
     if (!message || message.length > MAX_MESSAGE) return new Response("Invalid message", { status: 400 });
@@ -82,7 +82,7 @@ export function POST(request: Request, context: Context) {
     const author = await commitAuthor(db, project.userId, github);
     const commit = await commitChanges(sandbox, project, author, message, paths(body));
     if (!extra) await dropReview(db, project);
-    await recordAudit(db, project, "commit", extra ? `${project.repository} ${commit}` : commit);
+    await recordAudit(db, project, "commit", extra ? `${project.repository} ${commit}` : commit, user.login);
     return Response.json({ commit });
   });
 }

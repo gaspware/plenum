@@ -84,17 +84,17 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
       await startFresh(deps, project);
       // The old commits are gone from the branch, so there is nothing to undo back to.
       await dropCheckpoints(db, project.id, project.workspace);
-      await recordAudit(db, project, "commit", `Started fresh from ${project.baseBranch}`);
+      await recordAudit(db, project, "commit", `Started fresh from ${project.baseBranch}`, user.login);
       return Response.json({});
     }
     if (action === "push") {
       const pushed = await pushBranch(deps, project);
-      await recordAudit(db, project, "push", pushed.commit);
+      await recordAudit(db, project, "push", pushed.commit, user.login);
       return Response.json(pushed);
     }
     if (action === "pull-request") {
       const opened = await openPullRequest(deps, project, title, description);
-      await recordAudit(db, project, "pull_request", opened.pullRequest);
+      await recordAudit(db, project, "pull_request", opened.pullRequest, user.login);
       const others = (await listProjectRepositories(db, project.id)).filter((r) => r.id !== extra?.id)
         .map((r) => repositoryView(own.project, r));
       if (others.length || extra) {
@@ -104,7 +104,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     }
     const author = await commitAuthor(db, user.id, forge.github);
     const updated = await updateBranch(deps, project, author, confirmed, body.keepConflicts === true);
-    await recordAudit(db, project, "commit", `Updated from ${project.baseBranch}`);
+    await recordAudit(db, project, "commit", `Updated from ${project.baseBranch}`, user.login);
     return Response.json(updated);
   } catch (error) {
     if (error instanceof ReauthRequiredError) return new Response(error.message, { status: 401 });

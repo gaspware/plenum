@@ -61,7 +61,7 @@ export async function POST(request: Request, { params }: Context) {
     const token = await readToken(db, project.id, registry);
     if (!token) return invalid("Save a token for this registry first.");
     const url = await publishPackage(registry, file.name, file.data, token);
-    await recordAudit(db, project, "release", `${registry} ${found.name} ${found.version}`);
+    await recordAudit(db, project, "release", `${registry} ${found.name} ${found.version}`, own.user.login);
     return Response.json({ url });
   } catch (error) {
     if (error instanceof PackageError || error instanceof PathError) return new Response(error.message, { status: 409 });

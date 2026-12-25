@@ -26,7 +26,7 @@ export async function POST(request: Request, { params }: Context) {
     return new Response(msg("No such task"), { status: 404 });
   }
   try {
-    const run = await startRun({ db }, { projectId: project.id, userId: project.userId, ...input });
+    const run = await startRun({ db }, { projectId: project.id, userId: project.userId, ...input, actor: `API token “${found.user.tokenName}”` });
     return Response.json({ conversationId: run.conversationId }, { status: 202 });
   } catch (error) {
     if (error instanceof RunActiveError || error instanceof TerminalProjectError) return new Response(error.message, { status: 409 });

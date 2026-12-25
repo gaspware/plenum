@@ -13,6 +13,7 @@ import { mayRunFor } from "@/lib/auth/access";
 import { getUserToken } from "@/lib/auth/tokens";
 import type { ModelClient } from "@/lib/agents/client";
 import { recordAudit } from "@/lib/audit";
+import { isStopped } from "@/lib/stop/state";
 import { NotDoneError, weakened } from "@/lib/done/check";
 import { isTestFile } from "@/lib/done/rules";
 import { takeStep } from "@/lib/runs/checkpoints";
@@ -24,7 +25,7 @@ import { github, type GitHubClient } from "@/lib/github";
 import { githubApp, type PublishClient } from "@/lib/github-app";
 import { openPullRequest, pushBranch } from "@/lib/publish";
 import { checkPullRequest } from "@/lib/quality";
-import { atCapacity, holdCheckout, notifyIdle, onIdle, RunActiveError, startRun, taskSlots } from "@/lib/runs/engine";
+import { atCapacity, holdCheckout, notifyIdle, onIdle, RunActiveError, startRun, StoppedError, taskSlots } from "@/lib/runs/engine";
 import type { Workspace } from "@/lib/runs/tools";
 import { nextRun } from "@/lib/schedule/time";
 import { every } from "@/lib/schedule/ticker";
@@ -61,10 +62,13 @@ export async function claimDue(db: Db, now = new Date()) {
   const due = await db.select().from(schedules)
     .where(and(eq(schedules.enabled, true), lte(schedules.nextRunAt, now)));
   for (const schedule of due) {
+    const [owner] = await db.select({ id: projects.userId }).from(projects).where(eq(projects.id, schedule.projectId));
+    // A time that passes while everything is stopped is skipped, not made up later.
+    const stopped = owner && await isStopped(db, owner.id);
     await db.transaction(async (tx) => {
       const [claimed] = await tx.update(schedules).set({ nextRunAt: nextRun(schedule, now)! })
         .where(and(eq(schedules.id, schedule.id), eq(schedules.nextRunAt, schedule.nextRunAt))).returning();
-      if (!claimed) return;
+      if (!claimed || stopped) return;
       const values = { scheduleId: schedule.id, projectId: schedule.projectId, dueAt: schedule.nextRunAt };
       const added = await tx.insert(scheduleRuns).values({ ...values, status: "pending" })
         .onConflictDoNothing().returning();
@@ -105,6 +109,11 @@ export async function startPending(deps: ScheduleDeps) {
       }
       started.push((await start(deps, claimed)).done);
     } catch (error) {
+      // Not left pending, which would hold up everyone else's schedules.
+      if (error instanceof StoppedError) {
+        await finish(db, claimed.id, "stopped", error.message);
+        continue;
+      }
       if (error instanceof RunActiveError) {
         await db.update(scheduleRuns).set({ status: "pending" }).where(eq(scheduleRuns.id, claimed.id));
         break;
@@ -163,7 +172,7 @@ async function start(deps: ScheduleDeps, entry: ScheduleRun) {
       },
       {
         projectId: project.id, userId: project.userId, conversationId: conversation.id, message: message(schedule),
-        limits: { maxTokens: schedule.maxTokens, maxUsd: schedule.maxUsd },
+        limits: { maxTokens: schedule.maxTokens, maxUsd: schedule.maxUsd }, actor: `Schedule “${schedule.name}”`,
       },
     );
   } catch (error) {
@@ -226,15 +235,15 @@ export async function commitAndOpen(
   if (dirty) {
     const author = await commitAuthor(db, checkout.userId, withForge(deps, checkout.forge, checkout.userId).github);
     const commit = await commitChanges(sandbox, checkout, author, title);
-    await recordAudit(db, checkout, "commit", `${commit} by ${label}`);
+    await recordAudit(db, checkout, "commit", `${commit} by ${label}`, label);
   }
   const pushed = await pushBranch(deps, checkout);
-  await recordAudit(db, checkout, "push", `${pushed.commit} to ${checkout.workingBranch} by ${label}`);
+  await recordAudit(db, checkout, "push", `${pushed.commit} to ${checkout.workingBranch} by ${label}`, label);
   const quoted = prompt.split("\n").map((line) => `> ${line}`).join("\n");
   const { pullRequest } = await openPullRequest(
     deps, checkout, title, `Opened by the Plenum ${label}.\n\n**Task**\n\n${quoted}`,
   );
-  await recordAudit(db, checkout, "pull_request", `${pullRequest} by ${label}`);
+  await recordAudit(db, checkout, "pull_request", `${pullRequest} by ${label}`, label);
   await opened(pullRequest);
   // A check that fails does not undo the pull request.
   const number = Number(pullRequest.split("/").at(-1));

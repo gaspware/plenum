@@ -7,7 +7,7 @@ import { recordAudit } from "@/lib/audit";
 import { mayRunFor } from "@/lib/auth/access";
 import { allowedLogins } from "@/lib/config";
 import { enqueue } from "@/lib/runs/queue";
-import { TerminalProjectError, RunActiveError, startRun } from "@/lib/runs/engine";
+import { TerminalProjectError, RunActiveError, startRun, StoppedError } from "@/lib/runs/engine";
 
 import type { Channel } from ".";
 
@@ -39,7 +39,7 @@ export async function answer(db: Db, channel: Channel, conversationId: string, t
   if (!found) return "That conversation is gone.";
   const { project } = found;
   if (!(await mayRunFor(db, channel.userId, allowedLogins()))) return "You no longer have access to this server.";
-  await recordAudit(db, project, "chat_reply", channel.kind);
+  await recordAudit(db, project, "chat_reply", channel.kind, `${channel.kind} chat`);
   try {
     if (/^approve[.!]?$/i.test(message)) {
       const [plan] = await db.select().from(plans)
@@ -47,7 +47,7 @@ export async function answer(db: Db, channel: Channel, conversationId: string, t
         .orderBy(desc(plans.createdAt)).limit(1);
       if (plan) {
         await run.startRun({ db }, {
-          projectId: project.id, userId: channel.userId, conversationId, planId: plan.id, mode: "implement",
+          projectId: project.id, userId: channel.userId, conversationId, planId: plan.id, mode: "implement", actor: `${channel.kind} chat`,
           message: `Implement the approved plan "${plan.title}":\n\n${plan.content}`,
         });
         return "Plan approved. Building it now.";
@@ -56,6 +56,7 @@ export async function answer(db: Db, channel: Channel, conversationId: string, t
     await run.enqueue({ db }, project.id, { conversationId, message, mode: "implement", kind: "steer", images: [], imageIds: [] });
     return "Sent to the agent.";
   } catch (error) {
+    if (error instanceof StoppedError) return error.message;
     if (error instanceof RunActiveError) return "The project is busy. Try again when the run has finished.";
     if (error instanceof TerminalProjectError) return error.message;
     console.error("Could not take a chat reply:", (error as Error).message);
