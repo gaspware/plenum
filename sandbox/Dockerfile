@@ -66,6 +66,31 @@ RUN set -e; if [ "$GAMES" = "1" ]; then \
     mkdir /opt/godot; unzip -q /tmp/godot.zip -d /opt/godot; rm /tmp/godot.zip; \
     ln -s /opt/godot/Godot_v4.8-stable_linux.x86_64 /usr/bin/godot; \
   fi
+# Arduino and ESP32 firmware, only when the operator asks for it: several GB of compilers.
+ARG HARDWARE
+RUN set -e; if [ "$HARDWARE" = "1" ]; then \
+    case "$(dpkg --print-architecture)" in \
+      amd64) arch=64bit; sum=dfc19ec8da960ac5ab8b527a8964ce1ba9252b29bf025971c496efc3294f24c4 ;; \
+      arm64) arch=ARM64; sum=99d1399218d0ff6979356c922a90758829537ca69835dc0cd85244cf6bb985c6 ;; \
+      *) echo "arduino-cli has no build for this processor" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/arduino.tar.gz "https://github.com/arduino/arduino-cli/releases/download/v1.6.1/arduino-cli_1.6.1_Linux_$arch.tar.gz"; \
+    echo "$sum  /tmp/arduino.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/arduino.tar.gz -C /usr/local/bin arduino-cli; \
+    export ARDUINO_DIRECTORIES_DATA=/opt/arduino ARDUINO_DIRECTORIES_DOWNLOADS=/tmp/arduino \
+      ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS=https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json; \
+    arduino-cli core update-index; \
+    arduino-cli core install arduino:avr@1.8.8 esp32:esp32@3.3.13; \
+    rm -rf /tmp/arduino /tmp/arduino.tar.gz; \
+    chown -R node:node /opt/arduino; \
+  fi
+ENV ARDUINO_DIRECTORIES_DATA=/opt/arduino ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS=https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+# Notebooks and charts, only when the operator asks for them.
+ARG NOTEBOOKS
+RUN if [ "$NOTEBOOKS" = "1" ]; then \
+    pip install --break-system-packages --no-cache-dir \
+      pandas==3.0.6 numpy==2.4.6 matplotlib==3.11.2 nbconvert==7.18.0 ipykernel==7.4.0; \
+  fi
 # A new volume copies this ownership.
 RUN mkdir /workspace /home/node/.claude /home/node/.codex /home/node/.vibe /home/node/.opencode /home/node/.copilot \
   && chown node:node /workspace /home/node/.claude /home/node/.codex /home/node/.vibe /home/node/.opencode /home/node/.copilot
