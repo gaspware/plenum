@@ -54,15 +54,19 @@ mkdir -p .git/info _repos
 grep -qxF '/_repos/' .git/info/exclude 2>/dev/null || echo '/_repos/' >> .git/info/exclude
 [ ! -d "_repos/$4/.git" ] || exit 0
 [ ! -e "_repos/$4" ] || { echo "_repos/$4 is in the way of the repository." >&2; exit 1; }
-tmp="_repos/.clone-$4"
-rm -rf "$tmp"
+# Cloned where only this container can write: the token is present, and the sandbox must not
+# change the clone's config under Git's feet.
+tmp=$(mktemp -d)/clone
 g clone --quiet --branch "$2" -- "$1" "$tmp"
 if g -C "$tmp" rev-parse --quiet --verify "refs/remotes/origin/$3" >/dev/null; then
   [ "$2" = "$3" ] || g -C "$tmp" switch --quiet -c "$3" --track "origin/$3"
 else
   g -C "$tmp" switch --quiet -c "$3"
 fi
-mv "$tmp" "_repos/$4"
+part="_repos/.clone-$4"
+rm -rf "$part"
+mv "$tmp" "$part"
+mv "$part" "_repos/$4"
 `;
 
 /** `$1` is the folder of a repository that was taken out of the project. */

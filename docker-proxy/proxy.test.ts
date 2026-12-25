@@ -73,6 +73,7 @@ describe("docker proxy", () => {
     ]) expect(await allowed("POST", create, body)).toBe(false);
     expect(await allowed("POST", "/volumes/create", { Name: names.volume, DriverOpts: { o: "bind", device: "/" } })).toBe(false);
     expect(await allowed("POST", "/containers/plenum-web-1/exec", { Cmd: ["sh"] })).toBe(false);
+    for (const User of ["root", "0", "0:0", "+0", "-0"]) expect(await allowed("POST", `/containers/${names.container}/exec`, { Cmd: ["sh"], User })).toBe(false);
     expect(await allowed("POST", `/containers/${names.container}/exec`, { Cmd: ["sh"], Privileged: true })).toBe(false);
     expect(await allowed("GET", "/containers/plenum-postgres-1/json")).toBe(false);
     expect(await allowed("GET", `/containers/${names.container}/../plenum-web-1/json`)).toBe(false);
