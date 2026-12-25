@@ -138,6 +138,10 @@ export const alertSettings = pgTable("alert_settings", {
   needsYou: boolean().notNull().default(true),
   /** Null sends no email. */
   email: text(),
+  /** "HH:MM" in `summaryTimeZone`. Null sends no morning summary. */
+  summaryTime: text(),
+  summaryTimeZone: text(),
+  summaryNextAt: timestamp({ withTimezone: true }),
 });
 
 /** One per browser that turned alerts on. The endpoint is that browser's push address. */

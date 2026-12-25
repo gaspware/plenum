@@ -6,10 +6,10 @@ import { chatMessages, conversations, plans, projects, webhookDeliveries } from 
 import { recordAudit } from "@/lib/audit";
 import { mayRunFor } from "@/lib/auth/access";
 import { allowedLogins } from "@/lib/config";
+import { msg } from "@/lib/i18n";
 import { enqueue } from "@/lib/runs/queue";
 import { TerminalProjectError, RunActiveError, startRun } from "@/lib/runs/engine";
 
-import type { Channel } from ".";
 
 export const MAX_REPLY = 10_000;
 
@@ -27,38 +27,44 @@ export async function firstDelivery(db: Db, id: string) {
   return Boolean(fresh);
 }
 
-/** Returns what to tell the person. */
-export async function answer(db: Db, channel: Channel, conversationId: string, text: string, run = deps) {
+/**
+ * Returns what to tell the person. `channel` is where the answer came from. With `planId`, an approval is
+ * for that plan only, and any other answer revises it instead of building.
+ */
+export async function answer(
+  db: Db, channel: { userId: string; kind: string }, conversationId: string, text: string, run = deps, planId?: string,
+) {
   const message = text.trim();
-  if (!message || message.length > MAX_REPLY) return "That reply is empty or too long.";
-  if (!/^[0-9a-f-]{36}$/i.test(conversationId)) return "That conversation is gone.";
+  if (!message || message.length > MAX_REPLY) return msg("That reply is empty or too long.");
+  if (!/^[0-9a-f-]{36}$/i.test(conversationId)) return msg("That conversation is gone.");
   // The conversation must be in a project of the channel's owner.
   const [found] = await db.select({ project: projects }).from(conversations)
     .innerJoin(projects, eq(conversations.projectId, projects.id))
     .where(and(eq(conversations.id, conversationId), eq(projects.userId, channel.userId)));
-  if (!found) return "That conversation is gone.";
+  if (!found) return msg("That conversation is gone.");
   const { project } = found;
-  if (!(await mayRunFor(db, channel.userId, allowedLogins()))) return "You no longer have access to this server.";
+  if (!(await mayRunFor(db, channel.userId, allowedLogins()))) return msg("You no longer have access to this server.");
   await recordAudit(db, project, "chat_reply", channel.kind);
   try {
     if (/^approve[.!]?$/i.test(message)) {
       const [plan] = await db.select().from(plans)
         .where(and(eq(plans.conversationId, conversationId), eq(plans.status, "draft")))
         .orderBy(desc(plans.createdAt)).limit(1);
+      if (planId && plan?.id !== planId) return msg("That plan has changed. Open Plenum to see it.");
       if (plan) {
         await run.startRun({ db }, {
           projectId: project.id, userId: channel.userId, conversationId, planId: plan.id, mode: "implement",
           message: `Implement the approved plan "${plan.title}":\n\n${plan.content}`,
         });
-        return "Plan approved. Building it now.";
+        return msg("Plan approved. Building it now.");
       }
     }
-    await run.enqueue({ db }, project.id, { conversationId, message, mode: "implement", kind: "steer", images: [], imageIds: [] });
-    return "Sent to the agent.";
+    await run.enqueue({ db }, project.id, { conversationId, message, mode: planId ? "plan" : "implement", kind: "steer", images: [], imageIds: [] });
+    return msg("Sent to the agent.");
   } catch (error) {
-    if (error instanceof RunActiveError) return "The project is busy. Try again when the run has finished.";
+    if (error instanceof RunActiveError) return msg("The project is busy. Try again when the run has finished.");
     if (error instanceof TerminalProjectError) return error.message;
     console.error("Could not take a chat reply:", (error as Error).message);
-    return "Could not send that. Open Plenum to see why.";
+    return msg("Could not send that. Open Plenum to see why.");
   }
 }

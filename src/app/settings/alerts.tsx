@@ -10,6 +10,7 @@ import { emailConfigured } from "@/lib/alerts/email";
 import { CATEGORIES, type Category } from "@/lib/alerts/kinds";
 
 import { DeviceAlerts } from "./device-alerts";
+import { SummaryTime } from "./summary-time";
 
 const RESULTS: Record<string, string> = { saved: msg("Alert settings saved."), removed: msg("Device removed.") };
 
@@ -63,6 +64,7 @@ export async function Alerts({ userId, result }: { userId: string; result?: stri
               </label>
             ))}
           </fieldset>
+          <SummaryTime time={settings.summaryTime} timeZone={settings.summaryTimeZone} />
           {email ? (
             <label className="block text-sm">
               <T k="Also email me at (optional)" />
