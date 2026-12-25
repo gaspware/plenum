@@ -157,8 +157,7 @@ export default async function Server({ searchParams }: PageProps<"/server">) {
           {freed === "failed" && <Alert>Could not clean up. A task may be running there.</Alert>}
           {!checkouts && (
             <p className="text-muted-foreground text-sm">
-              Sizes are not available. Docker must be reachable, and the socket proxy needs <code>SYSTEM=1</code>, which the current
-              compose files set. Redeploy to apply it.
+              Sizes are not available. Docker and the Docker proxy must be running. Redeploy to update the proxy.
             </p>
           )}
           {checkouts && !checkouts.length && <p className="text-muted-foreground text-sm">No checkouts yet.</p>}

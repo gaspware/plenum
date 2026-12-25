@@ -110,20 +110,20 @@ services:
       retries: 10
     networks: [database]
 
+  # The only holder of the Docker socket. It checks each request and its body, see docker-proxy/proxy.mjs.
   socket-proxy:
-    image: tecnativa/docker-socket-proxy:v0.4.1
+    build: .
+    command: ["node", "docker-proxy/proxy.mjs"]
+    # Root only to open the socket; it has no capabilities.
+    user: root
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
     restart: unless-stopped
-    # Only what per-project sandboxes need. POST also permits DELETE.
-    environment:
-      CONTAINERS: 1
-      EXEC: 1
-      NETWORKS: 1
-      VOLUMES: 1
-      # Read-only: disk usage on the Server page.
-      SYSTEM: 1
-      POST: 1
+    healthcheck:
+      disable: true
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run/docker.sock:/var/run/docker.sock
     networks: [docker]
 
 volumes:

@@ -2,7 +2,7 @@
 
 Self-hosted coding agent web app, developed by Gaspware.
 
-Plenum runs as a Compose stack: the web app, PostgreSQL, a Docker socket proxy and the sandbox image. **It is for a trusted Docker host and trusted users** (see [Sandboxes](#sandboxes)).
+Plenum runs as a Compose stack: the web app, PostgreSQL, a Docker proxy and the sandbox image. **It is for a trusted Docker host and trusted users** (see [Sandboxes](#sandboxes)).
 
 To install on a server, upgrade or roll back, see [docs/install.md](docs/install.md). Changes are in [CHANGELOG.md](CHANGELOG.md).
 
@@ -74,7 +74,7 @@ Only the project's owner, signed in to Plenum, can open a preview. Traffic reach
 ## Server page
 
 The owner finds health checks (sandbox firewall, webhooks, disk, backups) and each checkout's disk usage at
-**Settings > Server** (`/server`). Disk usage needs `SYSTEM=1` on the socket proxy, which the compose files set.
+**Settings > Server** (`/server`).
 
 ## Health endpoint
 
@@ -132,7 +132,7 @@ A project setting (**Network**). Its containers then have no direct internet: an
 
 Each project runs in its own container, on its own network and workspace volume.
 
-**This deployment is for a trusted Coolify host and trusted users.** The app manages containers through `tecnativa/docker-socket-proxy`, which is required: never mount the Docker socket into the app, because that is root on the host. The proxy filters by API path, not by request body, so a compromised app can still create a privileged container.
+**This deployment is for a trusted Coolify host and trusted users.** The app manages containers through Plenum's own Docker proxy (`docker-proxy/proxy.mjs`), which is required: never mount the Docker socket into the app, because that is root on the host. The proxy reads every request and its body, and allows only unprivileged sandbox containers, without host directories or host namespaces.
 
 ### Host firewall (required)
 
