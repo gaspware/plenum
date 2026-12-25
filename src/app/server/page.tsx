@@ -65,7 +65,7 @@ function Cleanup({ minFreeGb, log }: Pick<Maintenance, "minFreeGb" | "log">) {
     <Card className="space-y-3 text-sm">
       <h2 id="cleanup" className="font-semibold">Automatic cleanup</h2>
       <p className="text-muted-foreground">
-        When less than this is free, Plenum removes dependencies and builds, then unused images, then the files of tasks
+        When less than this is free, Plenum removes dependencies and builds, then old Plenum images, then the files of tasks
         idle for three days. It skips running work and anything not pushed.
       </p>
       <form method="post" action="/api/server" className="flex flex-wrap items-center gap-2">

@@ -215,9 +215,9 @@ export class Sandboxes {
     return sizes;
   }
 
-  /** Removes images no tag or container uses, as upgrades leave behind. Null when Docker may not be asked. */
+  /** Removes old builds of Plenum's own images, left untagged by upgrades. Null when Docker may not be asked. */
   async pruneImages(): Promise<number | null> {
-    const filters = encodeURIComponent(JSON.stringify({ dangling: ["true"] }));
+    const filters = encodeURIComponent(JSON.stringify({ dangling: ["true"], label: ["plenum.image=1"] }));
     const result = await new Docker(this.config.dockerHost).call<{ SpaceReclaimed?: number }>("POST", `/images/prune?filters=${filters}`)
       .catch((error: Error & { status?: number }) => {
         if (error.status === 403) return null;
