@@ -119,7 +119,8 @@ For a `gaspware/plenum` project:
 - Lint, type check and tests (`npm ci && npm run lint && npm run typecheck && npm test`) need no Docker.
 - For a live preview, add the PostgreSQL service and set `APP_ENCRYPTION_KEY` under **Variables**, then `npm run dev`.
 - With Docker on, `docker build -t plenum-sandbox sandbox` lets that development copy start its own sandboxes, and
-  `SANDBOX_IT=1 npx vitest run src/sandbox/terminal.test.ts` runs the Docker tests.
+  `SANDBOX_IT=1` points the Docker tests at the same daemon (not tried yet; the isolation test also needs
+  `sandbox/firewall.sh` applied there).
 
 ## Upgrade
 
