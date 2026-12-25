@@ -26,6 +26,7 @@ import { Forges } from "./forges";
 import { LocalModels } from "./local-models";
 import { Prompts } from "./prompts";
 import { CustomAgents } from "./agents";
+import { SharedRules } from "./rules";
 import { Skills } from "./skills";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +37,7 @@ const SOURCES = { yours: "Your key", instance: "Server key" };
 export default async function AccountSettings({ searchParams }: PageProps<"/settings">) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const { check, saved, removed, error, alerts, claude, prompt, skill, agent, connected, failed, chat, coolify } = await searchParams;
+  const { check, saved, removed, error, alerts, claude, prompt, skill, agent, connected, failed, chat, coolify, rules } = await searchParams;
   const providers = await discoverModels(getDb(), user.id, { refresh: check !== undefined });
   const total = countModels(providers);
   const endpoint = await getCredential(getDb(), user.id, "openai-compatible");
@@ -166,6 +167,7 @@ export default async function AccountSettings({ searchParams }: PageProps<"/sett
           <Coolify userId={user.id} result={typeof coolify === "string" ? coolify : undefined} />
         </div>
         <div id="agents" className="scroll-mt-20 space-y-6">
+          <SharedRules userId={user.id} result={typeof rules === "string" ? rules : undefined} />
           <Prompts userId={user.id} result={typeof prompt === "string" ? prompt : undefined} />
           <Skills userId={user.id} result={typeof skill === "string" ? skill : undefined} />
           <CustomAgents userId={user.id} result={typeof agent === "string" ? agent : undefined} />

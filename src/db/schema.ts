@@ -792,6 +792,10 @@ export const boardTasks = pgTable(
     openPullRequest: boolean().notNull().default(false),
     conversationId: uuid().references(() => conversations.id, { onDelete: "set null" }),
     pullRequest: text(),
+    /** Started by the project's coordinator: runs whether or not the board is on, and is reported to its chat. */
+    coordinator: boolean().notNull().default(false),
+    /** When the coordinator's chat was told how it ended. */
+    reportedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     finishedAt: timestamp({ withTimezone: true }),
   },
@@ -880,3 +884,40 @@ export const reports = pgTable(
   },
   (t) => [unique().on(t.projectId, t.fingerprint), index().on(t.projectId, t.lastSeenAt)],
 );
+
+/** Instructions and variables that apply to all of a user's projects. See lib/account-rules. */
+export const accountInstructions = pgTable("account_instructions", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  content: text().notNull(),
+});
+
+export const accountVariables = pgTable(
+  "account_variables",
+  {
+    userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    /** Encrypted with APP_ENCRYPTION_KEY, as in project_variables. */
+    value: text().notNull(),
+    secret: boolean().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.name] })],
+);
+
+/** Text files imported into a project, which agents read when a task calls for them. Untrusted. */
+export const projectDocuments = pgTable(
+  "project_documents",
+  {
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    content: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.name] })],
+);
+
+export type CoordinatorMessage = { role: "user" | "assistant" | "report"; content: string };
+
+/** A project's one coordinator chat. See lib/coordinator. */
+export const coordinatorChats = pgTable("coordinator_chats", {
+  projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  messages: jsonb().$type<CoordinatorMessage[]>().notNull().default([]),
+});

@@ -14,11 +14,13 @@ import { listHosts } from "@/lib/network/policy";
 import { enabledAgents } from "@/sandbox/config";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getConnection } from "@/lib/deploy/coolify";
+import { listDocuments } from "@/lib/claude-project";
 import { listServers } from "@/lib/mcp";
 import { listNotes } from "@/lib/memory";
 import { listConversations } from "@/lib/runs/conversations";
 import { listVariables } from "@/lib/variables";
 
+import { ClaudeImport } from "./claude-import";
 import { DeleteProject } from "./delete";
 import { Deploy } from "./deploy";
 import { DevEnvironment } from "./dev-setup";
@@ -72,7 +74,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
       <Tabs
         label="Project settings sections"
         links={claude ? [["#general", "General"], ["#variables", "Variables"], ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#network", "Network"], ["#sharing", "Sharing"], [`/projects/${project.id}/reports`, "Reports →"]] : [
-          ["#general", "Agents"], ["#memory", "Memory"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
+          ["#general", "Agents"], ["#memory", "Memory"], ["#import", "Import"], ["#variables", "Variables"], ["#mcp", "MCP servers"],
           ["#image", "Image"], ["#environment", "Environment"], ["#deploy", "Deploy"], ["#sftp", "SFTP"], ["#sharing", "Sharing"],
           [`/projects/${project.id}/schedules`, "Schedules →"], [`/projects/${project.id}/reports`, "Reports →"],
         ]}
@@ -176,6 +178,7 @@ export default async function ProjectSettings({ params, searchParams }: PageProp
         </>}
       </SettingsForm>
       {!claude && <Memory projectId={project.id} initial={await listNotes(db, project.id)} />}
+      {!claude && <ClaudeImport projectId={project.id} documents={await listDocuments(db, project.id)} />}
       <Variables projectId={project.id} initial={await listVariables(db, project.id)} />
       {!claude && <McpServers projectId={project.id} initial={await listServers(db, project.id)} />}
       <Environment projectId={project.id} image={project.sandboxImage} services={project.services} />

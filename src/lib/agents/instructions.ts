@@ -34,7 +34,7 @@ export type Scope = (typeof SCOPES)[number];
 /** Built-ins are on unless listed, so an empty object is the default for a new project. */
 export type InstructionSettings = Partial<Record<Scope, { disabled: string[]; custom: string }>>;
 
-export const MAX_CUSTOM_CHARS = 4_000;
+export const MAX_CUSTOM_CHARS = 8_000;
 export const MAX_REPO_FILE_CHARS = 20_000;
 
 export type RepoFile = { path: string; content: string };
