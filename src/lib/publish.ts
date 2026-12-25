@@ -6,7 +6,7 @@ import { agentCommits } from "@/db/schema";
 import { deleteUserTokens, getUserToken, ReauthRequiredError } from "@/lib/auth/tokens";
 import { asAuthor, changedFiles, ChangesError, DIFF_SCRIPT, GIT, isMerging, onWorkingBranch, run, type Author, type ChangesSandbox } from "@/lib/changes";
 import { GitHubAuthError, type GitHubClient } from "@/lib/github";
-import { GitHubRequestError, type PublishClient, type Repository } from "@/lib/github-app";
+import { GitHubRequestError, type IssueClient, type PublishClient, type Repository } from "@/lib/github-app";
 import { listRepositories } from "@/lib/projects/create";
 import { cloneUrl, isOtherForge } from "@/lib/forges/config";
 import { withForge } from "@/lib/forges";
@@ -23,6 +23,8 @@ export type PublishDeps = {
 type Project = {
   id: string; workspace?: string; userId: string; repository: string; baseBranch: string; workingBranch: string;
   forge?: string;
+  /** A further repository's folder; see lib/repositories. */
+  extra?: string;
 };
 
 const url = (project: Project) => cloneUrl(project.forge, project.repository);
@@ -185,7 +187,7 @@ export function startFresh(deps: PublishDeps, project: Project) {
     });
     // Left alone when someone added to it after the merge.
     if (remote === pullRequest.sha) await app.deleteBranch(userToken, project.repository, project.workingBranch);
-    await deps.db.update(agentCommits).set({ pullRequest: null })
+    if (!project.extra) await deps.db.update(agentCommits).set({ pullRequest: null })
       .where(and(eq(agentCommits.projectId, project.id), eq(agentCommits.branch, project.workingBranch)));
   });
 }
@@ -237,7 +239,7 @@ export function pushBranch(deps: PublishDeps, project: Project, attempt = 0) {
         throw new ChangesError("There is nothing to push yet. Commit your changes first.");
       }
       // Recorded first: CI can report before the push returns.
-      await recordCommit(deps.db, project, head, attempt);
+      if (!project.extra) await recordCommit(deps.db, project, head, attempt);
       await withToken(
         { ...deps, app },
         app.createPushToken(repository.installationId, repository.id),
@@ -278,7 +280,7 @@ async function recordCommit(db: Db, project: Project, sha: string, attempt: numb
 export function openPullRequest(deps: PublishDeps, project: Project, title: string, body: string) {
   const { app } = withForge(deps, project.forge, project.userId);
   return onGitHub(deps, project, async (_, userToken) => {
-    const proof = await proofSection(deps.db, project);
+    const proof = project.extra ? "" : await proofSection(deps.db, project);
     const pullRequest = await app.createPullRequest(userToken, project.repository, {
       head: project.workingBranch,
       base: project.baseBranch,
@@ -292,8 +294,36 @@ export function openPullRequest(deps: PublishDeps, project: Project, title: stri
       if (/already exists/i.test(error.message)) throw new ChangesError("This branch already has an open pull request.");
       throw error;
     });
-    await deps.db.update(agentCommits).set({ pullRequest })
+    if (!project.extra) await deps.db.update(agentCommits).set({ pullRequest })
       .where(and(eq(agentCommits.projectId, project.id), eq(agentCommits.branch, project.workingBranch)));
     return { pullRequest };
   });
+}
+
+/**
+ * Pull requests of one task point at each other: the new one and each open one on the same branch of
+ * the task's other repositories get a comment with the link. Best-effort.
+ */
+export async function linkPullRequests(deps: PublishDeps, opened: { project: Project; url: string }, others: Project[]) {
+  const { project } = opened;
+  const { github, app } = withForge(deps, project.forge, project.userId);
+  const comment = (app as PublishClient & Partial<IssueClient>).createComment?.bind(app);
+  const linked: string[] = [];
+  if (!comment) return linked;
+  try {
+    const token = await getUserToken(deps.db, project.userId, github);
+    const say = (repository: string, number: number, url: string) =>
+      comment(token, repository, number, `Part of the same task: ${url}`, undefined, true);
+    const own = await app.findPullRequest(token, project.repository, project.workingBranch);
+    for (const other of others) {
+      const pull = await app.findPullRequest(token, other.repository, other.workingBranch);
+      if (pull?.state !== "open") continue;
+      await say(other.repository, pull.number, opened.url);
+      if (own) await say(project.repository, own.number, pull.url);
+      linked.push(pull.url);
+    }
+  } catch (error) {
+    console.error("Could not link the pull requests:", error instanceof Error ? error.message : error);
+  }
+  return linked;
 }

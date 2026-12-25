@@ -16,7 +16,8 @@ function otherOrigin(request: NextRequest) {
 export function proxy(request: NextRequest) {
   const site = request.headers.get("sec-fetch-site");
   const foreign = site === null ? otherOrigin(request) : site !== "same-origin" && site !== "none";
-  if (!SAFE_METHODS.has(request.method) && foreign) {
+  // The user's apps report from their own origins; the route takes a key, never a cookie.
+  if (!SAFE_METHODS.has(request.method) && foreign && request.nextUrl.pathname !== "/api/report") {
     return new NextResponse("Cross-site request refused", { status: 403 });
   }
   const response = NextResponse.next();

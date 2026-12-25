@@ -26,6 +26,7 @@ export async function POST(request: Request, { params }: Context) {
     return new Response(null, { status: 204 });
   }
   if (typeof body?.ask !== "boolean") return new Response("Invalid request", { status: 400 });
+  if (body.ask && project.runnerId) return new Response("This works only for projects that run on the server.", { status: 409 });
   const [busy] = await db.select({ id: runs.id }).from(runs)
     .where(and(eq(runs.projectId, project.id), eq(runs.status, "running"))).limit(1);
   if (busy) return new Response("Stop the running tasks first, or wait for them.", { status: 409 });

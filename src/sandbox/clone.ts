@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 
 import { sandboxConfig } from "./config";
-import { Docker } from "./docker";
+import { dockerFor } from "./placement";
 import { sandboxNames } from "./index";
 import { WORKSPACE } from "./paths";
 
@@ -43,6 +43,36 @@ git -c core.hooksPath=/dev/null clone --quiet --branch "$2" -- "$1" .
 `;
 
 /**
+ * Clones a further repository into `_repos/$4` of the workspace, unless it is there. The branch `$3`
+ * continues the remote one of that name when there is one, else it starts from `$2`. It is cloned
+ * aside and moved into place, so a folder that is there is a finished clone.
+ */
+export const ADD_REPOSITORY_SCRIPT = `${AUTH}
+[ ! -L _repos ] && [ ! -L "_repos/$4" ] || { echo "_repos must not be a link." >&2; exit 1; }
+g() { git -c core.hooksPath=/dev/null "$@"; }
+mkdir -p .git/info _repos
+grep -qxF '/_repos/' .git/info/exclude 2>/dev/null || echo '/_repos/' >> .git/info/exclude
+[ ! -d "_repos/$4/.git" ] || exit 0
+[ ! -e "_repos/$4" ] || { echo "_repos/$4 is in the way of the repository." >&2; exit 1; }
+tmp="_repos/.clone-$4"
+rm -rf "$tmp"
+g clone --quiet --branch "$2" -- "$1" "$tmp"
+if g -C "$tmp" rev-parse --quiet --verify "refs/remotes/origin/$3" >/dev/null; then
+  [ "$2" = "$3" ] || g -C "$tmp" switch --quiet -c "$3" --track "origin/$3"
+else
+  g -C "$tmp" switch --quiet -c "$3"
+fi
+mv "$tmp" "_repos/$4"
+`;
+
+/** `$1` is the folder of a repository that was taken out of the project. */
+export const REMOVE_REPOSITORY_SCRIPT = `
+set -eu
+[ ! -L _repos ] || exit 1
+rm -rf -- "_repos/$1"
+`;
+
+/**
  * Fetch and push go through an empty repository that borrows the workspace's objects,
  * so no config or hook an agent wrote applies while the token is present.
  */
@@ -72,12 +102,13 @@ async function extraCa() {
   return file ? (await readFile(file)).toString("base64") : "";
 }
 
-export type GitCommand = { projectId: string; script: string; args: string[]; token: string };
+/** `dir` runs the script in a further repository's folder instead of the workspace itself. */
+export type GitCommand = { projectId: string; script: string; args: string[]; token: string; dir?: string };
 
 /** Runs one script in a short-lived git container that mounts the project volume. */
-export async function runGit({ projectId, script, args, token }: GitCommand, config = sandboxConfig()) {
+export async function runGit({ projectId, script, args, token, dir }: GitCommand, config = sandboxConfig()) {
   const names = sandboxNames(projectId);
-  const docker = new Docker(config.dockerHost);
+  const docker = await dockerFor(projectId, config);
   const container = `plenum-git-${projectId.toLowerCase()}`;
   const Labels = { "plenum.project": projectId };
   await docker.call("POST", "/volumes/create", { Name: names.volume, Labels });
@@ -102,7 +133,10 @@ export async function runGit({ projectId, script, args, token }: GitCommand, con
     await docker.call("POST", `/containers/${container}/start`);
     return await docker.exec(
       container,
-      { Cmd: ["timeout", "--signal=KILL", `${TIMEOUT_SECONDS}s`, "sh", "-c", script, "git", ...args], WorkingDir: WORKSPACE },
+      {
+        Cmd: ["timeout", "--signal=KILL", `${TIMEOUT_SECONDS}s`, "sh", "-c", script, "git", ...args],
+        WorkingDir: dir ? `${WORKSPACE}/${dir}` : WORKSPACE,
+      },
       {
         stdin: Buffer.from(`${token}\n${await extraCa()}\n`),
         maxOutputBytes: 8192,
@@ -121,12 +155,15 @@ export type CloneRequest = {
   baseBranch: string;
   workingBranch: string;
   token: string;
+  /** Leaves a volume that already has a repository as it is. */
+  keep?: boolean;
 };
 
 /** Fills the project's empty volume. */
 export async function cloneRepository(request: CloneRequest, config = sandboxConfig()) {
-  const { projectId, url, baseBranch, workingBranch, token } = request;
-  const result = await runGit({ projectId, script: CLONE_SCRIPT, args: [url, baseBranch, workingBranch], token }, config);
+  const { projectId, url, baseBranch, workingBranch, token, keep } = request;
+  const script = keep ? `[ -d .git ] && exit 0\n${CLONE_SCRIPT}` : CLONE_SCRIPT;
+  const result = await runGit({ projectId, script, args: [url, baseBranch, workingBranch], token }, config);
   if (result.exitCode !== 0) {
     throw new Error(`Clone failed (${result.exitCode}): ${result.stderr.toString().trim()}`);
   }

@@ -77,3 +77,14 @@ export function serviceNote(services: ServiceId[]) {
   return `This project has ${services.map((id) => SERVICES[id].label).join(", ")} running beside the sandbox, ` +
     `for development only. The connection details are in the environment (${serviceEnv(services).map((v) => v.split("=")[0]).join(", ")}).`;
 }
+
+/** The PHP versions in Plenum's own sandbox image. */
+export const PHP_VERSIONS = ["8.2", "8.3", "8.4", "8.5"];
+
+/** The versions a project's tests run on. None for an image of its own, which has only its own PHP. */
+export const testVersions = (project: { phpVersions?: string[] | null; sandboxImage?: string | null }) =>
+  project.sandboxImage ? [] : PHP_VERSIONS.filter((v) => project.phpVersions?.includes(v));
+
+/** The command that runs `command` on each version, one at a time. */
+export const onPhpVersions = (command: string, versions: string[]) =>
+  versions.length ? `php-each ${versions.join(",")} '${command.replaceAll("'", `'\\''`)}'` : command;

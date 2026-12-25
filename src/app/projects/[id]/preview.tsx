@@ -1,7 +1,7 @@
 "use client";
 
-import { ExternalLink, Monitor, RotateCw, ScrollText, Smartphone, Square, SquareMousePointer, Tablet, ArrowLeft, ArrowRight } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ExternalLink, Monitor, RotateCw, ScrollText, Smartphone, Square, SquareMousePointer, Tablet, ArrowLeft, ArrowRight, Columns3 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ASK_AI } from "@/lib/files/signals";
@@ -19,7 +19,13 @@ const DEVICES = [
   { name: "desktop", label: "Full width", width: "100%", Icon: Monitor },
   { name: "tablet", label: "Tablet width", width: "768px", Icon: Tablet },
   { name: "phone", label: "Phone width", width: "390px", Icon: Smartphone },
+  { name: "all", label: "Phone, tablet and desktop at once", width: "100%", Icon: Columns3 },
 ] as const;
+
+/** The screens shown together, in CSS pixels. */
+const SCREENS = [{ name: "Phone", width: 390 }, { name: "Tablet", width: 768 }, { name: "Desktop", width: 1280 }];
+const GAP = 8;
+const LABEL = 20;
 
 const input = "bg-background min-w-0 rounded-md border px-2 py-1 text-sm";
 
@@ -44,7 +50,18 @@ export function Preview({ projectId, scope, active, canAsk }: Props) {
   const [wanted, setWanted] = useState("");
   const [sent, setSent] = useState(false);
   const [phone, setPhone] = useState<{ url: string; qr: string }>();
-  const iframe = useRef<HTMLIFrameElement>(null);
+  /** One frame, or one per screen. */
+  const iframes = useRef(new Set<HTMLIFrameElement>());
+  const register = useCallback((element: HTMLIFrameElement) => {
+    iframes.current.add(element);
+    return () => void iframes.current.delete(element);
+  }, []);
+  const [room, setRoom] = useState({ width: 0, height: 0 });
+  const measure = useCallback((element: HTMLDivElement) => {
+    const observer = new ResizeObserver(([entry]) => setRoom(entry.contentRect));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const device = useStored<string>("plenum:preview:device", "desktop");
   const state = status?.state;
 
@@ -67,7 +84,7 @@ export function Preview({ projectId, scope, active, canAsk }: Props) {
 
   useEffect(() => {
     function receive(event: MessageEvent) {
-      if (event.source !== iframe.current?.contentWindow || event.origin !== status?.origin) return;
+      if (event.origin !== status?.origin || ![...iframes.current].some((f) => f.contentWindow === event.source)) return;
       if (event.data?.plenum === "location" && typeof event.data.path === "string") setPath(event.data.path);
       if (!picking) return;
       if (event.data?.plenum === "pick-cancelled") setPicking(false);
@@ -75,6 +92,7 @@ export function Preview({ projectId, scope, active, canAsk }: Props) {
       if (element) {
         setPicked({ element, path });
         setPicking(false);
+        for (const f of iframes.current) f.contentWindow?.postMessage({ plenum: "pick-cancel" }, event.origin);
       }
     }
     window.addEventListener("message", receive);
@@ -110,7 +128,7 @@ export function Preview({ projectId, scope, active, canAsk }: Props) {
     void act({ action: "start", command: commandValue, port: Number(portValue) });
   };
   const send = (plenum: "back" | "forward" | "reload" | "pick" | "pick-cancel") =>
-    status?.origin && iframe.current?.contentWindow?.postMessage({ plenum }, status.origin);
+    status?.origin && iframes.current.forEach((f) => f.contentWindow?.postMessage({ plenum }, status.origin!));
   const reload = () => setFrame((f) => ({ key: f.key + 1, from: path }));
   function pick() {
     send(picking ? "pick-cancel" : "pick");
@@ -153,6 +171,16 @@ export function Preview({ projectId, scope, active, canAsk }: Props) {
   const live = state === "running";
   const form = editing || state === "stopped" || state === "exited";
   const width = DEVICES.find((d) => d.name === device)?.width ?? "100%";
+
+  const frameAt = (title: string, style: CSSProperties, className: string) => (
+    <iframe
+      key={frame.key} ref={register} title={title} onLoad={() => setPicking(false)} style={style} className={className}
+      src={scoped(`/api/projects/${projectId}/preview/open?path=${encodeURIComponent(frame.from)}`, scope)}
+      // Another origin, so same-origin here means the app's own. No top navigation.
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+      allow="clipboard-write"
+    />
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
@@ -236,13 +264,22 @@ export function Preview({ projectId, scope, active, canAsk }: Props) {
       )}
       {live && (
         <div className="bg-muted/40 flex min-h-0 flex-1 justify-center overflow-auto rounded-md border">
-          <iframe
-            key={frame.key} ref={iframe} title="App preview" onLoad={() => setPicking(false)} style={{ width }} className="h-full max-w-full shrink-0 bg-white"
-            src={scoped(`/api/projects/${projectId}/preview/open?path=${encodeURIComponent(frame.from)}`, scope)}
-            // Another origin, so same-origin here means the app's own. No top navigation.
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
-            allow="clipboard-write"
-          />
+          {device === "all" ? (
+            <div ref={measure} className="flex h-full w-full items-start justify-center" style={{ gap: GAP }}>
+              {SCREENS.map(({ name, width: screen }) => {
+                const scale = Math.min(1, Math.max(0, room.width - GAP * (SCREENS.length - 1)) / SCREENS.reduce((sum, s) => sum + s.width, 0));
+                const height = Math.max(0, room.height - LABEL);
+                return (
+                  <figure key={name} className="shrink-0 overflow-hidden" style={{ width: screen * scale }}>
+                    <figcaption className="text-muted-foreground truncate text-center text-xs" style={{ height: LABEL }}>{name} · {screen}px</figcaption>
+                    <div className="overflow-hidden" style={{ height }}>
+                      {scale > 0 && frameAt(`${name} preview`, { width: screen, height: height / scale, transform: `scale(${scale})`, transformOrigin: "top left" }, "bg-white")}
+                    </div>
+                  </figure>
+                );
+              })}
+            </div>
+          ) : frameAt("App preview", { width }, "h-full max-w-full shrink-0 bg-white")}
         </div>
       )}
       {(showLog || state === "starting" || state === "exited") && (

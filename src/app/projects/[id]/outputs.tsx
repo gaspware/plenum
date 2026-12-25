@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { flash, flashable } from "@/lib/hardware/flash";
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
 import type { Outputs } from "@/sandbox/outputs";
@@ -16,6 +17,30 @@ export function OutputsPanel({ projectId, scope, active }: { projectId: string; 
   const [error, setError] = useState("");
   const url = scoped(`/api/projects/${projectId}/outputs`, scope);
   const link = (path: string) => `${url}${url.includes("?") ? "&" : "?"}path=${encodeURIComponent(path)}`;
+
+  /** What the last Flash press is doing. */
+  const [flashing, setFlashing] = useState<{ path: string; message: string; failed?: boolean; busy: boolean }>();
+
+  async function flashFile(path: string) {
+    const show = (message: string, busy = true, failed = false) => setFlashing({ path, message, busy, failed });
+    if (!("serial" in navigator)) {
+      return show("This browser cannot reach USB devices. Use Chrome, Edge, Opera or Firefox 151 or newer on a computer. " +
+        "Safari, iPhone and iPad cannot, and the page has to be served over HTTPS.", false, true);
+    }
+    // First, while the click still counts: the browser asks which device.
+    const port = await navigator.serial.requestPort().catch(() => null);
+    if (!port) return;
+    try {
+      show("Loading the firmware.");
+      const response = await fetch(link(path)).catch(() => null);
+      if (!response?.ok) throw new Error(await problem(response, "Could not load the firmware"));
+      let last = "";
+      await flash(port, path, new Uint8Array(await response.arrayBuffer()), (message) => show((last = message)));
+      show(last, false);
+    } catch (error) {
+      show(error instanceof Error ? error.message : String(error), false, true);
+    }
+  }
 
   /** Counts presses of Refresh. */
   const [again, setAgain] = useState(0);
@@ -62,7 +87,7 @@ export function OutputsPanel({ projectId, scope, active }: { projectId: string; 
               // A file belongs to the deepest listed folder that holds it.
               .filter((file) => outputs.folders.filter((f) => file.path.startsWith(`${f}/`)).sort((a, b) => b.length - a.length)[0] === folder)
               .map((file) => (
-                <li key={file.path} className="flex items-center gap-2 px-3 py-1.5">
+                <li key={file.path} className="flex flex-wrap items-center gap-2 px-3 py-1.5">
                   <a className="min-w-0 flex-1 break-all underline" href={link(file.path)} download>{file.path.slice(folder.length + 1)}</a>
                   {signable(file.path) && (
                     <Button type="button" size="sm" variant="outline" disabled={!!signing.busy} onClick={() => void signing.sign(file.path)}>
@@ -70,6 +95,20 @@ export function OutputsPanel({ projectId, scope, active }: { projectId: string; 
                     </Button>
                   )}
                   <span className="text-muted-foreground shrink-0 text-xs">{size(file.size)}</span>
+                  {flashable(file.path) && (
+                    <Button
+                      type="button" size="sm" variant="outline" disabled={flashing?.busy}
+                      title="Write this firmware to a board connected to this computer by USB"
+                      onClick={() => void flashFile(file.path)}
+                    >
+                      Flash
+                    </Button>
+                  )}
+                  {flashing?.path === file.path && (
+                    <p role={flashing.failed ? "alert" : "status"} className={`w-full text-xs ${flashing.failed ? "text-destructive" : "text-muted-foreground"}`}>
+                      {flashing.message}
+                    </p>
+                  )}
                 </li>
               ))}
           </ul>

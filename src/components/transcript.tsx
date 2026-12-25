@@ -1,4 +1,5 @@
 import { MessageText } from "@/app/projects/[id]/message";
+import { Display } from "@/components/display";
 import type { StoredEvent } from "@/lib/runs/events";
 
 /** A conversation, read only. */
@@ -23,6 +24,8 @@ export function Transcript({ events }: { events: StoredEvent[] }) {
             );
           case "tool":
             return <p key={event.id} className="text-muted-foreground truncate font-mono text-xs">{event.agent}: {event.tool} {event.input}</p>;
+          case "display":
+            return <Display key={event.id} path={event.path} blocks={event.blocks} />;
           case "notice":
             return <p key={event.id} className="text-muted-foreground border-l-2 pl-3 whitespace-pre-wrap">{event.text}</p>;
           case "status":

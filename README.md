@@ -82,6 +82,22 @@ The workspace's **Preview** tab runs a project's app in its sandbox and shows it
 
 Only the project's owner, signed in to Plenum, can open a preview. Traffic reaches the sandbox through `docker exec`, so the firewall and networks stay as they are. All projects share the preview origin: opening another project's preview clears the previous app's browser storage, and one project's preview works at a time per browser. Service workers are refused.
 
+## Games and desktop programs
+
+`/playtest` has an agent play your game and report crashes, slow spots and dead ends, with steps to reproduce them. Add what to try or how the controls work after the command. It stops after 15 minutes or 120 actions, and the run's budgets apply. Web games need nothing extra.
+
+For desktop programs and Godot, set `GAMES=1` and rebuild the images (x86-64, several hundred MB larger). A Godot project's preview command is then filled in, and the **Preview** tab shows the running window, where you can play it too. Other programs: use `plenum-window '<command>'` with port 6080. It needs the default sandbox image, not a project's own.
+
+There is no GPU and no sound. 2D games and tools run well; 3D is slow, only OpenGL works (Godot's Compatibility renderer), and frame rates say nothing about a player's machine. A sandbox gets 2 GB of memory and 2 processors unless you raise `SANDBOX_MEMORY_MB` and `SANDBOX_CPUS`; on an 8 GB server run one game at a time.
+
+## Hardware
+
+Set `HARDWARE=1` and rebuild the images to add `arduino-cli` with the Arduino AVR and ESP32 cores (several GB larger, default sandbox image only). Agents build into `build/`, and the **Outputs** tab shows **Flash** beside `.merged.bin` (ESP32) and `.hex` (Uno and Nano with an ATmega328 or 168) files. Flashing runs in your browser, over USB from the computer you are sitting at: you pick the device in the browser's own dialog, and the server never touches it. It needs HTTPS and Chrome, Edge, Opera or Firefox 151 or newer on a computer. Safari, iPhone and iPad cannot do it.
+
+## Charts, tables and notebooks
+
+Ask for a chart or a table and an agent shows the file in the chat: pictures, CSV, Jupyter notebooks with their outputs, HTML (without scripts) and text. `NOTEBOOKS=1` adds Jupyter, pandas and matplotlib to the sandbox image; without it an agent has to install what it needs first.
+
 ## Server page
 
 The owner finds health checks (sandbox firewall, webhooks, disk, backups) and each checkout's disk usage at

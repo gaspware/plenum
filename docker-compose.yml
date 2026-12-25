@@ -95,6 +95,9 @@ services:
         CLAUDE_CODE: ${CLAUDE_CODE:-}
         ANDROID: ${ANDROID:-}
         TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
+        GAMES: ${GAMES:-}
+        HARDWARE: ${HARDWARE:-}
+        NOTEBOOKS: ${NOTEBOOKS:-}
     image: plenum-sandbox:latest
     init: true
     restart: unless-stopped

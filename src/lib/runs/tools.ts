@@ -35,6 +35,12 @@ const DEFINITIONS = {
   ),
   write: define("Create or overwrite a file.", { path: string, content: string }, ["path", "content"]),
   shell: define("Run a shell command in the repository.", { command: string }, ["command"]),
+  show: define(
+    "Show the user a file in the chat: a chart or picture (.png, .jpg, .svg), a table (.csv, .tsv), a Jupyter " +
+      "notebook with its outputs (.ipynb), or .html, .md or text. Run a notebook first so that it has outputs.",
+    { path: string },
+    ["path"],
+  ),
   browser: define(
     "Use the app in a real browser. \"open\" goes to a path, starting the app first if needed (\"command\" restarts it). " +
       "Every action returns the page as text with numbered elements; click and type take such a number as ref. " +
@@ -47,6 +53,35 @@ const DEFINITIONS = {
       screen: { type: "string", enum: ["desktop", "phone"] },
     },
     ["action"],
+  ),
+  game: define(
+    "Play a game. \"start\" launches it: target \"web\" opens a page (url, command, port as for browser), target " +
+      "\"window\" runs a desktop program on a virtual screen (command). \"keys\" holds keys together for ms, " +
+      "\"click\" clicks at x,y on the 1024x640 screen, \"look\" waits for ms. Every action returns a screenshot " +
+      "and the program's errors. Give the same target every time.",
+    {
+      action: { type: "string", enum: ["start", "look", "click", "keys"] },
+      target: { type: "string", enum: ["web", "window"] },
+      command: string, url: string, port: integer, x: integer, y: integer, ms: integer,
+      keys: { type: "array", items: string, description: "Up, Down, Left, Right, Space, Enter, Escape, Tab, Shift, Control, a to z, 0 to 9." },
+    },
+    ["action", "target"],
+  ),
+  generate_image: define(
+    "Make a picture with an image model and save it in the repository, as .png, .jpg or .webp. Each one costs money.",
+    {
+      path: string, prompt: string,
+      transparent: { type: "boolean", description: "A see-through background, for sprites and icons." },
+    },
+    ["path", "prompt"],
+  ),
+  generate_sound: define(
+    "Make a sound effect and save it in the repository, as .mp3. Each one costs money.",
+    {
+      path: string, prompt: string, loop: { type: "boolean" },
+      seconds: { type: "number", description: "Length, 0.5 to 30. 2 if left out." },
+    },
+    ["path", "prompt"],
   ),
   web_search: define("Search the web. Returns titles, addresses and short extracts.", { query: string }, ["query"]),
   web_fetch: define(
@@ -62,9 +97,9 @@ const WEB: ToolName[] = ["web_search", "web_fetch"];
 
 export const TOOLS: Record<Slot, ToolName[]> = {
   orchestrator: [],
-  scout: ["list", "read", "search", "git_status", ...WEB],
-  builder: ["list", "read", "search", "git_status", "edit", "write", "shell", "browser", ...WEB],
-  reviewer: ["read", "search", "shell", "git_diff", "browser", ...WEB],
+  scout: ["list", "read", "search", "git_status", "show", ...WEB],
+  builder: ["list", "read", "search", "git_status", "edit", "write", "shell", "show", "browser", ...WEB],
+  reviewer: ["read", "search", "shell", "git_diff", "show", "browser", ...WEB],
 };
 
 export type { Mode };
@@ -73,7 +108,7 @@ export const pickTools = (names: readonly string[]): ToolSet =>
   Object.fromEntries(Object.entries(DEFINITIONS).filter(([name]) => names.includes(name)));
 
 /** All a sub-agent gets under a command. Builder is not available at all. */
-const READ_TOOLS: ToolName[] = ["list", "read", "search", "git_status", ...WEB];
+const READ_TOOLS: ToolName[] = ["list", "read", "search", "git_status", "show", ...WEB];
 export const subagents = (mode: Mode): SubagentSlot[] =>
   mode === "implement" ? ["scout", "builder", "reviewer"] : COMMANDS[mode].helpers;
 
@@ -106,7 +141,10 @@ export function toolSet(
   if (mode === "implement") return Object.fromEntries(TOOLS[slot].map((name) => [name, DEFINITIONS[name]]));
   if (!subagents(mode).includes(slot)) return {};
   const command: CommandSpec = COMMANDS[mode];
-  if (slot === "reviewer" && command.runs) return Object.fromEntries(TOOLS.reviewer.map((name) => [name, DEFINITIONS[name]]));
+  if (slot === "reviewer" && command.runs) {
+    const names: ToolName[] = command.plays ? [...TOOLS.reviewer, "game"] : TOOLS.reviewer;
+    return Object.fromEntries(names.map((name) => [name, DEFINITIONS[name]]));
+  }
   return Object.fromEntries(READ_TOOLS.map((name) => [name, DEFINITIONS[name]]));
 }
 
@@ -127,6 +165,8 @@ export async function runTool(
   input: unknown,
   signal: AbortSignal,
   secrets?: Pick<ProjectEnv, "env" | "scrub">,
+  /** Folders of the task's further repositories. */
+  repositories: string[] = [],
 ): Promise<string> {
   // Before any truncation, which could otherwise cut a secret in half and let part of it through.
   const scrub = secrets?.scrub ?? ((value: string) => value);
@@ -150,6 +190,18 @@ export async function runTool(
     return encodeText(path, content, previous);
   };
 
+  /** A Git command in every repository of the task, each under its folder's name. */
+  const everywhere = async (args: string[]) => {
+    const main = await exec(["git", ...args]);
+    if (!repositories.length) return main;
+    const parts = [main && `== main repository\n${main}`];
+    for (const dir of repositories) {
+      const output = await exec(["git", "-C", dir, ...args]);
+      parts.push(output && `== ${dir}/\n${output}`);
+    }
+    return headTail(parts.filter(Boolean).join("\n"));
+  };
+
   switch (name) {
     case "list":
       return exec(["ls", "-Ap", "--", workspacePath(text(input, "path", "."))]);
@@ -168,9 +220,9 @@ export async function runTool(
       return found || "No matches.";
     }
     case "git_status":
-      return exec(["git", "status", "--short", "--branch"]);
+      return everywhere(["status", "--short", "--branch"]);
     case "git_diff":
-      return (await exec(["git", "diff", "HEAD"])) || "No changes to tracked files.";
+      return (await everywhere(["diff", "HEAD"])) || "No changes to tracked files.";
     case "edit": {
       const path = text(input, "path");
       const { data, content: before } = await read(path);

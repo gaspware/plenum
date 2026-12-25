@@ -211,10 +211,20 @@ function upgradeBody(socket, head, length) {
   });
 }
 
-export function proxy() {
+/**
+ * `narrow(method, target, body)` may change or refuse (null) a request that passed, and `before`
+ * runs ahead of it: runner/runner.mjs asks more of a server it does not fully trust.
+ */
+export function proxy({ narrow = (_method, _target, body) => body, before = async () => {} } = {}) {
+  const check = async (method, target, text) => {
+    const body = await admit(method, target, text);
+    const narrowed = body === null ? null : narrow(method, target, body);
+    if (narrowed !== null) await before(method, target);
+    return narrowed;
+  };
   const server = createServer((request, response) => {
     void (async () => {
-      const body = await admit(request.method, request.url, await read(request));
+      const body = await check(request.method, request.url, await read(request));
       if (body === null) {
         refuse(request);
         return response.writeHead(403, { "content-type": "application/json" }).end(REFUSED);
@@ -238,7 +248,7 @@ export function proxy() {
     void (async () => {
       const [text, rest] = await upgradeBody(socket, head, Number(request.headers["content-length"] ?? 0));
       const start = request.method === "POST" && /^\/exec\/[0-9a-f]{64}\/start$/.test(request.url);
-      const body = start ? await admit(request.method, request.url, text) : null;
+      const body = start ? await check(request.method, request.url, text) : null;
       if (body === null) {
         refuse(request);
         return socket.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ${REFUSED.length}\r\nConnection: close\r\n\r\n${REFUSED}`);

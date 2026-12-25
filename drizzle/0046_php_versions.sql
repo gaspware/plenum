@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "php_versions" jsonb DEFAULT '[]'::jsonb NOT NULL;
