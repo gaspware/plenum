@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **One app, everywhere:** a project now has the inbox, search across projects, the emergency stop and, in the command palette, every main page. Its tabs no longer hide, project settings list every section, and the main menu ends with Settings.
 - **Cost estimate** on a plan: the likely price of building it, from earlier builds in the project.
 - **Faster starts** (project settings, off by default): one checkout is cloned and set up ahead of the next task, with its sandbox stopped.
 - **Project guide** (Guide tab): a short explanation of how the project works, written on request or kept up to date.

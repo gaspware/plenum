@@ -1,8 +1,9 @@
 "use client";
 
 import { msg } from "@/lib/i18n";
-import { Brain, Bug, CalendarClock, FileCode, type LucideIcon, Menu, Network, Settings } from "lucide-react";
+import { Brain, Bug, CalendarClock, FileCode, Inbox, type LucideIcon, Menu, Network, Search, Settings } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { T, useT } from "@/lib/i18n/client";
@@ -26,6 +27,8 @@ import { CompareBar } from "./compare";
 import { CiNotice, CiPanel, useCi } from "./ci";
 import { CommandPalette } from "./command-palette";
 import { EditorTabs, useTabs } from "./editor-tabs";
+import { StopAll, Stopped } from "@/components/stop-all";
+import { APP_PAGES } from "@/lib/ui/pages";
 import { useFileActions } from "./file-actions";
 import { useFiles } from "./files";
 import type { Place } from "./search";
@@ -76,10 +79,17 @@ type Props = {
   terminalProject: boolean;
   /** False for an editor of a shared project: publishing and settings are the owner's. */
   owner: boolean;
+  /** Whether this person runs the server, so that their emergency stop covers everyone. */
+  serverOwner: boolean;
+  /** An emergency stop in force, and whether this person can lift it. */
+  stopped?: { mine: boolean };
+  /** How many things in the inbox wait for this person. */
+  waiting: number;
 };
 
-export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, linkedFile, hasModels, models, initialVibe, terminalAgents, networkAsk, claudeChat, terminalProject, owner }: Props) {
+export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, linkedFile, hasModels, models, initialVibe, terminalAgents, networkAsk, claudeChat, terminalProject, owner, serverOwner, stopped, waiting }: Props) {
   const tr = useT();
+  const router = useRouter();
   const { tasks, reload, add } = useTasks(projectId, initialTasks);
   // Undefined: a new task, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -217,6 +227,8 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
     ...(terminalProject ? [] : [{ title: tr("Turn on vibe mode"), run: toggleVibe }]),
     { title: tr("Go to the terminal"), keys: SHORTCUTS.terminal.label, run: focusTerminal },
     { title: tr("Open the editor in its own window"), run: popOut },
+    // The rest of the app, which has no header here.
+    ...APP_PAGES.map(([href, label]) => ({ title: tr("Go to: {page}", { page: tr(label) }), run: () => router.push(href) })),
   ]);
 
   useEffect(() => {
@@ -289,14 +301,18 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
         >
           {!vibe && <CommandPalette />}
           {!vibe && <ShortcutsHelp />}
+          <HeaderLink href="/inbox" icon={Inbox} count={waiting}>{waiting ? tr("Inbox ({waiting})", { waiting }) : tr("Inbox")}</HeaderLink>
+          <HeaderLink href="/search" icon={Search}>{tr("Search all projects")}</HeaderLink>
           <ThemeToggle label={tr("Theme")} />
           {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/coordinator`} icon={Network}>{tr("Coordinator")}</HeaderLink>}
           {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/schedules`} icon={CalendarClock}>{tr("Schedules")}</HeaderLink>}
           {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/settings#memory`} icon={Brain}>{tr("Memory")}</HeaderLink>}
           {!vibe && owner && <HeaderLink href={`/projects/${projectId}/reports`} icon={Bug}>{tr("Reports")}</HeaderLink>}
           {owner && <HeaderLink href={`/projects/${projectId}/settings`} icon={Settings}>{tr("Settings")}</HeaderLink>}
+          <StopAll everyone={serverOwner} labelClass="lg:sr-only" />
         </div>
       </header>
+      {stopped && <Stopped mine={stopped.mine} />}
       {!terminalProject && <TaskBar
         projectId={projectId} tasks={tasks} selected={conversationId} onSelect={select}
         onDeleted={() => {
@@ -349,7 +365,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
           <section aria-label={vibe ? tr("App") : tr("Editor")} className={cn(panel(mobile === "editor" || mobile === "preview"), "flex-1")}>
             <div
               role="tablist" aria-label={vibe ? tr("App views") : tr("Editor views")} // On a phone, vibe mode's panel buttons already say the same.
-              className={cn("gap-1 overflow-x-auto border-b px-2", vibe || mobile === "preview" ? "hidden lg:flex" : "flex")}
+              className={cn("gap-1 overflow-x-auto border-b px-2 lg:flex-wrap", vibe || mobile === "preview" ? "hidden lg:flex" : "flex")}
               onKeyDown={(e) => {
                 const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
                 if (!step) return;
@@ -491,9 +507,12 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
 }
 
 /** An icon beside the other header buttons; named in the phone's menu. */
-const HeaderLink = ({ href, icon: Icon, children }: { href: string; icon: LucideIcon; children: string }) => (
-  <Button asChild size="sm" variant="ghost">
-    <a href={href} title={children}><Icon aria-hidden /><span className="lg:sr-only">{children}</span></a>
+const HeaderLink = ({ href, icon: Icon, count, children }: { href: string; icon: LucideIcon; count?: number; children: string }) => (
+  <Button asChild size="sm" variant="ghost" className="relative">
+    <a href={href} title={children}>
+      <Icon aria-hidden /><span className="lg:sr-only">{children}</span>
+      {!!count && <span aria-hidden className="bg-primary absolute top-1 right-1.5 size-2 rounded-full max-lg:hidden" />}
+    </a>
   </Button>
 );
 

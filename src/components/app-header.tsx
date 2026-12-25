@@ -14,9 +14,9 @@ import { stopsFor } from "@/lib/stop/state";
 
 const LINKS = [
   ["/", msg("Projects"), FolderGit2],
+  ["/audit", msg("Activity"), Activity],
   ["/usage", msg("Usage"), ChartColumn],
   ["/settings", msg("Settings"), Settings],
-  ["/audit", msg("Activity"), Activity],
 ] as const;
 
 export async function AppHeader({ current, login }: { current?: (typeof LINKS)[number][0]; login: string }) {
