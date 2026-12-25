@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Import folder** brings a local folder into a project. Likely secret files are left out.
+- A command-line client (`/plenum.mjs` on your server) starts and follows tasks and imports folders from your terminal.
 - Member limits: the owner sets a monthly budget and a task limit for each member under **Settings > Server**.
 - Member emails can be confirmed, by email or by the owner. Members can set alerts only to their confirmed address. Sign-in does not change.
 - Plenum's own Docker proxy replaces `tecnativa/docker-socket-proxy`. It checks request bodies, not only paths. Compose setups of your own must use the new `socket-proxy` service.
