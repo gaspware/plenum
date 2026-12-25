@@ -16,6 +16,7 @@ RUN apk add --no-cache postgresql17-client && mkdir -m 700 /backups && chown nod
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/drizzle ./drizzle
+COPY --from=build /app/public ./public
 COPY --from=build /app/reset-password.mjs ./
 COPY --from=build /app/egress/proxy.mjs ./egress/proxy.mjs
 COPY --from=build /app/docker-proxy/proxy.mjs ./docker-proxy/proxy.mjs
