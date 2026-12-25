@@ -1,6 +1,8 @@
 /** Search and replace across a checkout, with ripgrep in the sandbox. */
 import { ConflictError, fileVersion, type Sandboxes } from "@/sandbox";
 
+import { decode1252, decodeText, encodeText, isVbaPath } from "./vba";
+
 type Search = Pick<Sandboxes, "exec" | "readFile" | "writeFile">;
 
 export type SearchOptions = {
@@ -61,17 +63,18 @@ type RgLine = {
   type: string;
   data: {
     path?: { text?: string };
-    lines?: { text?: string };
+    lines?: { text?: string; bytes?: string };
     line_number?: number;
     submatches?: { start: number; end: number }[];
   };
 };
 
 /** Ripgrep counts bytes; the editor counts UTF-16 units. */
-function preview(line: Buffer, from: number, to: number) {
-  const column = line.subarray(0, from).toString().length;
-  const length = line.subarray(from, to).toString().length;
-  const text = line.toString().replace(/\r?\n$/, "");
+function preview(line: Buffer, from: number, to: number, legacy: boolean) {
+  const decode = (bytes: Buffer) => (legacy ? decode1252(bytes) : bytes.toString());
+  const column = decode(line.subarray(0, from)).length;
+  const length = decode(line.subarray(from, to)).length;
+  const text = decode(line).replace(/\r?\n$/, "");
   const cut = column > CONTEXT ? column - CONTEXT : 0;
   const shown = text.slice(cut, cut + MAX_PREVIEW);
   return {
@@ -103,10 +106,12 @@ export async function searchFiles(sandbox: Search, projectId: string, options: S
       continue; // The end of the output, or the cut in truncated output.
     }
     const { path, lines, line_number: line, submatches } = entry.data ?? {};
-    // Names and lines that are not UTF-8 come as bytes; the editor cannot open those anyway.
-    if (entry.type !== "match" || !path?.text || lines?.text === undefined || !line) continue;
+    if (entry.type !== "match" || !path?.text || !lines || !line) continue;
     const name = path.text.replace(/^\.\//, "");
-    const bytes = Buffer.from(lines.text);
+    // Lines that are not UTF-8 come as bytes. The editor opens only VBA modules among those.
+    const legacy = lines.text === undefined;
+    if (legacy && (!isVbaPath(name) || !lines.bytes)) continue;
+    const bytes = legacy ? Buffer.from(lines.bytes!, "base64") : Buffer.from(lines.text!);
     for (const { start, end } of submatches ?? []) {
       if (count >= MAX_MATCHES) {
         truncated = true;
@@ -114,7 +119,8 @@ export async function searchFiles(sandbox: Search, projectId: string, options: S
       }
       count++;
       if (!found.has(name)) found.set(name, []);
-      found.get(name)!.push({ line, ...preview(bytes, start, end) });
+      // One byte per character in the code page, so byte offsets are already columns.
+      found.get(name)!.push({ line, ...preview(bytes, start, end, legacy) });
     }
   }
   const versions = await hash(sandbox, projectId, [...found.keys()]);
@@ -153,17 +159,21 @@ export async function replaceInFiles(
     try {
       const data = await sandbox.readFile(projectId, path);
       if (fileVersion(data) !== version) throw new ConflictError("It changed since the search.");
+      // Ripgrep sees a VBA module as UTF-8, so the replacement matches it; it is encoded back below.
+      const text = isVbaPath(path) ? decodeText(path, data) : null;
+      const input = text === null ? data : Buffer.from(text);
       const output = await sandbox.exec(projectId, [
-        "sh", "-c", PIPE, "sh", String(data.length),
+        "sh", "-c", PIPE, "sh", String(input.length),
         "--passthru", "--no-line-number", "--no-filename", "--color=never", ...matching(options),
         `--replace=${value}`, "-",
-      ], { stdin: data, maxOutputBytes: MAX_FILE_BYTES + 1024 });
+      ], { stdin: input, maxOutputBytes: MAX_FILE_BYTES + 1024 });
       if (output.exitCode === 1) continue; // Nothing matches.
       if (output.exitCode !== 0) throw new Error(output.stderr.toString().trim() || "The replace failed");
       if (output.truncated) throw new Error("The result would be too large.");
       // Ripgrep ends every line, also a last one that had no line ending.
       const added = data.at(-1) !== 10 && output.stdout.at(-1) === 10;
-      await sandbox.writeFile(projectId, path, added ? output.stdout.subarray(0, -1) : output.stdout, version);
+      const replaced = added ? output.stdout.subarray(0, -1) : output.stdout;
+      await sandbox.writeFile(projectId, path, text === null ? replaced : encodeText(path, replaced.toString(), data), version);
       result.replaced.push(path);
     } catch (error) {
       result.failed.push({ path, reason: error instanceof Error ? error.message : "The replace failed" });

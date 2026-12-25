@@ -1,4 +1,5 @@
 /** The uncommitted changes in a project's workspace: show, discard, commit. No token is involved. */
+import { decodeLines } from "./files/vba";
 import type { Db } from "@/db";
 import { deleteUserTokens, getUserToken, ReauthRequiredError } from "@/lib/auth/tokens";
 import { requireForge, type OtherForge } from "@/lib/forges/config";
@@ -54,7 +55,7 @@ export async function onWorkingBranch<T>(sandbox: ChangesSandbox, project: Proje
 export function diffChanges(sandbox: ChangesSandbox, project: Project) {
   return onWorkingBranch(sandbox, project, async () => {
     const { stdout, truncated } = await run(sandbox, project.workspace ?? project.id, ["sh", "-c", DIFF_SCRIPT]);
-    return { diff: stdout.toString(), truncated };
+    return { diff: decodeLines(stdout), truncated };
   });
 }
 

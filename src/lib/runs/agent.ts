@@ -56,6 +56,8 @@ export type RunContext = {
   mode: Mode;
   settings: InstructionSettings;
   repoFile?: RepoFile;
+  /** How to treat the repository's macros and Office Scripts, when it has any. */
+  officeNote?: string;
   mcp?: McpRun;
   /** The prompt section as the run started, and how many notes its agents have saved. */
   notes?: string;
@@ -150,6 +152,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
     : (COMMANDS[mode] as CommandSpec).helperRoles?.[slot as "scout" | "reviewer"] ?? READ_ONLY_ROLES[slot] ?? INSTRUCTIONS[slot];
   let instructions = assembleInstructions(role, slot, context.settings, context.repoFile,
     [context.environment, context.notes].filter(Boolean).join("\n\n"));
+  if (context.officeNote) instructions += `\n\n${context.officeNote}`;
   // The reviewer starts from the diff.
   if (context.repoMap && slot !== "reviewer") instructions += `\n\n${mapInstructions(context.repoMap)}`;
   const external = context.mcp?.tools(slot, mode) ?? {};

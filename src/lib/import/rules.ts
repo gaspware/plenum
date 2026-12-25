@@ -1,5 +1,7 @@
 /** What may be imported from a local folder. Also used in the browser; public/plenum.mjs has a copy. */
 
+import { isWorkbookPath } from "../files/vba";
+
 export const MAX_IMPORT_FILE = 2 * 1024 * 1024;
 export const MAX_IMPORT_FILES = 2000;
 export const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
@@ -10,7 +12,8 @@ export const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 /** Dependencies, caches and version control: never worth uploading. */
 const SKIPPED = new Set([".git", "node_modules", ".next", ".venv", "venv", "__pycache__", ".gradle", "Pods", ".DS_Store"]);
 
-export const isSkipped = (path: string) => path.split("/").some((part) => SKIPPED.has(part));
+/** Workbooks can hold sensitive data, so they are never taken in. */
+export const isSkipped = (path: string) => path.split("/").some((part) => SKIPPED.has(part)) || isWorkbookPath(path);
 
 const SECRET_NAME = new RegExp(
   "^(\\.env(\\..*)?|.*\\.env|.*\\.(pem|key|p12|pfx|jks|keystore|ppk)|id_(rsa|dsa|ecdsa|ed25519)|" +

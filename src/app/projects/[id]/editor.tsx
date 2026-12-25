@@ -10,6 +10,7 @@ import { python } from "@codemirror/lang-python";
 import { yaml } from "@codemirror/lang-yaml";
 import { StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
+import { vb } from "@codemirror/legacy-modes/mode/vb";
 import { Compartment, EditorState, Text, type Extension } from "@codemirror/state";
 import { classHighlighter } from "@lezer/highlight";
 import { basicSetup, EditorView } from "codemirror";
@@ -39,6 +40,8 @@ const LANGUAGES: [RegExp, () => Extension][] = [
   [/\.html?$/i, html],
   [/\.(sh|bash|zsh)$/i, () => StreamLanguage.define(shell)],
   [/\.go$/i, go],
+  [/\.(bas|cls|frm|vba)$/i, () => StreamLanguage.define(vb)],
+  [/\.osts$/i, json],
 ];
 
 /** Colors come from globals.css, so the editor follows the theme without being rebuilt. */

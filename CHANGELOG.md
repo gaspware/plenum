@@ -6,6 +6,8 @@
 - A project can use an image of its own: a ready-made Go, Rust, Java, .NET or Ruby one, or any from a public registry (**Settings > Image and services**).
 - A project can run PostgreSQL, MariaDB and Redis beside its sandbox.
 - An **Outputs** tab downloads what a task built.
+- Excel VBA: exported `.bas`, `.cls` and `.frm` files open as text and are saved with Windows line endings and code page, ready to import. Highlighting in the editor, a warning when a repository holds a workbook, and folder imports leave workbooks out.
+- Office Scripts: agents type-check them with `office-check` (needs the rebuilt sandbox image).
 - **Import folder** brings a local folder into a project. Likely secret files are left out.
 - A command-line client (`/plenum.mjs` on your server) starts and follows tasks and imports folders from your terminal.
 - Member limits: the owner sets a monthly budget and a task limit for each member under **Settings > Server**.

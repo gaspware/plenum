@@ -140,7 +140,8 @@ export async function collect(root, includeSecrets) {
   let bytes = 0;
   async function walk(relative) {
     for (const entry of await readdir(path.join(root, relative), { withFileTypes: true })) {
-      if (SKIPPED.has(entry.name)) continue;
+      // Workbooks can hold sensitive data, so they are never uploaded.
+      if (SKIPPED.has(entry.name) || /\.(xlsx|xlsm|xlsb|xls|xltx|xltm|xlam|xla)$/i.test(entry.name)) continue;
       const name = relative ? `${relative}/${entry.name}` : entry.name;
       if (entry.isSymbolicLink()) out.links.push(name);
       else if (entry.isDirectory()) await walk(name);
