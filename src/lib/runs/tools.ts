@@ -35,6 +35,12 @@ const DEFINITIONS = {
   ),
   write: define("Create or overwrite a file.", { path: string, content: string }, ["path", "content"]),
   shell: define("Run a shell command in the repository.", { command: string }, ["command"]),
+  show: define(
+    "Show the user a file in the chat: a chart or picture (.png, .jpg, .svg), a table (.csv, .tsv), a Jupyter " +
+      "notebook with its outputs (.ipynb), or .html, .md or text. Run a notebook first so that it has outputs.",
+    { path: string },
+    ["path"],
+  ),
   browser: define(
     "Use the app in a real browser. \"open\" goes to a path, starting the app first if needed (\"command\" restarts it). " +
       "Every action returns the page as text with numbered elements; click and type take such a number as ref. " +
@@ -91,9 +97,9 @@ const WEB: ToolName[] = ["web_search", "web_fetch"];
 
 export const TOOLS: Record<Slot, ToolName[]> = {
   orchestrator: [],
-  scout: ["list", "read", "search", "git_status", ...WEB],
-  builder: ["list", "read", "search", "git_status", "edit", "write", "shell", "browser", ...WEB],
-  reviewer: ["read", "search", "shell", "git_diff", "browser", ...WEB],
+  scout: ["list", "read", "search", "git_status", "show", ...WEB],
+  builder: ["list", "read", "search", "git_status", "edit", "write", "shell", "show", "browser", ...WEB],
+  reviewer: ["read", "search", "shell", "git_diff", "show", "browser", ...WEB],
 };
 
 export type { Mode };
@@ -102,7 +108,7 @@ export const pickTools = (names: readonly string[]): ToolSet =>
   Object.fromEntries(Object.entries(DEFINITIONS).filter(([name]) => names.includes(name)));
 
 /** All a sub-agent gets under a command. Builder is not available at all. */
-const READ_TOOLS: ToolName[] = ["list", "read", "search", "git_status", ...WEB];
+const READ_TOOLS: ToolName[] = ["list", "read", "search", "git_status", "show", ...WEB];
 export const subagents = (mode: Mode): SubagentSlot[] =>
   mode === "implement" ? ["scout", "builder", "reviewer"] : COMMANDS[mode].helpers;
 

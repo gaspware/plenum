@@ -23,6 +23,8 @@ import { capSummary, headTail } from "@/lib/agents/truncate";
 import { visionOf } from "@/lib/agents/vision";
 import { assetSources, generateAsset } from "@/lib/assets/generate";
 import { browse, type Screenshot } from "@/lib/browser";
+import { displayBlocks, MAX_DISPLAY_BYTES } from "@/lib/display";
+import type { Block } from "@/lib/display/shared";
 import { play } from "@/lib/games/play";
 import type { McpRun } from "@/lib/mcp";
 import { REMEMBER, remember } from "@/lib/memory";
@@ -40,7 +42,7 @@ import { appendHistory } from "./history";
 import { closeThread, copyCheckout, openThread, type LiveThread } from "./threads";
 import { pickTools, runTool, subagents, text, toolSet, type Mode, type SubagentSlot, type Workspace } from "./tools";
 
-const LEAVES_FILES = new Set(["list", "read", "search", "git_status", "git_diff", "remember", "save_plan", "skill", "document"]);
+const LEAVES_FILES = new Set(["list", "read", "search", "git_status", "git_diff", "remember", "save_plan", "skill", "document", "show"]);
 
 export type RunContext = {
   /** Set when the run has a checkpoint: numbers the snapshots taken after its steps. */
@@ -129,7 +131,10 @@ const INSTRUCTIONS: Record<Slot, string> = {
     "arrives as a message. Do not commit or push. Answer the user briefly when the task is done.",
   scout: "Explore the repository to answer the task. Do not change anything. Reply with a short summary." + BLOCKED,
   builder:
-    "Implement the task in the repository. Do not commit or push. Reply with a short summary of the changes." + BLOCKED,
+    "Implement the task in the repository. Do not commit or push. Reply with a short summary of the changes. " +
+    "Show charts, tables and notebook results the user asked for with the show tool. " +
+    "Build Arduino or ESP32 firmware, if arduino-cli is installed, with `--output-dir build`, so that the user " +
+    "can flash it from the Outputs tab." + BLOCKED,
   reviewer:
     "Check the uncommitted changes against the task and run the project's tests. Do not edit files or commit. " +
     "Reply with a short report that includes the test result." + BLOCKED,
@@ -321,6 +326,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
       let output: string;
       let saved: Awaited<ReturnType<typeof remember>> | undefined;
       let captured: (Screenshot & { imageId: string }) | undefined;
+      let displayed: { path: string; blocks: Block[] } | undefined;
       let sources: string[] | undefined;
       try {
         if (toolName === "delegate" && root) output = await delegate(context, input);
@@ -345,6 +351,11 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
               output = `${result.summary}\nThe screenshot follows.`;
             } else output = `${result.summary}\nThe user sees the screenshot. You cannot, so here is the page as text:\n${result.view}`;
           }
+        } else if (toolName === "show" && tools.show) {
+          const path = text(input, "path");
+          const data = await context.sandbox.readFile(context.workspace, path, MAX_DISPLAY_BYTES);
+          displayed = { path, blocks: displayBlocks(path, data, (value) => redact(secrets.scrub(value))) };
+          output = `The user sees ${path} in the chat.`;
         } else if ((toolName === "web_search" || toolName === "web_fetch") && tools[toolName]) {
           const asked = text(input, toolName === "web_search" ? "query" : "url");
           let plain = asked;
@@ -401,6 +412,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         await emit(db, conversationId, { type: "screenshot", ...speaker, imageId, path, screen, width, height });
       }
       // After the result, so that the chat keeps each call and its result together.
+      if (displayed) await emit(db, conversationId, { type: "display", ...speaker, ...displayed });
       if (saved) {
         const { id: noteId, kind, text, previous } = saved;
         await emit(db, conversationId, { type: "memory", ...speaker, noteId, kind, text, previous });

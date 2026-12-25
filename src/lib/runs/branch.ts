@@ -29,7 +29,7 @@ export async function branchConversation(
     .where(and(eq(conversations.projectId, project.id), eq(conversations.id, conversationId)));
   const [event] = source ? await db.select().from(runEvents)
     .where(and(eq(runEvents.conversationId, conversationId), eq(runEvents.id, eventId))) : [];
-  if (!event || !(step ? ["user", "text", "tool", "tool_result", "screenshot"] : ["user", "text"]).includes(event.type)) {
+  if (!event || !(step ? ["user", "text", "tool", "tool_result", "screenshot", "display"] : ["user", "text"]).includes(event.type)) {
     throw new ChangesError("There is no such message.");
   }
   const own = event.type === "user" && !(event.payload as { steered?: boolean }).steered;
