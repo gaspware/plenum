@@ -115,7 +115,7 @@ export function EditorWindow({ projectId, scope, repository, branch }: Props) {
               />
             ) : (
               <p className="text-muted-foreground m-auto text-sm">
-                Pick a file from Files, or press {SHORTCUTS.quickOpen.label} to search.
+                Pick a file from Files<span className="pointer-coarse:hidden">, or press {SHORTCUTS.quickOpen.label} to search</span>.
               </p>
             )}
           </section>

@@ -47,7 +47,7 @@ export function ProjectList({ projects }: { projects: ListedProject[] }) {
                   <a className="font-semibold wrap-anywhere after:absolute after:inset-0 after:rounded-xl" href={`/projects/${project.id}`}>
                     {project.repository}
                   </a>
-                  <p className="text-muted-foreground font-mono text-xs break-all">
+                  <p className="text-muted-foreground font-mono text-xs wrap-anywhere">
                     {project.workingBranch} from {project.baseBranch}
                   </p>
                 </div>
