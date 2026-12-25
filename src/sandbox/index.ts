@@ -6,6 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { AGENT_IDS, type AgentId } from "@/lib/terminal/agents";
 
+import { forgetCloned } from "./cloned";
 import { sandboxConfig, type SandboxConfig } from "./config";
 import { Docker, type ExecResult } from "./docker";
 import {
@@ -335,6 +336,7 @@ export class Sandboxes {
   private async destroy(docker: Docker, projectId: string): Promise<void> {
     // The containers mount the workspace volume, so they go first.
     await this.removeContainers(docker, projectId);
+    forgetCloned(projectId);
     await docker.call("DELETE", `/volumes/${sandboxNames(projectId).volume}`, undefined, [404]);
     await removeServiceData(docker, projectId);
   }

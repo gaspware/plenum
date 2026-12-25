@@ -62,6 +62,8 @@ export type RunContext = {
   mode: Mode;
   settings: InstructionSettings;
   repoFile?: RepoFile;
+  /** The folders of the task's further repositories. */
+  repositories?: string[];
   /** How to treat the repository's macros and Office Scripts, when it has any. */
   officeNote?: string;
   mcp?: McpRun;
@@ -387,7 +389,7 @@ export async function runAgent(context: RunContext, slot: Slot, messages: ModelM
         else if (toolName === "document" && tools.document) output = await readDocument(db, projectId, input);
         else if (external[toolName]) output = await context.mcp!.call(toolName, input, mode, signal);
         else if (tools[toolName]) {
-          output = await runTool(context.sandbox, context.workspace, toolName, input, signal, secrets);
+          output = await runTool(context.sandbox, context.workspace, toolName, input, signal, secrets, context.repositories);
         } else throw new Error(`You do not have the tool "${toolName}"`);
       } catch (error) {
         // Stop, budgets and provider failures end the run. Anything else goes back to the model.
@@ -559,6 +561,10 @@ async function delegate(context: RunContext, input: unknown) {
   const messages: ModelMessage[] = [...kept, { role: "user", content }];
   const steps = Array.isArray(asked.steps) ? asked.steps.filter((n): n is number => Number.isInteger(n)) : [];
   const writer = custom ? writes(custom) : slot === "builder";
+  // A copy of the checkout holds the main repository only, so writers take turns with more than one.
+  if (writer && team.writer && context.repositories) {
+    throw new Error("Only one builder can work at a time in a task with several repositories. Wait for its report.");
+  }
   const copy = writer && team.writer
     ? await copyCheckout(context.sandbox, context.workspace, thread.id) : undefined;
   if (writer && !copy) team.writer = thread.id;

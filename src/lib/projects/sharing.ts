@@ -4,6 +4,7 @@ import { and, asc, eq, ne } from "drizzle-orm";
 import type { Db } from "@/db";
 import { projectMembers, projects, runners, users } from "@/db/schema";
 import { findOwnProject } from "@/lib/agents/project";
+import { canReachRepositories } from "@/lib/repositories";
 
 export type MemberRole = "viewer" | "editor";
 export type ProjectRole = MemberRole | "owner";
@@ -24,6 +25,8 @@ export async function findProject(db: Db, id: string, userId: string, need: Proj
   if (!row || RANK[row.role] < RANK[need]) return null;
   // On the owner's own computer, members only look unless the owner lets them run things there.
   if (need === "editor" && !(await membersMayRun(db, row.project.runnerId))) return null;
+  // The checkouts hold every repository's code, so a member needs their own access to the further ones.
+  if (!(await canReachRepositories(db, row.project, userId))) return null;
   return { ...row.project, role: row.role as ProjectRole };
 }
 
