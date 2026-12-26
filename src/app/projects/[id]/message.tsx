@@ -5,19 +5,21 @@ import Markdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import { findMentions } from "@/lib/ui/file-mentions";
 
 export function CopyButton({ text, className }: { text: string; className?: string }) {
-  const [label, setLabel] = useState("Copy");
+  const tr = useT();
+  const [label, setLabel] = useState(tr("Copy"));
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
-      setLabel("Copied");
+      setLabel(tr("Copied"));
     } catch {
-      setLabel("Could not copy");
+      setLabel(tr("Could not copy"));
     }
-    setTimeout(() => setLabel("Copy"), 2000);
+    setTimeout(() => setLabel(tr("Copy")), 2000);
   }
   return (
     <Button type="button" size="sm" variant="ghost" className={className} onClick={() => void copy()}>
@@ -53,6 +55,7 @@ const FILE = "#plenum-file:";
 
 /** A message as Markdown. Raw HTML in it shows as text, and images are links, so nothing loads by itself. */
 export function MessageText({ text, files }: { text: string; files?: FileLinks }) {
+  const tr = useT();
   return (
     <div className="markdown break-words">
       <Markdown
@@ -62,7 +65,7 @@ export function MessageText({ text, files }: { text: string; files?: FileLinks }
             if (href?.startsWith(FILE)) {
               const path = decodeURIComponent(href.slice(FILE.length));
               return (
-                <button type="button" title={`Open ${path}`} onClick={() => files?.onOpen(path)}
+                <button type="button" title={tr("Open {path}", { path: path })} onClick={() => files?.onOpen(path)}
                   className="bg-background min-h-0! rounded border px-1 text-left font-mono text-[0.9em] break-all underline-offset-2 hover:underline">
                   {children}
                 </button>
@@ -71,7 +74,7 @@ export function MessageText({ text, files }: { text: string; files?: FileLinks }
             return <a href={href} target="_blank" rel="noreferrer">{children}</a>;
           },
           img: ({ src, alt }) => (
-            <a href={typeof src === "string" ? src : undefined} target="_blank" rel="noreferrer">{alt || "image"}</a>
+            <a href={typeof src === "string" ? src : undefined} target="_blank" rel="noreferrer">{alt || <T k={"image"} />}</a>
           ),
           pre({ node, children }) {
             const code = node?.children[0];

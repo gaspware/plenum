@@ -3,6 +3,8 @@
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 
+import { msg } from "@/lib/i18n";
+import { T, useT } from "@/lib/i18n/client";
 import { field } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +18,7 @@ const ModelViewer = dynamic(() => import("./model-viewer"), { ssr: false });
 
 const PAGE = 48;
 const KINDS: { kind: AssetKind; label: string }[] = [
-  { kind: "image", label: "Images" }, { kind: "sound", label: "Sounds" }, { kind: "model", label: "3D models" },
+  { kind: "image", label: msg("Images") }, { kind: "sound", label: msg("Sounds") }, { kind: "model", label: msg("3D models") },
 ];
 /** A checkerboard, so that see-through sprites show. */
 const CHECKER = "bg-[repeating-conic-gradient(#8883_0_25%,transparent_0_50%)] bg-[length:16px_16px]";
@@ -25,6 +27,7 @@ type Sources = { images: ImageProvider[]; sound: boolean };
 type Props = { projectId: string; scope: string; active: boolean; paths?: string[] };
 
 export function AssetsPanel({ projectId, scope, active, paths }: Props) {
+  const tr = useT();
   const [kind, setKind] = useState<AssetKind>("image");
   const [filter, setFilter] = useState("");
   const [shown, setShown] = useState(PAGE);
@@ -69,9 +72,9 @@ export function AssetsPanel({ projectId, scope, active, paths }: Props) {
   }
 
   async function replace(path: string, file: File) {
-    if (file.size > MAX_UPLOAD_BYTES) return setError("Choose a file of at most 9 MB.");
-    if (extension(file.name) !== extension(path)) return setError(`Choose a .${extension(path)} file.`);
-    await send(url(path), { method: "PUT", body: file }, "Could not replace the file");
+    if (file.size > MAX_UPLOAD_BYTES) return setError(tr("Choose a file of at most 9 MB."));
+    if (extension(file.name) !== extension(path)) return setError(tr("Choose a .{a0} file.", { a0: extension(path) }));
+    await send(url(path), { method: "PUT", body: file }, tr("Could not replace the file"));
   }
 
   async function generate(form: HTMLFormElement) {
@@ -83,7 +86,7 @@ export function AssetsPanel({ projectId, scope, active, paths }: Props) {
         kind, path: data.get("path"), prompt: data.get("prompt"), provider: data.get("provider"),
         seconds: data.get("seconds"), transparent: data.has("transparent"), loop: data.has("loop"),
       }),
-    }, "Could not generate the file");
+    }, tr("Could not generate the file"));
     if (response) setSelected(((await response.json()) as { path: string }).path);
   }
 
@@ -97,11 +100,11 @@ export function AssetsPanel({ projectId, scope, active, paths }: Props) {
             key={k.kind} type="button" size="sm" variant={kind === k.kind ? "default" : "outline"} aria-pressed={kind === k.kind}
             onClick={() => { setKind(k.kind); setShown(PAGE); setError(""); }}
           >
-            {k.label}
+            {tr(k.label)}
           </Button>
         ))}
         <input
-          type="search" aria-label="Filter assets" placeholder="Filter" value={filter}
+          type="search" aria-label={tr("Filter assets")} placeholder={tr("Filter")} value={filter}
           onChange={(e) => { setFilter(e.target.value); setShown(PAGE); }}
           className="bg-background min-w-0 flex-1 rounded-md border px-2 py-1"
         />
@@ -109,53 +112,53 @@ export function AssetsPanel({ projectId, scope, active, paths }: Props) {
 
       {kind !== "model" && sources && (canMake ? (
         <details className="bg-card rounded-lg border p-3">
-          <summary className="cursor-pointer font-medium">Generate {kind === "image" ? "an image" : "a sound"}</summary>
+          <summary className="cursor-pointer font-medium"><T k="Generate {a0}" v={{ a0: kind === "image" ? tr("an image") : tr("a sound") }} /></summary>
           <form key={kind} className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); void generate(e.currentTarget); }}>
             <label className="block">
-              Description
+              <T k="Description" />
               <textarea name="prompt" required rows={2} maxLength={4000} className={field} />
             </label>
             <label className="block">
-              Save as
+              <T k="Save as" />
               <input name="path" required className={field} defaultValue={kind === "image" ? "assets/image.png" : "assets/sound.mp3"} />
             </label>
             {kind === "image" ? (
               <div className="flex flex-wrap items-center gap-3">
                 <label>
-                  With{" "}
+                  <T k="With" />{" "}
                   <select name="provider" className="bg-background rounded-md border p-1">
-                    {sources.images.map((p) => <option key={p} value={p}>{p === "openai" ? "OpenAI" : "Google"}</option>)}
+                    {sources.images.map((p) => <option key={p} value={p}>{p === "openai" ? <T k={"OpenAI"} /> : <T k={"Google"} />}</option>)}
                   </select>
                 </label>
-                <label className="flex items-center gap-1"><input type="checkbox" name="transparent" /> Transparent (OpenAI)</label>
+                <label className="flex items-center gap-1"><input type="checkbox" name="transparent" />{" "}<T k="Transparent (OpenAI)" /></label>
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-3">
                 <label>
-                  Seconds{" "}
+                  <T k="Seconds" />{" "}
                   <input type="number" name="seconds" min={MIN_SECONDS} max={MAX_SECONDS} step={0.5} defaultValue={2} className="bg-background w-20 rounded-md border p-1" />
                 </label>
-                <label className="flex items-center gap-1"><input type="checkbox" name="loop" /> Loops</label>
+                <label className="flex items-center gap-1"><input type="checkbox" name="loop" />{" "}<T k="Loops" /></label>
               </div>
             )}
-            <p className="text-muted-foreground">Uses your API key, costs money and counts toward your budgets. An existing file is overwritten.</p>
-            <Button type="submit" size="sm" disabled={busy}>{busy ? "Working…" : "Generate"}</Button>
+            <p className="text-muted-foreground"><T k="Uses your API key, costs money and counts toward your budgets. An existing file is overwritten." /></p>
+            <Button type="submit" size="sm" disabled={busy}>{busy ? <T k={"Working…"} /> : <T k={"Generate"} />}</Button>
           </form>
         </details>
       ) : (
         <p className="text-muted-foreground">
-          To generate {kind === "image" ? "images, add an OpenAI or Google key" : "sounds, add an ElevenLabs key"} in <a className="underline" href="/settings">Settings</a>.
+          <T k="To generate {a0} in <0>Settings</0>." v={{ a0: kind === "image" ? tr("images, add an OpenAI or Google key") : tr("sounds, add an ElevenLabs key") }} c={[<a key="0" className="underline" href="/settings" />]} />
         </p>
       ))}
 
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-destructive">{tr(error)}</p>}
 
       {open && (
         <section className="bg-card space-y-2 rounded-lg border p-3">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="min-w-0 flex-1 font-medium break-all">{open}</h3>
             <label className="cursor-pointer underline">
-              Replace
+              <T k="Replace" />
               <input
                 type="file" accept={`.${extension(open)}`} disabled={busy} className="sr-only"
                 onChange={(e) => {
@@ -165,8 +168,8 @@ export function AssetsPanel({ projectId, scope, active, paths }: Props) {
                 }}
               />
             </label>
-            <a className="underline" href={url(open)} download={open.split("/").at(-1)}>Download</a>
-            <button type="button" className="underline" onClick={() => setSelected(undefined)}>Close</button>
+            <a className="underline" href={url(open)} download={open.split("/").at(-1)}><T k="Download" /></a>
+            <button type="button" className="underline" onClick={() => setSelected(undefined)}><T k="Close" /></button>
           </div>
           {/* An <img> runs no scripts, even for an SVG. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -176,7 +179,7 @@ export function AssetsPanel({ projectId, scope, active, paths }: Props) {
         </section>
       )}
 
-      {paths && !matches.length && <p className="text-muted-foreground">No {KINDS.find((k) => k.kind === kind)!.label.toLowerCase()} here.</p>}
+      {paths && !matches.length && <p className="text-muted-foreground"><T k="No {a0} here." v={{ a0: tr(KINDS.find((k) => k.kind === kind)!.label).toLowerCase() }} /></p>}
       <ul className={kind === "image" ? "grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2" : "divide-y"}>
         {matches.slice(0, shown).map((path) => (
           <li key={path} className="min-w-0">
@@ -193,7 +196,7 @@ export function AssetsPanel({ projectId, scope, active, paths }: Props) {
         ))}
       </ul>
       {matches.length > shown && (
-        <Button type="button" size="sm" variant="outline" onClick={() => setShown(shown + PAGE)}>Show more ({matches.length - shown})</Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => setShown(shown + PAGE)}><T k="Show more ({a0})" v={{ a0: matches.length - shown }} /></Button>
       )}
     </div>
   );

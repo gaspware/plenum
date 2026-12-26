@@ -1,10 +1,12 @@
 import { ChangesError } from "@/lib/changes";
+import { suggestInBackground } from "@/lib/learned-rules";
 import { applyUndo, undoState } from "@/lib/runs/checkpoints";
 import { holdCheckout, isRunActive, notifyIdle } from "@/lib/runs/engine";
 import { emit } from "@/lib/runs/events";
 import { appendHistory } from "@/lib/runs/history";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/undo">;
 
@@ -28,12 +30,13 @@ export async function POST(request: Request, { params }: Context) {
   if (typeof body?.runId !== "string") return new Response("Invalid run", { status: 400 });
   const redo = body.redo === true;
   const { db, project } = own;
-  if (isRunActive(project.workspace)) return new Response("Wait for the run to finish, or stop it.", { status: 409 });
+  if (isRunActive(project.workspace)) return new Response(msg("Wait for the run to finish, or stop it."), { status: 409 });
   const release = await holdCheckout(project.id, project.workspace);
   try {
     const result = await applyUndo(db, new Sandboxes(), project, body.runId, { redo, force: body.force === true });
     if ("edited" in result) return Response.json(result, { status: 409 });
     const { conversationId, files } = result;
+    if (!redo) suggestInBackground(db, project.id, { kind: "undo", runId: body.runId });
     if (conversationId) {
       // The agents would otherwise think their edits are still there.
       const what = redo ? "restored the changes you made" : "undid the changes you made";

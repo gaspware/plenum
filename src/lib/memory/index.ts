@@ -12,6 +12,7 @@ import { redact } from "@/lib/agents/redact";
 import { projectEnv } from "@/lib/variables";
 
 import { inPrompt, isKind, KINDS, MAX_NOTE_CHARS, MAX_NOTES, MAX_SAVES_PER_RUN, type Kind, type Note } from "./rules";
+import { msg } from "@/lib/i18n";
 
 export class NoteError extends Error {
   constructor(message: string) {
@@ -30,8 +31,8 @@ export async function listNotes(db: Db, projectId: string): Promise<Note[]> {
 /** Secrets out, then one line, so a note cannot pose as anything but a note. */
 async function clean(db: Db, projectId: string, text: string) {
   const line = redact((await projectEnv(db, projectId)).scrub(text)).replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim();
-  if (!line) throw new NoteError("The note is empty.");
-  if (line.length > MAX_NOTE_CHARS) throw new NoteError(`A note can have ${MAX_NOTE_CHARS} characters. Shorten it.`);
+  if (!line) throw new NoteError(msg("The note is empty."));
+  if (line.length > MAX_NOTE_CHARS) throw new NoteError(msg(`A note can have ${MAX_NOTE_CHARS} characters. Shorten it.`));
   return line;
 }
 
@@ -45,17 +46,17 @@ export async function saveNote(
   input: { id?: string; kind: Kind; text: string; agent: string | null },
 ) {
   const { id, kind, agent } = input;
-  if (!isKind(kind)) throw new NoteError("Unknown kind of note.");
+  if (!isKind(kind)) throw new NoteError(msg("Unknown kind of note."));
   const text = await clean(db, projectId, input.text);
   const notes = await listNotes(db, projectId);
   const previous = id ? notes.find((n) => n.id === id) : undefined;
-  if (id && !previous) throw new NoteError("That note no longer exists.");
+  if (id && !previous) throw new NoteError(msg("That note no longer exists."));
   if (previous && agent !== null && previous.agent === null) {
-    throw new NoteError("The user wrote that note. Only they can change it.");
+    throw new NoteError(msg("The user wrote that note. Only they can change it."));
   }
-  if (notes.some((n) => n.id !== id && n.text === text)) throw new NoteError("That is already saved.");
+  if (notes.some((n) => n.id !== id && n.text === text)) throw new NoteError(msg("That is already saved."));
   if (!previous && notes.length >= MAX_NOTES) {
-    throw new NoteError(`Memory is full at ${MAX_NOTES} notes. Replace or delete one.`);
+    throw new NoteError(msg(`Memory is full at ${MAX_NOTES} notes. Replace or delete one.`));
   }
   const values = { kind, text, agent, updatedAt: new Date() };
   const [row] = previous
@@ -112,13 +113,13 @@ export async function remember(
   saves: { count: number },
 ) {
   const { note, kind, replaces } = (input ?? {}) as { note?: unknown; kind?: unknown; replaces?: unknown };
-  if (typeof note !== "string" || !isKind(kind)) throw new NoteError(`Give "note" and a "kind".`);
-  if (saves.count >= MAX_SAVES_PER_RUN) throw new NoteError(`A run can save ${MAX_SAVES_PER_RUN} notes.`);
+  if (typeof note !== "string" || !isKind(kind)) throw new NoteError(msg(`Give "note" and a "kind".`));
+  if (saves.count >= MAX_SAVES_PER_RUN) throw new NoteError(msg(`A run can save ${MAX_SAVES_PER_RUN} notes.`));
   let id: string | undefined;
   if (typeof replaces === "string" && replaces) {
     const short = replaces.replace(/[[\]]/g, "");
     id = (await listNotes(db, projectId)).find((n) => shortId(n.id) === short)?.id;
-    if (!id) throw new NoteError(`There is no note ${short}.`);
+    if (!id) throw new NoteError(msg(`There is no note ${short}.`));
   }
   const saved = await saveNote(db, projectId, { id, kind, text: note, agent });
   saves.count++;

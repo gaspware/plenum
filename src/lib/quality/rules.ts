@@ -2,7 +2,7 @@
 export const CHECKS = {
   speed: "Speed (needs the preview command)",
   accessibility: "Accessibility (needs the preview command)",
-  security: "Security: secrets in the changes, npm and Composer advisories",
+  security: "Security: secrets, weak code and risky packages in the changes, npm and Composer advisories",
 } as const;
 export type Check = keyof typeof CHECKS;
 export type QualityChecks = Partial<Record<Check, boolean>> & { /** The page to measure. */ path?: string };

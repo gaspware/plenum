@@ -3,6 +3,7 @@
 /** The release helper: version, notes, then tag and publish after a confirmation. */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import type { ReleasePlan } from "@/lib/release";
 import { scoped } from "@/lib/ui/scope";
@@ -14,6 +15,7 @@ import { Packages, useBuiltFiles } from "./packages";
 const field = "bg-background w-full rounded-md border p-2 text-sm";
 
 export function Releases(props: Props) {
+  const tr = useT();
   const files = useBuiltFiles(scoped(`/api/projects/${props.projectId}/outputs`, props.scope));
   const [assets, setAssets] = useState<string[]>([]);
   const forge = useForgeName();
@@ -44,7 +46,7 @@ export function Releases(props: Props) {
     const tag = `${plan.prefix}${version}`;
     const attached = assets.length ? ` with ${assets.length} attached file(s)` : "";
     const commit = updateFiles ? `commit the changelog and version number to ${plan.branch}, ` : "";
-    if (!window.confirm(`This will ${commit}create the tag ${tag} and publish the release${attached} on ${forge}. It may start your release workflows. Continue?`)) return;
+    if (!window.confirm(tr("This will {commit}create the tag {tag} and publish the release{attached} on {forge}. It may start your release workflows. Continue?", { commit: commit, tag: tag, attached: attached, forge: forge }))) return;
     const made = await post<{ url: string; failed: string[] }>({
       action: "release", confirmed: true, branch: plan.branch, head: plan.head, version, tag, body: notes, updateFiles, prerelease,
       assets,
@@ -56,28 +58,27 @@ export function Releases(props: Props) {
   }
 
   const packages = <Packages {...props} files={files} />;
-  if (!plan) return <>{status || <p className="text-muted-foreground text-sm">Loading…</p>}{packages}</>;
+  if (!plan) return <>{status || <p className="text-muted-foreground text-sm"><T k="Loading…" /></p>}{packages}</>;
   return (
     <div className="space-y-6">
     <form onSubmit={publish} className="space-y-3 text-sm">
       {published && (
         <p role="status">
-          Published <a className="underline" href={published.url} target="_blank" rel="noreferrer">{published.tag}</a>.
-          {published.failed.length > 0 && ` Could not attach ${published.failed.join(", ")}; add them on ${forge}.`}
+          <T k="Published <0>{tag}</0>.{a1}" v={{ tag: published.tag, a1: published.failed.length > 0 && tr(" Could not attach {a0}; add them on {forge}.", { a0: published.failed.join(", "), forge: forge }) }} c={[<a key="0" className="underline" href={published.url} target="_blank" rel="noreferrer" />]} />
         </p>
       )}
       <p className="text-muted-foreground">
-        {plan.last ? `${plan.commits} commits since ${plan.last}.` : "No version has been tagged yet."}
+        {plan.last ? tr("{commits} commits since {last}.", { commits: plan.commits, last: plan.last }) : <T k={"No version has been tagged yet."} />}
       </p>
       <label className="block">
-        Branch
+        <T k="Branch" />
         <input
           key={plan.branch} defaultValue={plan.branch} className={field}
           onBlur={(e) => e.target.value.trim() !== plan.branch && void load(e.target.value.trim())}
         />
       </label>
       <label className="block">
-        Version
+        <T k="Version" />
         <input value={version} onChange={(e) => setVersion(e.target.value.trim())} required className={field} />
       </label>
       <div className="flex gap-2">
@@ -88,22 +89,22 @@ export function Releases(props: Props) {
         ))}
       </div>
       <label className="block">
-        Release notes
+        <T k="Release notes" />
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={10} required className={field} />
       </label>
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={updateFiles} onChange={(e) => setUpdateFiles(e.target.checked)} />
-        Commit CHANGELOG.md and the version number (package.json, VERSION) first
+        <T k="Commit CHANGELOG.md and the version number (package.json, VERSION) first" />
       </label>
       {forge !== "GitLab" && (
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={prerelease} onChange={(e) => setPrerelease(e.target.checked)} />
-          Pre-release
+          <T k="Pre-release" />
         </label>
       )}
       {files.length > 0 && (
         <fieldset className="max-h-40 overflow-y-auto">
-          <legend>Attach built files</legend>
+          <legend><T k="Attach built files" /></legend>
           {files.map((path) => (
             <label key={path} className="flex items-center gap-2 break-all">
               <input
@@ -116,7 +117,7 @@ export function Releases(props: Props) {
         </fieldset>
       )}
       {status}
-      <Button type="submit" disabled={busy}>{busy ? "Publishing…" : `Publish ${plan.prefix}${version}`}</Button>
+      <Button type="submit" disabled={busy}>{busy ? <T k={"Publishing…"} /> : tr("Publish {prefix}{version}", { prefix: plan.prefix, version: version })}</Button>
     </form>
       {packages}
     </div>

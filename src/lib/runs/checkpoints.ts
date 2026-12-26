@@ -11,6 +11,7 @@ import { ChangesError, GIT, run, type ChangesSandbox } from "@/lib/changes";
 import { inRepository, repositoryPath } from "@/lib/repositories";
 import { markDropped } from "@/lib/scorecard";
 import { withWriteLock } from "@/sandbox/lock";
+import { msg } from "@/lib/i18n";
 
 export type FileChange = {
   path: string;
@@ -54,7 +55,7 @@ const REMOVE = `xargs -0 sh -c 'for p; do rm -f -- "$p"; d=$(dirname -- "$p"); [
 async function snapshot(sandbox: ChangesSandbox, projectId: string, name: string) {
   const { stdout } = await run(sandbox, projectId, ["sh", "-c", SNAPSHOT, "sh", `refs/plenum/${name}`]);
   const [commit, head, branch = ""] = stdout.toString().split("\n");
-  if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new ChangesError("Could not snapshot the workspace.");
+  if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new ChangesError(msg("Could not snapshot the workspace."));
   return { commit, head, branch };
 }
 
@@ -63,7 +64,7 @@ async function compare(sandbox: ChangesSandbox, projectId: string, from: string,
   const { stdout, truncated } = await run(sandbox, projectId, [
     ...GIT, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", format, "-z", from, to, "--",
   ]);
-  if (truncated) throw new ChangesError("Too many files changed to undo this run.");
+  if (truncated) throw new ChangesError(msg("Too many files changed to undo this run."));
   return stdout.toString().split("\0").filter(Boolean);
 }
 
@@ -196,7 +197,7 @@ export async function applyUndo(
   const rows = await stack(db, sandbox, project);
   const row = targets(rows)[redo ? "redo" : "undo"];
   if (row?.id !== runId) {
-    throw new ChangesError(`This run can no longer be ${redo ? "restored" : "undone"}. Refresh and try again.`);
+    throw new ChangesError(msg(`This run can no longer be ${redo ? "restored" : "undone"}. Refresh and try again.`));
   }
   const id = project.workspace ?? project.id;
   return withWriteLock(id, async () => {

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
+import { msg } from "@/lib/i18n";
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
 import { problem } from "@/lib/ui/problem";
@@ -20,6 +22,7 @@ type Props = {
 
 /** The file tree's menu and dialog. Render `elements` once, anywhere in the window. */
 export function useFileActions({ projectId, scope, tabs, onOpen }: Props) {
+  const tr = useT();
   const [menu, setMenu] = useState<{ entry: Entry; x: number; y: number }>();
   const [asked, setAsked] = useState<{ kind: Kind; entry: Entry }>();
   const close = () => setAsked(undefined);
@@ -32,13 +35,13 @@ export function useFileActions({ projectId, scope, tabs, onOpen }: Props) {
   /** Does it, or returns why not. */
   async function apply(kind: Kind, path: string, to?: string) {
     // Unsaved edits would be lost when the tab follows the new name.
-    if (kind === "rename" && tabs.unsavedIn(path)) return "Save your changes there first.";
+    if (kind === "rename" && tabs.unsavedIn(path)) return tr("Save your changes there first.");
     const response = await fetch(scoped(`/api/projects/${projectId}/files`, scope), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ op: kind, path, to }),
     }).catch(() => null);
-    if (!response?.ok) return problem(response, "Could not change the file");
+    if (!response?.ok) return problem(response, tr("Could not change the file"));
     if (kind === "delete") tabs.removed(path);
     if (kind === "rename") tabs.renamed(path, to!);
     window.dispatchEvent(new Event(FILES_CHANGED));
@@ -62,6 +65,7 @@ export function useFileActions({ projectId, scope, tabs, onOpen }: Props) {
 type MenuProps = { entry: Entry; x: number; y: number; onPick: (kind: Kind) => void; onClose: () => void };
 
 function Menu({ entry, x, y, onPick, onClose }: MenuProps) {
+  const tr = useT();
   const list = useRef<HTMLDivElement>(null);
   const items = () => [...(list.current?.querySelectorAll("button") ?? [])];
 
@@ -99,24 +103,24 @@ function Menu({ entry, x, y, onPick, onClose }: MenuProps) {
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
       <div
-        ref={list} role="menu" aria-label={entry.path || "Workspace"} onKeyDown={key} style={{ left: x, top: y }}
+        ref={list} role="menu" aria-label={entry.path || tr("Workspace")} onKeyDown={key} style={{ left: x, top: y }}
         className="bg-popover text-popover-foreground fixed z-50 min-w-44 rounded-md border p-1 text-sm shadow-lg"
       >
-        {entry.folder && item("New file", () => onPick("create"))}
-        {entry.folder && item("New folder", () => onPick("mkdir"))}
-        {entry.path && item("Rename or move", () => onPick("rename"))}
-        {entry.path && item("Copy path", () => {
+        {entry.folder && item(tr("New file"), () => onPick("create"))}
+        {entry.folder && item(tr("New folder"), () => onPick("mkdir"))}
+        {entry.path && item(tr("Rename or move"), () => onPick("rename"))}
+        {entry.path && item(tr("Copy path"), () => {
           void navigator.clipboard.writeText(entry.path).catch(() => {});
           onClose();
         })}
-        {entry.path && item("Delete", () => onPick("delete"))}
+        {entry.path && item(tr("Delete"), () => onPick("delete"))}
       </div>
     </>
   );
 }
 
 const TITLES: Record<Kind, string> = {
-  create: "New file", mkdir: "New folder", rename: "Rename or move", delete: "Delete",
+  create: msg("New file"), mkdir: msg("New folder"), rename: msg("Rename or move"), delete: msg("Delete"),
 };
 
 type AskProps = {
@@ -127,6 +131,7 @@ type AskProps = {
 
 /** Asks for a name, or to confirm a delete. */
 function Ask({ kind, entry, unsaved, apply, onClose }: AskProps) {
+  const tr = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const start = kind === "rename" ? entry.path : entry.path && `${entry.path}/`;
@@ -146,7 +151,7 @@ function Ask({ kind, entry, unsaved, apply, onClose }: AskProps) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     const typed = name.trim().replace(/\/+$/, "");
-    if (kind !== "delete" && !typed) return setError("Type a name.");
+    if (kind !== "delete" && !typed) return setError(tr("Type a name."));
     if (kind === "rename" && typed === entry.path) return onClose();
     setBusy(true);
     const failure = kind === "delete"
@@ -159,27 +164,26 @@ function Ask({ kind, entry, unsaved, apply, onClose }: AskProps) {
 
   return (
     <dialog
-      ref={dialog} onClose={onClose} aria-label={TITLES[kind]}
+      ref={dialog} onClose={onClose} aria-label={tr(TITLES[kind])}
       className="bg-popover text-popover-foreground m-auto w-[min(28rem,92vw)] rounded-lg border p-4 backdrop:bg-black/40"
     >
       <form onSubmit={submit} className="flex flex-col gap-3 text-sm">
-        <h2 className="font-semibold">{TITLES[kind]}</h2>
+        <h2 className="font-semibold">{tr(TITLES[kind])}</h2>
         {kind === "delete" ? (
           <p className="break-words">
-            Delete <span className="font-mono">{entry.path}</span>{entry.folder && " and everything in it"}?
-            {unsaved && " Its unsaved changes are lost too."}
+            <T k="Delete <0>{path}</0>{a1}?{a2}" v={{ path: entry.path, a1: entry.folder && tr(" and everything in it"), a2: unsaved && tr(" Its unsaved changes are lost too.") }} c={[<span key="0" className="font-mono" />]} />
           </p>
         ) : (
           <input
-            ref={input} aria-label="Path" value={name} onChange={(e) => { setName(e.target.value); setError(""); }}
+            ref={input} aria-label={tr("Path")} value={name} onChange={(e) => { setName(e.target.value); setError(""); }}
             autoComplete="off" autoCapitalize="off" spellCheck={false} className="w-full rounded-md border p-2 font-mono"
           />
         )}
-        {error && <p role="alert" className="text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-destructive">{tr(error)}</p>}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="ghost" onClick={onClose}><T k="Cancel" /></Button>
           <Button type="submit" variant={kind === "delete" ? "destructive" : "default"} disabled={busy} autoFocus={kind === "delete"}>
-            {kind === "delete" ? "Delete" : kind === "rename" ? "Rename" : "Create"}
+            {kind === "delete" ? <T k={"Delete"} /> : kind === "rename" ? <T k={"Rename"} /> : <T k={"Create"} />}
           </Button>
         </div>
       </form>

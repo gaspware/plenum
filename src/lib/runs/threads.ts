@@ -4,6 +4,7 @@ import { withWriteLock } from "@/sandbox/lock";
 import { workspacePath } from "@/sandbox/paths";
 
 import type { Workspace } from "./tools";
+import { msg } from "@/lib/i18n";
 
 export type LiveThread = { conversationId: string; controller: AbortController; mailbox: string[] };
 
@@ -80,7 +81,7 @@ export async function copyCheckout(sandbox: Workspace, workspace: string, id: st
     return stdout.toString().trim();
   };
   const base = await withWriteLock(workspace, () => shell(COPY, dir));
-  if (!/^[0-9a-f]{40,64}$/.test(base)) throw new ChangesError("Could not copy the workspace.");
+  if (!/^[0-9a-f]{40,64}$/.test(base)) throw new ChangesError(msg("Could not copy the workspace."));
   const inside = (file: string) => `${dir}/${workspacePath(file)}`;
   const scoped: Workspace = {
     ensure: (checkout) => sandbox.ensure(checkout),

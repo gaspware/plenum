@@ -1,5 +1,5 @@
 import { ownProject } from "@/lib/runs/own-project";
-import { deleteSchedule, listSchedules, runNow, saveSchedule, ScheduleError, setEnabled } from "@/lib/schedules";
+import { deleteSchedule, listSchedules, runNow, saveSchedule, ScheduleError, setEnabled, writeTests } from "@/lib/schedules";
 import { parseSchedule } from "@/lib/schedules/rules";
 import { kickSchedules } from "@/lib/schedules/runner";
 
@@ -34,9 +34,15 @@ export async function POST(request: Request, context: Context) {
   return change(context, ({ db, project }) => saveSchedule(db, project, input, id));
 }
 
-/** `{ id, enabled }` pauses or resumes; `{ id, run: true }` starts a run now. */
+/** `{ id, enabled }` pauses or resumes; `{ id, run: true }` or `{ writeTests: true }` starts a run now. */
 export async function PATCH(request: Request, context: Context) {
-  const { id, enabled, run } = (await body(request)) ?? {};
+  const { id, enabled, run, writeTests: tests } = (await body(request)) ?? {};
+  if (tests === true) {
+    return change(context, async ({ db, project }) => {
+      await writeTests(db, project);
+      kickSchedules();
+    });
+  }
   if (typeof id !== "string" || (run !== true && typeof enabled !== "boolean")) {
     return new Response("Invalid change", { status: 400 });
   }

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { msg } from "@/lib/i18n";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -18,7 +19,7 @@ export function proxy(request: NextRequest) {
   const foreign = site === null ? otherOrigin(request) : site !== "same-origin" && site !== "none";
   // The user's apps report from their own origins; the route takes a key, never a cookie.
   if (!SAFE_METHODS.has(request.method) && foreign && request.nextUrl.pathname !== "/api/report") {
-    return new NextResponse("Cross-site request refused", { status: 403 });
+    return new NextResponse(msg("Cross-site request refused"), { status: 403 });
   }
   const response = NextResponse.next();
   // Read while running: the image is built before APP_URL is known.

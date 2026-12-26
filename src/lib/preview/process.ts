@@ -6,6 +6,7 @@ import { projects } from "@/db/schema";
 import type { Workspace } from "@/lib/runs/tools";
 
 import { previewConfig } from "./config";
+import { msg } from "@/lib/i18n";
 
 export const MAX_PREVIEW_COMMAND = 2000;
 const LOG_BYTES = 20_000;
@@ -51,7 +52,7 @@ export async function launchPreview(sandbox: Workspace, projectId: string, comma
   const result = await sandbox.exec(projectId, ["sh", "-c", START, command], {
     env: [`PORT=${port}`, "HOST=127.0.0.1", "BROWSER=none", ...expoEnv(), ...env], timeoutSeconds: 30,
   });
-  if (result.exitCode !== 0) throw new Error(result.stderr.toString() || "Could not start the app");
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString() || msg("Could not start the app"));
 }
 
 export async function stopPreview(sandbox: Workspace, projectId: string) {

@@ -1,5 +1,6 @@
 /** What a built package says about itself, read in the app so that no token goes near a sandbox. */
 import { gunzipSync, inflateRawSync } from "node:zlib";
+import { msg } from "@/lib/i18n";
 
 export class PackageError extends Error {}
 
@@ -10,7 +11,7 @@ function fromTar(data: Buffer, wanted: RegExp) {
   try {
     tar = gunzipSync(data, { maxOutputLength: MAX_UNPACKED });
   } catch {
-    throw new PackageError("The file is not a readable .tar.gz.");
+    throw new PackageError(msg("The file is not a readable .tar.gz."));
   }
   const text = (at: number, length: number) => tar.toString("utf8", at, at + length).split("\0")[0];
   for (let at = 0; at + 512 <= tar.length && tar[at]; ) {
@@ -26,7 +27,7 @@ function fromTar(data: Buffer, wanted: RegExp) {
 function fromZip(zip: Buffer, wanted: RegExp) {
   // The end record is the last thing, but for a comment of up to 64 KB.
   const end = zip.lastIndexOf(Buffer.from("504b0506", "hex"));
-  if (end < 0 || end + 20 > zip.length) throw new PackageError("The file is not a readable wheel.");
+  if (end < 0 || end + 20 > zip.length) throw new PackageError(msg("The file is not a readable wheel."));
   let at = zip.readUInt32LE(end + 16);
   for (let i = zip.readUInt16LE(end + 10); i > 0; i--) {
     const [method, size, nameLength] = [zip.readUInt16LE(at + 10), zip.readUInt32LE(at + 20), zip.readUInt16LE(at + 28)];
@@ -52,9 +53,9 @@ export function npmManifest(data: Buffer): NpmManifest {
     // Said below.
   }
   if (typeof manifest?.name !== "string" || typeof manifest.version !== "string") {
-    throw new PackageError("This is not an npm package: build it with `npm pack`.");
+    throw new PackageError(msg("This is not an npm package: build it with `npm pack`."));
   }
-  if (manifest.private) throw new PackageError("The package is marked private.");
+  if (manifest.private) throw new PackageError(msg("The package is marked private."));
   return manifest;
 }
 
@@ -67,7 +68,7 @@ const REPEATED: Record<string, string> = {
 export function pythonMetadata(file: string, data: Buffer) {
   const wheel = file.endsWith(".whl");
   const text = wheel ? fromZip(data, /^[^/]+\.dist-info\/METADATA$/) : fromTar(data, /^[^/]+\/PKG-INFO$/);
-  if (!text) throw new PackageError("This is not a Python wheel or source distribution.");
+  if (!text) throw new PackageError(msg("This is not a Python wheel or source distribution."));
   const [head, ...body] = text.replaceAll("\r\n", "\n").split("\n\n");
   const fields: [string, string][] = [];
   // Indented lines continue the one above.
@@ -81,7 +82,7 @@ export function pythonMetadata(file: string, data: Buffer) {
   if (description.trim()) fields.push(["description", description]);
   const value = (key: string) => fields.find(([k]) => k === key)?.[1];
   const [name, version] = [value("name"), value("version")];
-  if (!name || !version) throw new PackageError("The package has no name or version.");
+  if (!name || !version) throw new PackageError(msg("The package has no name or version."));
   fields.push(["filetype", wheel ? "bdist_wheel" : "sdist"], ["pyversion", wheel ? file.split("-").at(-3) ?? "py3" : "source"]);
   return { name, version, fields };
 }

@@ -1,9 +1,12 @@
 "use client";
 
-import { Brain, Bug, CalendarClock, FileCode, type LucideIcon, Menu, Network, Settings } from "lucide-react";
+import { msg } from "@/lib/i18n";
+import { Brain, Bug, CalendarClock, FileCode, Inbox, type LucideIcon, Menu, Network, Search, Settings } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { onAlertClick } from "@/lib/alerts/browser";
@@ -24,6 +27,8 @@ import { CompareBar } from "./compare";
 import { CiNotice, CiPanel, useCi } from "./ci";
 import { CommandPalette } from "./command-palette";
 import { EditorTabs, useTabs } from "./editor-tabs";
+import { StopAll, Stopped } from "@/components/stop-all";
+import { APP_PAGES } from "@/lib/ui/pages";
 import { useFileActions } from "./file-actions";
 import { useFiles } from "./files";
 import type { Place } from "./search";
@@ -42,15 +47,17 @@ import { ClaudeChat } from "./claude-chat";
 import { DatabasePanel } from "./database";
 import { NetworkRequests } from "./network-requests";
 import { OutputsPanel } from "./outputs";
+import { GuidePanel } from "./guide";
+import { PluginButtons } from "./plugin-buttons";
 import { TerminalPanel, type TerminalHandle } from "./terminal";
 
 /** What a narrow screen shows, one at a time. */
-const MOBILE = ["files", "editor", "preview", "terminal", "chat"] as const;
+const MOBILE = [msg("files"), msg("editor"), msg("preview"), msg("terminal"), msg("chat")] as const;
 /** The tabs of the editor area. */
-const VIEWS = ["editor", "preview", "plan", "changes", "database", "outputs", "assets", "github", "ci"] as const;
+const VIEWS = [msg("editor"), msg("preview"), msg("plan"), msg("changes"), msg("database"), msg("outputs"), msg("guide"), msg("assets"), msg("github"), msg("ci")] as const;
 /** The same, in vibe mode. */
-const VIBE_MOBILE = ["chat", "preview", "publish"] as const;
-const VIBE_VIEWS = ["preview", "github", "plan"] as const;
+const VIBE_MOBILE = [msg("chat"), msg("preview"), msg("publish")] as const;
+const VIBE_VIEWS = [msg("preview"), msg("github"), msg("plan")] as const;
 const MAX_RECENT = 10;
 
 type Props = {
@@ -58,6 +65,8 @@ type Props = {
   /** What the repository's forge is called. */
   forge: string;
   linked?: string;
+  /** A file to open at first, from a search result. */
+  linkedFile?: string;
   hasModels: boolean;
   /** `provider/model`, for comparing two. */
   models: string[];
@@ -70,9 +79,17 @@ type Props = {
   terminalProject: boolean;
   /** False for an editor of a shared project: publishing and settings are the owner's. */
   owner: boolean;
+  /** Whether this person runs the server, so that their emergency stop covers everyone. */
+  serverOwner: boolean;
+  /** An emergency stop in force, and whether this person can lift it. */
+  stopped?: { mine: boolean };
+  /** How many things in the inbox wait for this person. */
+  waiting: number;
 };
 
-export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, hasModels, models, initialVibe, terminalAgents, networkAsk, claudeChat, terminalProject, owner }: Props) {
+export function Workspace({ forge, projectId, repository, branch, initialTasks, linked, linkedFile, hasModels, models, initialVibe, terminalAgents, networkAsk, claudeChat, terminalProject, owner, serverOwner, stopped, waiting }: Props) {
+  const tr = useT();
+  const router = useRouter();
   const { tasks, reload, add } = useTasks(projectId, initialTasks);
   // Undefined: a new task, created by its first message.
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -123,9 +140,16 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
     setMobile("editor");
   }
 
+  useEffect(() => {
+    // Vibe mode has no editor. After the stored tabs are read, so that they do not replace this one.
+    const timer = setTimeout(() => linkedFile && !initialVibe && open(linkedFile));
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function toggleVibe() {
     if (terminalProject) return;
-    if (!vibe && tabs.anyDirty && !window.confirm("Unsaved edits stay in the editor, which vibe mode hides. Continue?")) return;
+    if (!vibe && tabs.anyDirty && !window.confirm(tr("Unsaved edits stay in the editor, which vibe mode hides. Continue?"))) return;
     rememberVibe(!vibe);
     setVibe(!vibe);
     // A phone tab of one layout may not exist in the other.
@@ -138,7 +162,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
     const next = tasks.find((t) => t.id === id);
     const nextShared = next ? next.shared : tasks.length === 0;
     if (!(shared && nextShared)) {
-      if (tabs.anyDirty && !window.confirm("Discard your unsaved changes?")) return;
+      if (tabs.anyDirty && !window.confirm(tr("Discard your unsaved changes?"))) return;
       tabs.discard();
     }
     setConversationId(id);
@@ -147,10 +171,10 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
 
   /** Opens the editor window, or brings the open one forward without reloading it. */
   function popOut() {
-    if (tabs.anyDirty && !window.confirm("Unsaved changes stay in this window. Pop out anyway?")) return;
+    if (tabs.anyDirty && !window.confirm(tr("Unsaved changes stay in this window. Pop out anyway?"))) return;
     const url = scoped(`/projects/${projectId}/editor`, scope);
     const popup = window.open("", `plenum-editor:${projectId}:${scope}`, "popup,width=1200,height=800");
-    if (!popup) return window.alert("Your browser blocked the window. Allow pop-ups for Plenum.");
+    if (!popup) return window.alert(tr("Your browser blocked the window. Allow pop-ups for Plenum."));
     if (popup.location.href === "about:blank") popup.location.href = url;
     popup.focus();
   }
@@ -188,7 +212,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
 
   // A click on an alert while this project is already open.
   useEffect(() => onAlertClick((id) => {
-    add(id, tasks.find((t) => t.id === id)?.title ?? "Latest run");
+    add(id, tasks.find((t) => t.id === id)?.title ?? tr("Latest run"));
     select(id);
   }));
 
@@ -200,9 +224,11 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
   }
   useShortcut("terminal", focusTerminal);
   useCommands(() => [
-    ...(terminalProject ? [] : [{ title: "Turn on vibe mode", run: toggleVibe }]),
-    { title: "Go to the terminal", keys: SHORTCUTS.terminal.label, run: focusTerminal },
-    { title: "Open the editor in its own window", run: popOut },
+    ...(terminalProject ? [] : [{ title: tr("Turn on vibe mode"), run: toggleVibe }]),
+    { title: tr("Go to the terminal"), keys: SHORTCUTS.terminal.label, run: focusTerminal },
+    { title: tr("Open the editor in its own window"), run: popOut },
+    // The rest of the app, which has no header here.
+    ...APP_PAGES.map(([href, label]) => ({ title: tr("Go to: {page}", { page: tr(label) }), run: () => router.push(href) })),
   ]);
 
   useEffect(() => {
@@ -243,29 +269,29 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
     <ForgeName value={forge}>
     <main className="flex h-dvh w-full flex-col overflow-hidden">
       <header className="bg-card relative flex items-center gap-x-3 border-b px-3 py-2">
-        <Link className="text-muted-foreground hover:text-foreground shrink-0 text-sm" href="/" aria-label="Back to projects">
-          ←<span className="max-sm:hidden"> Projects</span>
+        <Link className="text-muted-foreground hover:text-foreground shrink-0 text-sm" href="/" aria-label={tr("Back to projects")}>
+          ←<span className="max-sm:hidden">{" "}<T k="Projects" /></span>
         </Link>
         <h1 className="min-w-0 truncate font-semibold">{repository}</h1>
         {!vibe && (
-          <span className="text-muted-foreground min-w-0 truncate font-mono text-xs max-sm:hidden" title="This task’s branch">
-            {task ? task.branch : shared ? branch : "new branch"}
+          <span className="text-muted-foreground min-w-0 truncate font-mono text-xs max-sm:hidden" title={tr("This task’s branch")}>
+            {task ? task.branch : shared ? branch : <T k={"new branch"} />}
           </span>
         )}
         <span className="ml-auto" />
         {!terminalProject && <Button
           type="button" size="sm" variant={vibe ? "default" : "outline"} aria-pressed={vibe} onClick={toggleVibe}
-          title={vibe ? "Show files, editor, terminal and diffs again" : "Just chat, preview and publish"}
+          title={vibe ? tr("Show files, editor, terminal and diffs again") : tr("Just chat, preview and publish")}
         >
-          Vibe
+          <T k="Vibe" />
         </Button>}
         <Button
-          type="button" size="sm" variant="ghost" className="lg:hidden" aria-label="Menu" aria-expanded={menu}
+          type="button" size="sm" variant="ghost" className="lg:hidden" aria-label={tr("Menu")} aria-expanded={menu}
           onClick={() => setMenu(!menu)}
         >
           <Menu aria-hidden />
         </Button>
-        {menu && <button type="button" aria-label="Close menu" className="fixed inset-0 z-30 lg:hidden" onClick={() => setMenu(false)} />}
+        {menu && <button type="button" aria-label={tr("Close menu")} className="fixed inset-0 z-30 lg:hidden" onClick={() => setMenu(false)} />}
         <div
           onKeyDown={(e) => e.key === "Escape" && setMenu(false)}
           className={cn(
@@ -275,14 +301,18 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
         >
           {!vibe && <CommandPalette />}
           {!vibe && <ShortcutsHelp />}
-          <ThemeToggle label="Theme" />
-          {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/coordinator`} icon={Network}>Coordinator</HeaderLink>}
-          {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/schedules`} icon={CalendarClock}>Schedules</HeaderLink>}
-          {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/settings#memory`} icon={Brain}>Memory</HeaderLink>}
-          {!vibe && owner && <HeaderLink href={`/projects/${projectId}/reports`} icon={Bug}>Reports</HeaderLink>}
-          {owner && <HeaderLink href={`/projects/${projectId}/settings`} icon={Settings}>Settings</HeaderLink>}
+          <HeaderLink href="/inbox" icon={Inbox} count={waiting}>{waiting ? tr("Inbox ({waiting})", { waiting }) : tr("Inbox")}</HeaderLink>
+          <HeaderLink href="/search" icon={Search}>{tr("Search all projects")}</HeaderLink>
+          <ThemeToggle label={tr("Theme")} />
+          {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/coordinator`} icon={Network}>{tr("Coordinator")}</HeaderLink>}
+          {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/schedules`} icon={CalendarClock}>{tr("Schedules")}</HeaderLink>}
+          {!vibe && !terminalProject && owner && <HeaderLink href={`/projects/${projectId}/settings#memory`} icon={Brain}>{tr("Memory")}</HeaderLink>}
+          {!vibe && owner && <HeaderLink href={`/projects/${projectId}/reports`} icon={Bug}>{tr("Reports")}</HeaderLink>}
+          {owner && <HeaderLink href={`/projects/${projectId}/settings`} icon={Settings}>{tr("Settings")}</HeaderLink>}
+          <StopAll everyone={serverOwner} labelClass="lg:sr-only" />
         </div>
       </header>
+      {stopped && <Stopped mine={stopped.mine} />}
       {!terminalProject && <TaskBar
         projectId={projectId} tasks={tasks} selected={conversationId} onSelect={select}
         onDeleted={() => {
@@ -292,7 +322,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
         }}
         onRenamed={() => void reload()}
       />}
-      <nav aria-label="Panels" className={cn("bg-card grid border-b lg:hidden", terminalProject ? "grid-cols-4" : !vibe ? "grid-cols-5" : owner ? "grid-cols-3" : "grid-cols-2")}>
+      <nav aria-label={tr("Panels")} className="bg-card flex border-b lg:hidden">
         {(vibe ? VIBE_MOBILE : MOBILE).filter((name) => (owner || name !== "publish") && (!terminalProject || name !== "chat")).map((name) => (
           <button
             key={name} type="button" aria-current={(vibe ? phoneTab : mobile) === name || undefined} onClick={() => {
@@ -302,9 +332,9 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
               else if (name === "preview") setView("preview");
               else if (name === "editor" && view === "preview") setView("editor");
             }}
-            className="aria-current:border-primary aria-current:text-foreground text-muted-foreground border-b-2 border-transparent py-2 text-sm font-medium capitalize"
+            className="aria-current:border-primary aria-current:text-foreground text-muted-foreground flex-auto border-b-2 border-transparent px-1 py-2 text-sm font-medium capitalize"
           >
-            {name}
+            {name === "editor" ? tr("Work") : tr(name)}
           </button>
         ))}
       </nav>
@@ -319,7 +349,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
               : "lg:grid-cols-[minmax(8rem,var(--tree))_auto_minmax(0,1fr)_auto_minmax(14rem,var(--chat))]",
         )}
       >
-        <section aria-label="Files" className={cn(panel(mobile === "files"), "bg-card flex-1 gap-2 p-2", vibe && "hidden!")}>
+        <section aria-label={tr("Files")} className={cn(panel(mobile === "files"), "bg-card flex-1 gap-2 p-2", vibe && "hidden!")}>
           {vibe ? null : ready ? (
             <Sidebar
               key={scope} projectId={projectId} scope={scope} tabs={tabs} files={files} actions={fileActions}
@@ -328,14 +358,16 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
           ) : <NoCheckout />}
         </section>
         {!vibe && (
-          <ResizeHandle label="File tree width" axis="x" direction={1} size={treeWidth} min={128} max={480}
+          <ResizeHandle label={tr("File tree width")} axis="x" direction={1} size={treeWidth} min={128} max={480}
             onResize={(size) => writeStored("plenum:size:tree", size)} />
         )}
         <div className={cn(panel(mobile === "editor" || mobile === "preview" || (mobile === "terminal" && !terminalProject)), "flex-1")}>
-          <section aria-label={vibe ? "App" : "Editor"} className={cn(panel(mobile === "editor" || mobile === "preview"), "flex-1")}>
+          <section aria-label={vibe ? tr("App") : tr("Editor")} className={cn(panel(mobile === "editor" || mobile === "preview"), "@container flex-1")}>
             <div
-              role="tablist" aria-label={vibe ? "App views" : "Editor views"} // On a phone, vibe mode's panel buttons already say the same.
-              className={cn("gap-1 overflow-x-auto border-b px-2", vibe || mobile === "preview" ? "hidden lg:flex" : "flex")}
+              role="tablist" aria-label={vibe ? tr("App views") : tr("Editor views")} // On a phone, vibe mode's panel buttons already say the same.
+              className={cn("gap-1 overflow-x-auto border-b px-2", vibe || mobile === "preview" ? "hidden" : "flex",
+                // Beside the other panels: one row where all fit, otherwise two rows of five, never one tab alone.
+                vibe ? "lg:flex" : "lg:grid lg:grid-cols-[repeat(4,auto)] lg:justify-start lg:@min-[28rem]:grid-cols-[repeat(5,auto)] lg:@min-[52rem]:flex")}
               onKeyDown={(e) => {
                 const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
                 if (!step) return;
@@ -348,11 +380,11 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
                 <button
                   key={name} type="button" role="tab" aria-selected={shown === name} tabIndex={shown === name ? 0 : -1} onClick={() => setView(name)}
                   className={cn(
-                    "aria-selected:border-primary aria-selected:text-foreground text-muted-foreground hover:text-foreground border-b-2 border-transparent px-2.5 py-2 text-sm font-medium capitalize",
+                    "aria-selected:border-primary aria-selected:text-foreground text-muted-foreground hover:text-foreground border-b-2 border-transparent px-2.5 py-2 text-sm font-medium capitalize lg:px-1.5 lg:@min-[52rem]:px-2.5",
                     name === "preview" && "max-lg:hidden",
                   )}
                 >
-                  {name === "github" ? (vibe ? "Publish" : forge) : name === "ci" ? "CI" : name}{name === "plan" && hasPlan && " •"}{name === "github" && githubAlert && <span className="text-destructive" title={githubAlert}> •</span>}
+                  {name === "github" ? (vibe ? <T k={"Publish"} /> : forge) : name === "ci" ? <T k={"CI"} /> : name === "editor" ? tr("Editor") : tr(name)}{name === "plan" && hasPlan && " •"}{name === "github" && githubAlert && <span className="text-destructive" title={githubAlert}> •</span>}
                 </button>
               ))}
             </div>
@@ -360,19 +392,19 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
               <div className="flex gap-2">
                 {recent.length > 0 && (
                   <select
-                    aria-label="Recent files" value="" onChange={(e) => open(e.target.value)}
+                    aria-label={tr("Recent files")} value="" onChange={(e) => open(e.target.value)}
                     className="bg-background min-w-0 rounded-md border p-1 text-sm"
                   >
-                    <option value="" disabled>Recent files</option>
+                    <option value="" disabled>{tr("Recent files")}</option>
                     {recent.filter((p) => !listing || listing.paths.includes(p)).map((p) => <option key={p}>{p}</option>)}
                   </select>
                 )}
                 {ready && (
                   <Button
                     type="button" variant="outline" size="sm" className="ml-auto hidden lg:inline-flex"
-                    title="Open the editor in its own window" onClick={popOut}
+                    title={tr("Open the editor in its own window")} onClick={popOut}
                   >
-                    Pop out
+                    <T k="Pop out" />
                   </Button>
                 )}
               </div>
@@ -381,7 +413,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
               ) : !ready ? <NoCheckout /> : (
                 <div className="text-muted-foreground m-auto flex flex-col items-center gap-3 p-4 text-center text-sm">
                   <FileCode aria-hidden className="size-8 opacity-50" />
-                  <p>Pick a file from Files<span className="pointer-coarse:hidden">, or press {SHORTCUTS.quickOpen.label} to search</span>.</p>
+                  <p><T k="Pick a file from Files<0>, or press {label} to search</0>." v={{ label: SHORTCUTS.quickOpen.label }} c={[<span key="0" className="pointer-coarse:hidden" />]} /></p>
                 </div>
               )}
             </div>
@@ -400,6 +432,10 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "outputs" && "hidden")}>
               {ready ? <OutputsPanel key={scope} projectId={projectId} scope={scope} active={shown === "outputs"} /> : <NoCheckout />}
             </div>
+            <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "guide" && "hidden")}>
+              {/* Needs no checkout: it is read from what search has indexed. */}
+              {shown === "guide" && <GuidePanel projectId={projectId} owner={owner} />}
+            </div>
             <div className={cn("min-h-0 flex-1 overflow-auto p-2", shown !== "assets" && "hidden")}>
               {/* Only when open: its pictures and model viewer are heavy. */}
               {shown !== "assets" ? null : ready ? <AssetsPanel key={scope} projectId={projectId} scope={scope} active paths={listing?.paths} /> : <NoCheckout />}
@@ -413,7 +449,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             </div>
           </section>
           {!vibe && !terminalProject && (
-            <ResizeHandle label="Terminal height" axis="y" direction={-1} size={terminalHeight} min={96} max={640}
+            <ResizeHandle label={tr("Terminal height")} axis="y" direction={-1} size={terminalHeight} min={96} max={640}
               onResize={(size) => writeStored("plenum:size:terminal", size)} />
           )}
           {/* Hidden, not removed: a shell only starts once its panel is on screen. */}
@@ -425,21 +461,21 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
         </div>
         {terminalProject ? (
           <>
-            <ResizeHandle label="Terminal width" axis="x" direction={-1} size={claudeWidth} min={320} max={960}
+            <ResizeHandle label={tr("Terminal width")} axis="x" direction={-1} size={claudeWidth} min={320} max={960}
               onResize={(size) => writeStored("plenum:size:claude", size)} />
-            <section aria-label="Terminal agent" className={cn(panel(mobile === "terminal"), "flex-1 p-2")}>
+            <section aria-label={tr("Terminal agent")} className={cn(panel(mobile === "terminal"), "flex-1 p-2")}>
               {terminal}
             </section>
           </>
         ) : (<>
-        <ResizeHandle label="Chat width" axis="x" direction={-1} size={chatWidth} min={224} max={720}
+        <ResizeHandle label={tr("Chat width")} axis="x" direction={-1} size={chatWidth} min={224} max={720}
           onResize={(size) => writeStored("plenum:size:chat", size)} />
-        <section aria-label="Chat" className={cn(panel(mobile === "chat"), "bg-card flex-1 gap-2 p-2 lg:p-3")}>
+        <section aria-label={tr("Chat")} className={cn(panel(mobile === "chat"), "bg-card flex-1 gap-2 p-2 lg:p-3")}>
           {claudeChat && (
-            <div className="flex gap-1" role="group" aria-label="Who to chat with">
+            <div className="flex gap-1" role="group" aria-label={tr("Who to chat with")}>
               {[false, true].map((kind) => (
                 <Button key={String(kind)} type="button" size="sm" variant={claude === kind ? "secondary" : "ghost"} aria-pressed={claude === kind} onClick={() => setClaude(kind)}>
-                  {kind ? "Chat with Claude Code" : "Plenum"}
+                  {kind ? <T k={"Chat with Claude Code"} /> : <T k={"Plenum"} />}
                 </Button>
               ))}
             </div>
@@ -450,6 +486,7 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
             {task && (
               <CompareBar projectId={projectId} task={task} tasks={tasks} onSelect={select} onKept={() => void reload()} />
             )}
+            {!terminalProject && <PluginButtons projectId={projectId} conversationId={conversationId} />}
             <Chat
               models={models}
               owner={owner}
@@ -472,12 +509,15 @@ export function Workspace({ forge, projectId, repository, branch, initialTasks, 
 }
 
 /** An icon beside the other header buttons; named in the phone's menu. */
-const HeaderLink = ({ href, icon: Icon, children }: { href: string; icon: LucideIcon; children: string }) => (
-  <Button asChild size="sm" variant="ghost">
-    <a href={href} title={children}><Icon aria-hidden /><span className="lg:sr-only">{children}</span></a>
+const HeaderLink = ({ href, icon: Icon, count, children }: { href: string; icon: LucideIcon; count?: number; children: string }) => (
+  <Button asChild size="sm" variant="ghost" className="relative">
+    <a href={href} title={children}>
+      <Icon aria-hidden /><span className="lg:sr-only">{children}</span>
+      {!!count && <span aria-hidden className="bg-primary absolute top-1 right-1.5 size-2 rounded-full max-lg:hidden" />}
+    </a>
   </Button>
 );
 
 const NoCheckout = () => (
-  <p className="text-muted-foreground text-sm">This task gets its own checkout when you send its first message.</p>
+  <p className="text-muted-foreground text-sm"><T k="This task gets its own checkout when you send its first message." /></p>
 );

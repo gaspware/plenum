@@ -6,6 +6,7 @@ import { conversations, queuedMessages, runs, workspaces } from "@/db/schema";
 import { holdCheckout, notifyIdle, RunActiveError, isRunActive } from "@/lib/runs/engine";
 import type { Project } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 export type Task = {
   id: string;
@@ -68,7 +69,7 @@ export async function deleteTask(
   const { workspaceId } = conversation;
   const workspace = workspaceId ?? projectId;
   const [run] = await db.select().from(runs).where(and(eq(runs.conversationId, conversationId), eq(runs.status, "running")));
-  if (run || (workspaceId && isRunActive(workspace))) throw new RunActiveError("Stop the task before deleting it.");
+  if (run || (workspaceId && isRunActive(workspace))) throw new RunActiveError(msg("Stop the task before deleting it."));
   if (!workspaceId) {
     await db.delete(conversations).where(eq(conversations.id, conversationId));
     return true;

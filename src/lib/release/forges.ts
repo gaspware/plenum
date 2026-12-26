@@ -3,6 +3,7 @@ import { requireForge } from "@/lib/forges/config";
 import { forgeRequest, optional, type Request } from "@/lib/forges/http";
 import { api, encodeRef, GitHubRequestError } from "@/lib/github-app";
 import type { Hub } from "@/lib/github-hub";
+import { msg } from "@/lib/i18n";
 
 export type FileChange = { path: string; content: string; isNew: boolean };
 export type NewRelease = { tag: string; sha: string; notes: string; prerelease: boolean };
@@ -45,9 +46,9 @@ async function upload(url: string, token: string, method: string, body: Buffer |
       ...(!(body instanceof FormData) && { "Content-Type": "application/octet-stream" }),
     },
   });
-  if (!response.ok) throw new GitHubRequestError(`Upload failed: ${response.status}`);
+  if (!response.ok) throw new GitHubRequestError(msg(`Upload failed: ${response.status}`));
 }
-const moved = () => new GitHubRequestError("The branch has new commits. Check the release again.");
+const moved = () => new GitHubRequestError(msg("The branch has new commits. Check the release again."));
 const filePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
 function github({ token, repository }: Hub): ReleaseForge {

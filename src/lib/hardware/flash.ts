@@ -5,6 +5,7 @@
  * The file comes from the sandbox: it only ever reaches the port the user picked.
  */
 import { boardFor, pages, parseHex } from "./firmware";
+import { msg } from "@/lib/i18n";
 
 export type Progress = (message: string) => void;
 
@@ -21,7 +22,7 @@ async function flashEsp(port: SerialPort, data: Uint8Array, progress: Progress) 
     const loader = new ESPLoader({ transport, baudrate: 460800 });
     progress("Connecting. If nothing happens, hold the BOOT button on the board.");
     const chip = await loader.main();
-    if (!espImageFits(data, loader.chip.IMAGE_CHIP_ID)) throw new Error(`This firmware was built for another chip, not ${chip}.`);
+    if (!espImageFits(data, loader.chip.IMAGE_CHIP_ID)) throw new Error(msg(`This firmware was built for another chip, not ${chip}.`));
     await loader.writeFlash({
       fileArray: [{ data, address: 0 }],
       flashMode: "keep", flashFreq: "keep", flashSize: "keep", eraseAll: false, compress: true,
@@ -36,7 +37,7 @@ async function flashEsp(port: SerialPort, data: Uint8Array, progress: Progress) 
 /** The bootloader starts at 0x0 or, on the first ESP32 and the S2, at 0x1000; its header names the chip. */
 export function espImageFits(data: Uint8Array, chipId: number | undefined) {
   const at = [0, 0x1000, 0x2000].find((offset) => data[offset] === 0xe9);
-  if (at === undefined) throw new Error("This is not an ESP firmware image.");
+  if (at === undefined) throw new Error(msg("This is not an ESP firmware image."));
   return (data[at + 12] | (data[at + 13] << 8)) === chipId;
 }
 
@@ -61,9 +62,9 @@ async function stk500(port: SerialPort, baudRate: number) {
       // A read that timed out is still waiting, and gets the next bytes.
       pending ??= reader.read();
       const result = await Promise.race([pending, wait(Math.max(end - Date.now(), 0)).then(() => null)]);
-      if (!result) throw new Error("The board does not answer.");
+      if (!result) throw new Error(msg("The board does not answer."));
       pending = undefined;
-      if (result.done) throw new Error("The board was disconnected.");
+      if (result.done) throw new Error(msg("The board was disconnected."));
       buffered.push(...result.value);
     }
     return buffered.splice(0, length);
@@ -73,7 +74,7 @@ async function stk500(port: SerialPort, baudRate: number) {
   async function command(bytes: ArrayLike<number>, length = 0, ms = 1_000) {
     await writer.write(new Uint8Array([...Array.from(bytes), 0x20]));
     const answer = await read(length + 2, ms);
-    if (answer[0] !== 0x14 || answer[length + 1] !== 0x10) throw new Error("The board answered with an error.");
+    if (answer[0] !== 0x14 || answer[length + 1] !== 0x10) throw new Error(msg("The board answered with an error."));
     return answer.slice(1, -1);
   }
 
@@ -112,7 +113,7 @@ async function flashAvr(port: SerialPort, image: Uint8Array, progress: Progress)
         await board.command([0x55, word & 0xff, word >> 8]);
         await board.command([0x64, ...size, 0x46, ...data]);
         const written = await board.command([0x74, ...size, 0x46], data.length);
-        if (written.some((byte, at) => byte !== data[at])) throw new Error("The board did not keep what was written.");
+        if (written.some((byte, at) => byte !== data[at])) throw new Error(msg("The board did not keep what was written."));
         progress(`Writing: ${Math.round(((i + 1) / all.length) * 100)} %`);
       }
       await board.command([0x51]);
@@ -121,7 +122,7 @@ async function flashAvr(port: SerialPort, image: Uint8Array, progress: Progress)
       await board.close();
     }
   }
-  throw new Error("The board does not answer. Only Uno and Nano style boards can be flashed with a .hex file.");
+  throw new Error(msg("The board does not answer. Only Uno and Nano style boards can be flashed with a .hex file."));
 }
 
 /** `port` comes from the browser's own chooser, opened by the user's click. */

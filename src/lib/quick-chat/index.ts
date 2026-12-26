@@ -12,6 +12,7 @@ import { redact } from "@/lib/agents/redact";
 import { emit } from "@/lib/runs/events";
 import { appendHistory } from "@/lib/runs/history";
 import { createConversation } from "@/lib/workspaces";
+import { msg } from "@/lib/i18n";
 
 export const MAX_MESSAGE = 20_000;
 /** Older messages are not sent to the model, to keep a long chat affordable. */
@@ -53,7 +54,7 @@ export async function sendMessage(
   { onText, signal, client }: { onText?: (delta: string) => void; signal?: AbortSignal; client?: ModelClient } = {},
 ) {
   const content = redact(text.trim());
-  if (!content || content.length > MAX_MESSAGE) throw new QuickChatError(`Write at most ${MAX_MESSAGE} characters.`);
+  if (!content || content.length > MAX_MESSAGE) throw new QuickChatError(msg(`Write at most ${MAX_MESSAGE} characters.`));
   const asked: QuickMessage[] = [...chat.messages, { role: "user", content }];
   const title = chat.messages.length ? chat.title : content.split("\n")[0].slice(0, 80);
   const save = (messages: QuickMessage[]) =>
@@ -76,11 +77,11 @@ export async function sendMessage(
 /** Starts a conversation in the project that carries the chat on. */
 export async function moveChat(db: Db, userId: string, chatId: string, projectId: string) {
   const chat = await findChat(db, userId, chatId);
-  if (!chat?.messages.length) throw new QuickChatError("That chat is empty or no longer exists.");
+  if (!chat?.messages.length) throw new QuickChatError(msg("That chat is empty or no longer exists."));
   const [project] = /^[0-9a-f-]{36}$/i.test(projectId)
     ? await db.select().from(projects).where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
     : [];
-  if (!project || project.kind === "terminal") throw new QuickChatError("Choose one of your projects.");
+  if (!project || project.kind === "terminal") throw new QuickChatError(msg("Choose one of your projects."));
   const conversation = await createConversation(db, project.id, { title: chat.title });
   for (const { role, content } of chat.messages) {
     await emit(db, conversation.id, role === "user"

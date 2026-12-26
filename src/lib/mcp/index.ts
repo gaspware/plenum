@@ -14,6 +14,7 @@ import { scrubber } from "@/lib/variables/scrub";
 
 import { CALL_TIMEOUT_MS, connect, discover, type Client } from "./client";
 import { MAX_SERVERS, MAX_TOOLS_ON, NAME_PATTERN, type McpServer, type McpTool } from "./rules";
+import { msg } from "@/lib/i18n";
 
 type Row = typeof mcpServers.$inferSelect;
 
@@ -49,7 +50,7 @@ export const listServers = async (db: Db, projectId: string) => (await rows(db, 
 
 async function find(db: Db, projectId: string, id: string) {
   const row = (await rows(db, projectId)).find((r) => r.id === id);
-  if (!row) throw new McpError("That server is no longer there.");
+  if (!row) throw new McpError(msg("That server is no longer there."));
   return row;
 }
 
@@ -65,7 +66,7 @@ async function reach(url: string, headerName: string | null, value: string, tran
     const message = error instanceof Error ? error.message : String(error);
     const reason = scrubCredential(value)(message.replace(/^[\s\S]*?\(HTTP (\d+)\): /, "The server answered HTTP $1: ")).slice(0, 300);
     const hint = /HTTP 40[13]\b/.test(reason) ? " Check the token and what it may access." : "";
-    throw new McpError(`Could not connect. ${reason.replace(/\.?$/, ".")}${hint}`);
+    throw new McpError(msg(`Could not connect. ${reason.replace(/\.?$/, ".")}${hint}`));
   }
 }
 
@@ -88,33 +89,33 @@ export type ServerInput = {
 /** Saves only a server that could be reached. */
 export async function saveServer(db: Db, projectId: string, input: ServerInput) {
   const name = input.name.trim().toLowerCase();
-  if (!NAME_PATTERN.test(name)) throw new McpError("Use up to 20 letters, digits and dashes for the name.");
+  if (!NAME_PATTERN.test(name)) throw new McpError(msg("Use up to 20 letters, digits and dashes for the name."));
   const address = input.url.trim();
-  if (address.length > 500 || !URL.canParse(address)) throw new McpError("Enter the server's full address.");
+  if (address.length > 500 || !URL.canParse(address)) throw new McpError(msg("Enter the server's full address."));
   const url = new URL(address);
   if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.hash) {
-    throw new McpError("The address must start with https:// and hold no user name or password.");
+    throw new McpError(msg("The address must start with https:// and hold no user name or password."));
   }
   const headerName = input.headerName.trim() || null;
-  if (headerName && !/^[A-Za-z0-9-]{1,64}$/.test(headerName)) throw new McpError("That is not a header name.");
+  if (headerName && !/^[A-Za-z0-9-]{1,64}$/.test(headerName)) throw new McpError(msg("That is not a header name."));
 
   const all = await rows(db, projectId);
   const old = input.id ? await find(db, projectId, input.id) : undefined;
-  if (all.some((r) => r.name === name && r.id !== old?.id)) throw new McpError(`There is already a server named ${name}.`);
-  if (!old && all.length >= MAX_SERVERS) throw new McpError(`A project can have ${MAX_SERVERS} servers.`);
+  if (all.some((r) => r.name === name && r.id !== old?.id)) throw new McpError(msg(`There is already a server named ${name}.`));
+  if (!old && all.length >= MAX_SERVERS) throw new McpError(msg(`A project can have ${MAX_SERVERS} servers.`));
 
   let value = input.value.trim();
-  if (value.length > 4_000 || /[\r\n\0]/.test(value)) throw new McpError("The credential must be one line.");
+  if (value.length > 4_000 || /[\r\n\0]/.test(value)) throw new McpError(msg("The credential must be one line."));
   if (headerName?.toLowerCase() === "authorization" && value && !/\s/.test(value)) value = `Bearer ${value}`;
   if (headerName && !value) {
     if (old?.url !== url.href || old.headerName !== headerName || !old.secret) {
-      throw new McpError("Enter the token again: a saved one is never sent to a new address.");
+      throw new McpError(msg("Enter the token again: a saved one is never sent to a new address."));
     }
     value = credential(old);
   }
   if (!headerName) value = "";
   if (value && url.protocol === "http:" && !isAllowed(url)) {
-    throw new McpError("Use https://, so that the token is not sent unencrypted.");
+    throw new McpError(msg("Use https://, so that the token is not sent unencrypted."));
   }
 
   const found = await reach(url.href, headerName, value);
@@ -146,7 +147,7 @@ export async function chooseTools(db: Db, projectId: string, id: string, change:
   };
   const all = (await rows(db, projectId)).map((r) => (r.id === id ? next : r));
   if (countOn(all) > MAX_TOOLS_ON && countOn(all) > countOn(await rows(db, projectId))) {
-    throw new McpError(`A project can have ${MAX_TOOLS_ON} tools on at once. Turn some off first.`);
+    throw new McpError(msg(`A project can have ${MAX_TOOLS_ON} tools on at once. Turn some off first.`));
   }
   await update(db, row, { enabled: next.enabled, tools: next.tools });
 }
@@ -219,7 +220,7 @@ export async function openMcp(db: Db, projectId: string) {
     /** Returns text that is safe for the model. Failures are thrown, for the model to read. */
     async call(name: string, input: unknown, mode: Mode, signal: AbortSignal) {
       const entry = chosen.get(name);
-      if (!entry || (mode !== "implement" && !entry.tool.readOnly)) throw new Error(`You do not have the tool "${name}"`);
+      if (!entry || (mode !== "implement" && !entry.tool.readOnly)) throw new Error(msg(`You do not have the tool "${name}"`));
       const { row } = entry;
       const scrub = scrubCredential(credential(row));
       try {
@@ -231,7 +232,7 @@ export async function openMcp(db: Db, projectId: string) {
         });
         // Scrubbed before it is cut, which could otherwise let part of a secret through.
         const output = headTail(scrub(asText(result)));
-        if (result.isError) throw new McpError(output || "The tool failed.");
+        if (result.isError) throw new McpError(output || msg("The tool failed."));
         return output || "Done, with no output.";
       } catch (error) {
         // A broken connection is opened again on the next call.

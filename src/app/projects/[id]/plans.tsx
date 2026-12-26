@@ -3,8 +3,9 @@
 /** The project's plans: the open ones to edit and build, the finished ones as the record. */
 import { useCallback, useEffect, useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
-import { planSteps, type Plan } from "@/lib/plans/rules";
+import { planSteps, type Estimate, type Plan } from "@/lib/plans/rules";
 import { problem } from "@/lib/ui/problem";
 
 const CLOSED: Plan["status"][] = ["done", "dropped"];
@@ -18,6 +19,7 @@ export function Plans({ projectId, changed, latest, busy, onBuild }: {
   busy: boolean;
   onBuild: (planId: string) => Promise<boolean>;
 }) {
+  const tr = useT();
   const [plans, setPlans] = useState<Plan[]>();
   const [chosen, setChosen] = useState<string>();
   /** Unsaved edits, per plan. */
@@ -37,9 +39,9 @@ export function Plans({ projectId, changed, latest, busy, onBuild }: {
     void fetchPlans().then((found) => found && setPlans(found));
   }, [fetchPlans, changed]);
 
-  if (!plans) return <p className="text-muted-foreground text-sm">Loading plans…</p>;
+  if (!plans) return <p className="text-muted-foreground text-sm"><T k="Loading plans…" /></p>;
   if (!plans.length) {
-    return <p className="text-muted-foreground text-sm">No plans yet. Type /plan in the chat to make one.</p>;
+    return <p className="text-muted-foreground text-sm"><T k="No plans yet. Type /plan in the chat to make one." /></p>;
   }
   const plan = plans.find((p) => p.id === (chosen ?? latest)) ?? plans.find((p) => !CLOSED.includes(p.status)) ?? plans[0];
   const content = edits[plan.id] ?? plan.content;
@@ -53,7 +55,7 @@ export function Plans({ projectId, changed, latest, busy, onBuild }: {
       method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     }).catch(() => null);
     if (!response?.ok) {
-      setError(await problem(response, "Could not change the plan"));
+      setError(await problem(response, tr("Could not change the plan")));
       return false;
     }
     if (body.content !== undefined) setEdits((all) => ({ ...all, [plan.id]: body.content! }));
@@ -74,7 +76,7 @@ export function Plans({ projectId, changed, latest, busy, onBuild }: {
       >
         <span className="truncate">{p.title}</span>
         <span className="text-muted-foreground ml-auto shrink-0 text-xs">
-          {p.status}{p.builtAt && ` ${new Date(p.builtAt).toLocaleDateString()}`}
+          {tr(p.status)}{p.builtAt && ` ${new Date(p.builtAt).toLocaleDateString()}`}
         </span>
       </button>
     </li>
@@ -86,7 +88,7 @@ export function Plans({ projectId, changed, latest, busy, onBuild }: {
       <ul>{plans.filter((p) => !CLOSED.includes(p.status)).map(row)}</ul>
       {finished.length > 0 && (
         <details>
-          <summary className="text-muted-foreground cursor-pointer text-sm">Earlier plans ({finished.length})</summary>
+          <summary className="text-muted-foreground cursor-pointer text-sm"><T k="Earlier plans ({length})" v={{ length: finished.length }} /></summary>
           <ul className="max-h-48 overflow-auto">{finished.map(row)}</ul>
         </details>
       )}
@@ -96,7 +98,7 @@ export function Plans({ projectId, changed, latest, busy, onBuild }: {
           <ul className="text-sm">
             {steps.map((s) => (
               <li key={s.number}>
-                <span aria-label={plan.doneSteps.includes(s.number) ? "Done" : "Not done"}>
+                <span aria-label={plan.doneSteps.includes(s.number) ? tr("Done") : tr("Not done")}>
                   {plan.doneSteps.includes(s.number) ? "✓" : "○"}
                 </span>{" "}
                 {s.number}. {s.text}
@@ -105,34 +107,64 @@ export function Plans({ projectId, changed, latest, busy, onBuild }: {
           </ul>
         )}
         <textarea
-          aria-label="Plan" value={content} readOnly={locked} rows={12}
+          aria-label={tr("Plan")} value={content} readOnly={locked} rows={12}
           onChange={(e) => setEdits((all) => ({ ...all, [plan.id]: e.target.value }))}
           className="w-full rounded-md border p-2 font-mono text-sm"
         />
-        {error && <p role="alert" className="text-destructive text-sm">{error}</p>}
+        {!CLOSED.includes(plan.status) && !locked && <Cost url={`${base}/${plan.id}`} content={plan.content} />}
+        {error && <p role="alert" className="text-destructive text-sm">{tr(error)}</p>}
         {!locked && (
           <div className="flex flex-wrap gap-2">
             {!CLOSED.includes(plan.status) && (
               <Button type="button" disabled={busy || !content.trim()} onClick={() => void build()}>
-                {plan.status === "draft" ? "Approve and build" : "Build"}
+                {plan.status === "draft" ? <T k={"Approve and build"} /> : <T k={"Build"} />}
               </Button>
             )}
-            {dirty && <Button type="button" variant="outline" onClick={() => void change({ content })}>Save</Button>}
+            {dirty && <Button type="button" variant="outline" onClick={() => void change({ content })}><T k="Save" /></Button>}
             {plan.status === "draft" && (
-              <Button type="button" variant="outline" onClick={() => void change({ status: "approved" })}>Approve</Button>
+              <Button type="button" variant="outline" onClick={() => void change({ status: "approved" })}><T k="Approve" /></Button>
             )}
             {!CLOSED.includes(plan.status) && (
               <>
-                <Button type="button" variant="ghost" onClick={() => void change({ status: "done" })}>Mark done</Button>
-                <Button type="button" variant="ghost" onClick={() => void change({ status: "dropped" })}>Drop</Button>
+                <Button type="button" variant="ghost" onClick={() => void change({ status: "done" })}><T k="Mark done" /></Button>
+                <Button type="button" variant="ghost" onClick={() => void change({ status: "dropped" })}><T k="Drop" /></Button>
               </>
             )}
             {CLOSED.includes(plan.status) && (
-              <Button type="button" variant="outline" onClick={() => void change({ status: "draft" })}>Reopen</Button>
+              <Button type="button" variant="outline" onClick={() => void change({ status: "draft" })}><T k="Reopen" /></Button>
             )}
           </div>
         )}
       </section>
     </div>
+  );
+}
+
+const money = (usd: number) => `$${usd.toFixed(usd < 1 ? 2 : usd < 10 ? 1 : 0)}`;
+const thousands = (tokens: number) => `${Math.max(1, Math.round(tokens / 1000)).toLocaleString("en-US")}k`;
+
+/** The likely price of building the saved plan. */
+function Cost({ url, content }: { url: string; content: string }) {
+  const [found, setFound] = useState<{ for: string; estimate: Estimate }>();
+  const key = `${url}\n${content}`;
+  useEffect(() => {
+    let current = true;
+    void fetch(url).then((r) => (r.ok ? (r.json() as Promise<Estimate>) : undefined)).catch(() => undefined)
+      .then((estimate) => current && estimate && setFound({ for: key, estimate }));
+    return () => void (current = false);
+  }, [url, key]);
+  if (found?.for !== key) return null;
+  const { usd, tokens, builds, overBudget } = found.estimate;
+  const range = { low: thousands(tokens[0]), high: thousands(tokens[1]) };
+  return (
+    <p className="text-muted-foreground text-sm">
+      {usd
+        ? <T k="Likely cost to build: {from} to {to} ({low} to {high} tokens)." v={{ ...range, from: money(usd[0]), to: money(usd[1]) }} />
+        : <T k="Likely size to build: {low} to {high} tokens. A model here has no known price." v={range} />}{" "}
+      {builds
+        ? <T k="Based on earlier builds here: {builds}." v={{ builds }} />
+        : <T k="A rough guess until a plan has been built here." />}
+      {overBudget && <span className="text-destructive block"><T k="This may be more than the run budget in project settings." /></span>}
+    </p>
   );
 }

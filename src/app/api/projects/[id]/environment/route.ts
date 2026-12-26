@@ -9,6 +9,7 @@ import { androidConfig, sandboxConfig } from "@/sandbox/config";
 import { DockerError } from "@/sandbox/docker";
 import { ensureImage } from "@/sandbox/environment";
 import { dockerFor, RunnerError } from "@/sandbox/placement";
+import { msg } from "@/lib/i18n";
 
 /** `{ image, services, docker }`: what the project's containers are made of. */
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/environment">) {
@@ -23,15 +24,15 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
   }
   const wantsDocker = body.docker === true;
   if (wantsDocker && !(project.runnerId && allowsDocker(project.runnerId))) {
-    return new Response("Docker needs a project that runs on your own computer, with PLENUM_ALLOW_DOCKER=1.", { status: 409 });
+    return new Response(msg("Docker needs a project that runs on your own computer, with PLENUM_ALLOW_DOCKER=1."), { status: 409 });
   }
   const android = image === ANDROID_IMAGE;
-  if (android && !androidConfig().enabled) return new Response("Android builds are not turned on for this server.", { status: 400 });
+  if (android && !androidConfig().enabled) return new Response(msg("Android builds are not turned on for this server."), { status: 400 });
   const bad = image === null || android ? null : imageProblem(image, process.env.SANDBOX_REGISTRIES);
   if (bad) return new Response(bad, { status: 400 });
   const running = () => db.select({ id: runs.id }).from(runs)
     .where(and(eq(runs.projectId, project.id), eq(runs.status, "running"))).limit(1);
-  const busy = () => new Response("Stop the running tasks first, or wait for them.", { status: 409 });
+  const busy = () => new Response(msg("Stop the running tasks first, or wait for them."), { status: 409 });
   if ((await running()).length) return busy();
   // Downloaded now, so that a mistake shows here and no task waits for it.
   try {
@@ -44,8 +45,8 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     if (error instanceof RunnerError) return new Response(error.message, { status: 409 });
     return new Response(
       error instanceof DockerError && error.status === 403
-        ? "The Docker socket proxy does not allow images yet. Redeploy with the current Compose file."
-        : "Could not download the image. Check its name, and that it is public.",
+        ? msg("The Docker socket proxy does not allow images yet. Redeploy with the current Compose file.")
+        : msg("Could not download the image. Check its name, and that it is public."),
       { status: 400 },
     );
   }

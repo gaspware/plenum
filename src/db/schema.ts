@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
+import type { Manifest } from "@/lib/plugins/rules";
+import type { DoneRules } from "@/lib/done/rules";
 import type { Registry } from "@/lib/packages/rules";
 import type { QualityChecks } from "@/lib/quality/rules";
 import type { ServiceId } from "@/lib/environment/catalog";
@@ -31,6 +33,10 @@ export const users = pgTable("users", {
   email: text().unique(),
   /** When someone showed, or the owner said, that `email` is this person's. Sign-in does not depend on it. */
   emailVerifiedAt: timestamp({ withTimezone: true }),
+  /** Set by the emergency stop, until this person resumes. An owner's stop covers everyone. */
+  stoppedAt: timestamp({ withTimezone: true }),
+  /** The interface language. Null follows the browser. */
+  locale: text(),
   passwordHash: text(),
   /** Encrypted. Asked for at sign-in once `totpEnabledAt` is set. */
   totpSecret: text(),
@@ -134,6 +140,10 @@ export const alertSettings = pgTable("alert_settings", {
   needsYou: boolean().notNull().default(true),
   /** Null sends no email. */
   email: text(),
+  /** "HH:MM" in `summaryTimeZone`. Null sends no morning summary. */
+  summaryTime: text(),
+  summaryTimeZone: text(),
+  summaryNextAt: timestamp({ withTimezone: true }),
 });
 
 /** One per browser that turned alerts on. The endpoint is that browser's push address. */
@@ -233,7 +243,12 @@ export const projects = pgTable("projects", {
   instructions: jsonb().$type<InstructionSettings>().notNull().default({}),
   /** Tried in this order when an agent's model fails. */
   backupModels: jsonb().$type<{ provider: Provider; model: string }[]>().notNull().default([]),
+  /** Lets simple delegated tasks run on the first usable of `cheapModels`. */
+  autoModels: boolean().notNull().default(false),
+  cheapModels: jsonb().$type<{ provider: Provider; model: string }[]>().notNull().default([]),
   autoRepair: boolean().notNull().default(true),
+  /** Keeps a checkout for the next task cloned and set up ahead of time. */
+  fasterStarts: boolean().notNull().default(false),
   /** Review comments on Plenum's pull requests start runs that commit and push. */
   autopilot: boolean().notNull().default(false),
   /** The Coolify application the Deploy button deploys. */
@@ -252,6 +267,8 @@ export const projects = pgTable("projects", {
   networkAsk: boolean().notNull().default(false),
   /** Checks run on the project's pull requests; all off by default. */
   qualityChecks: jsonb().$type<QualityChecks>().notNull().default({}),
+    /** What a task that changes files must meet. */
+    doneRules: jsonb().$type<DoneRules>().notNull().default({}),
   /** The computer the sandboxes run on. Null for the Plenum server. */
   runnerId: uuid().references(() => runners.id, { onDelete: "set null" }),
   /** Pinned projects are listed first. */
@@ -338,6 +355,10 @@ export const workspaces = pgTable(
     startFrom: text(),
     /** False until the repository has been cloned into its volume. */
     ready: boolean().notNull().default(false),
+    /** Prepared ahead of time and not yet taken by a task. */
+    spare: boolean().notNull().default(false),
+    /** When a spare was ready. Set on a taken one until it has caught up with the repository. */
+    preparedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index().on(t.projectId)],
@@ -408,6 +429,17 @@ export const plans = pgTable("plans", {
   createdAt: createdAt(),
 }, (t) => [index().on(t.projectId)]);
 
+/** A short explanation of how a project works, written by a model. */
+export const projectGuides = pgTable("project_guides", {
+  projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  content: text().notNull().default(""),
+  /** Rewrite it after changes, at most once a day. */
+  auto: boolean().notNull().default(false),
+  /** The language it was last written in. */
+  locale: text().notNull().default("en"),
+  writtenAt: timestamp({ withTimezone: true }),
+});
+
 /** A sub-agent's work, kept so that the orchestrator can send it a follow-up. */
 export const threads = pgTable("threads", {
   id: id(),
@@ -419,6 +451,19 @@ export const threads = pgTable("threads", {
   messages: jsonb().$type<unknown[]>().notNull().default([]),
   createdAt: createdAt(),
 });
+
+/** The tracked text files of a project as the last run left them, so that search needs no sandbox. */
+export const indexedFiles = pgTable(
+  "indexed_files",
+  {
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    path: text().notNull(),
+    content: text().notNull(),
+    /** The task whose checkout was read. */
+    conversationId: uuid().references(() => conversations.id, { onDelete: "set null" }),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.path] })],
+);
 
 export const runEvents = pgTable(
   "run_events",
@@ -508,6 +553,22 @@ export const mcpServers = pgTable(
   (t) => [unique().on(t.projectId, t.name)],
 );
 
+/** Plugins installed in a project: a description of tools, skills, agents and buttons. */
+export const plugins = pgTable(
+  "plugins",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    /** Where to update from. Null when it was uploaded. */
+    source: text(),
+    enabled: boolean().notNull().default(true),
+    manifest: jsonb().$type<Manifest>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.projectId, t.name)],
+);
+
 /** No row means the defaults in lib/agents/budget.ts. */
 export const projectLimits = pgTable("project_limits", {
   projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
@@ -546,6 +607,8 @@ export const runs = pgTable("runs", {
   /** A limit of this run alone, within the project's, as a schedule sets. */
   maxTokens: integer(),
   maxUsd: doublePrecision(),
+  /** The plan this run built, to estimate later ones from. No foreign key: a plan may be deleted. */
+  planId: uuid(),
   createdAt: createdAt(),
 }, (t) => [
   // One run at a time in each checkout.
@@ -634,7 +697,7 @@ export const memberLimits = pgTable("member_limits", {
   maxTasks: integer(),
 });
 
-export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply", "release"]);
+export const auditType = pgEnum("audit_type", ["run", "commit", "push", "pull_request", "ci_repair", "schedule", "deploy", "chat_reply", "release", "test_link", "token", "key", "sign", "stop"]);
 
 /** Kept after its project is deleted, so the project is not a foreign key. */
 export const auditEvents = pgTable(
@@ -642,8 +705,11 @@ export const auditEvents = pgTable(
   {
     id: bigserial({ mode: "number" }).primaryKey(),
     userId: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
-    projectId: uuid().notNull(),
-    repository: text().notNull(),
+    /** Null for what concerns the account and no project, as a model key does. */
+    projectId: uuid(),
+    repository: text().notNull().default(""),
+    /** Who or what did it: a person's login, a schedule, an API token. Empty in older entries. */
+    actor: text().notNull().default(""),
     type: auditType().notNull(),
     detail: text().notNull().default(""),
     createdAt: createdAt(),
@@ -728,6 +794,10 @@ export const schedules = pgTable(
     enabled: boolean().notNull().default(true),
     /** The user's permission to push the run's branch and open a pull request. */
     openPullRequest: boolean().notNull().default(false),
+    /** The run adds tests, and may change nothing else. */
+    testsOnly: boolean().notNull().default(false),
+    /** A package update: nothing is pushed unless the tests still pass. */
+    updatesPackages: boolean().notNull().default(false),
     maxTokens: integer().notNull(),
     maxUsd: doublePrecision(),
     nextRunAt: timestamp({ withTimezone: true }).notNull(),
@@ -984,3 +1054,50 @@ export const coordinatorChats = pgTable("coordinator_chats", {
   projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
   messages: jsonb().$type<CoordinatorMessage[]>().notNull().default([]),
 });
+
+/** A rule drafted from the user's correction. It becomes a project instruction only if the owner accepts it. */
+export const ruleSuggestions = pgTable("rule_suggestions", {
+  id: id(),
+  projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+  text: text().notNull(),
+  /** Kept when dismissed, so the same rule is not offered again. */
+  dismissed: boolean().notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.projectId)]);
+
+/** Lets someone without an account try the app in a checkout, with a password, until it expires. */
+export const testLinks = pgTable(
+  "test_links",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
+    /** The checkout whose app it shows. */
+    workspace: text().notNull(),
+    tokenHash: text().notNull().unique(),
+    passwordHash: text().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.projectId)],
+);
+
+/** A project's published app, checked on a schedule. */
+export const liveApps = pgTable("live_apps", {
+  projectId: uuid().primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  url: text().notNull(),
+  /** Failed checks in a row. */
+  failures: integer().notNull().default(0),
+  lastStatus: text(),
+  lastCheckedAt: timestamp({ withTimezone: true }),
+});
+
+export const appChecks = pgTable(
+  "app_checks",
+  {
+    id: id(),
+    projectId: uuid().notNull().references(() => liveApps.projectId, { onDelete: "cascade" }),
+    ok: boolean().notNull(),
+    at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.projectId, t.at)],
+);

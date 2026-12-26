@@ -6,6 +6,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 
 import { decrypt, encrypt } from "@/lib/crypto";
+import { msg } from "@/lib/i18n";
 
 export type Remote = {
   /** Such as https://s3.eu-central-1.amazonaws.com. The bucket goes in the path. */
@@ -101,7 +102,7 @@ async function send(remote: Remote, method: "PUT" | "DELETE", name: string, sour
   });
   if (!response.ok) {
     const code = /<Code>([^<]+)<\/Code>/.exec(await response.text())?.[1];
-    throw new Error(`The storage answered ${response.status}${code ? ` (${code})` : ""}.`);
+    throw new Error(msg(`The storage answered ${response.status}${code ? ` (${code})` : ""}.`));
   }
 }
 

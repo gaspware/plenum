@@ -8,6 +8,7 @@ import type { Db } from "@/db";
 import { accountInstructions, accountVariables, projectMembers, projects } from "@/db/schema";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { entryError, MAX_VARIABLES, type Entry } from "@/lib/variables/rules";
+import { msg } from "@/lib/i18n";
 
 export const MAX_ACCOUNT_INSTRUCTIONS = 8_000;
 
@@ -23,7 +24,7 @@ export async function getInstructions(db: Db, userId: string) {
 export async function saveInstructions(db: Db, userId: string, text: string) {
   const content = text.replaceAll("\r\n", "\n").trim();
   if (content.length > MAX_ACCOUNT_INSTRUCTIONS) {
-    throw new AccountRuleError(`Keep the instructions under ${MAX_ACCOUNT_INSTRUCTIONS} characters.`);
+    throw new AccountRuleError(msg(`Keep the instructions under ${MAX_ACCOUNT_INSTRUCTIONS} characters.`));
   }
   if (!content) await db.delete(accountInstructions).where(eq(accountInstructions.userId, userId));
   else {
@@ -51,7 +52,7 @@ export async function saveShared(db: Db, userId: string, entry: Entry) {
   const error = entryError(entry);
   if (error) throw new AccountRuleError(error);
   const names = new Set((await rows(db, userId)).map((v) => v.name)).add(entry.name);
-  if (names.size > MAX_VARIABLES) throw new AccountRuleError(`You can share ${MAX_VARIABLES} variables.`);
+  if (names.size > MAX_VARIABLES) throw new AccountRuleError(msg(`You can share ${MAX_VARIABLES} variables.`));
   const stored = { value: encrypt(entry.value, purpose(userId, entry.name)), secret: entry.secret };
   await db.insert(accountVariables).values({ userId, name: entry.name, ...stored })
     .onConflictDoUpdate({ target: [accountVariables.userId, accountVariables.name], set: stored });

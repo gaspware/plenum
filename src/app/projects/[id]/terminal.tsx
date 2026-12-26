@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { T, useT } from "@/lib/i18n/client";
 import { AGENTS, type AgentId } from "@/lib/terminal/agents";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -15,7 +16,7 @@ import type { ScreenHandle } from "./terminal-screen";
 // The terminal library needs a browser and loads only when a terminal is shown.
 const TerminalScreen = dynamic(() => import("./terminal-screen"), {
   ssr: false,
-  loading: () => <p className="text-muted-foreground flex-1 text-sm">Loading the terminal…</p>,
+  loading: () => <p className="text-muted-foreground flex-1 text-sm"><T k="Loading the terminal…" /></p>,
 });
 
 /** `type` puts text on the line, for the user to check and send. */
@@ -37,16 +38,17 @@ type List = { terminals: { id: string }[]; running: boolean };
 export function TerminalPanel(
   { agents, agentFirst = false, ...props }: Omit<Props, "agent" | "heading"> & { agents: AgentId[]; agentFirst?: boolean },
 ) {
+  const tr = useT();
   const [agent, setAgent] = useState<AgentId | null>(agentFirst ? agents[0] ?? null : null);
   const kinds = agentFirst ? [...agents, null] : [null, ...agents];
   const heading = agents.length > 0 && (
-    <div className="flex shrink-0 flex-wrap gap-1" role="group" aria-label="Terminal kind">
+    <div className="flex shrink-0 flex-wrap gap-1" role="group" aria-label={tr("Terminal kind")}>
       {kinds.map((kind) => (
         <Button
           key={kind ?? "shell"} type="button" size="sm" variant={agent === kind ? "secondary" : "ghost"}
           aria-pressed={agent === kind} onClick={() => setAgent(kind)}
         >
-          {kind ? `Run ${AGENTS[kind].name}` : "Terminal"}
+          {kind ? tr("Run {name}", { name: AGENTS[kind].name }) : <T k={"Terminal"} />}
         </Button>
       ))}
     </div>
@@ -56,6 +58,7 @@ export function TerminalPanel(
 }
 
 export function Terminal({ projectId, scope, inputRef, agent, heading }: Props) {
+  const tr = useT();
   const base = `/api/projects/${projectId}/terminals`;
   const listUrl = scoped(agent ? `${base}?agent=${agent}` : base, scope);
   const section = useRef<HTMLElement>(null);
@@ -100,11 +103,11 @@ export function Terminal({ projectId, scope, inputRef, agent, heading }: Props) 
       setActive(id);
       wantFocus.current = true;
     } else {
-      setMessage(await problem(response, "Could not start a terminal"));
+      setMessage(await problem(response, tr("Could not start a terminal")));
       setTerminals((all) => all ?? []);
     }
     setOpening(false);
-  }, [listUrl]);
+  }, [listUrl, tr]);
 
   // A shell starts only once the terminal is on screen: a hidden panel should not wake the sandbox.
   useEffect(() => {
@@ -122,7 +125,7 @@ export function Terminal({ projectId, scope, inputRef, agent, heading }: Props) 
         setTestCommand(info?.testCommand ?? null);
         setVariables(info?.variables ?? null);
         if (!found) {
-          setMessage("Could not reach the sandbox.");
+          setMessage(tr("Could not reach the sandbox."));
           setTerminals([]);
         } else if (found.length) {
           setTerminals(found);
@@ -132,7 +135,7 @@ export function Terminal({ projectId, scope, inputRef, agent, heading }: Props) 
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [projectId, scope, agent, list, open]);
+  }, [projectId, scope, agent, list, open, tr]);
 
   // Runs start and end with file changes, so this follows them without polling.
   useEffect(() => {
@@ -162,7 +165,7 @@ export function Terminal({ projectId, scope, inputRef, agent, heading }: Props) 
     const found = await list();
     if (found?.includes(id)) return setAttempt((n) => n + 1);
     remove(id);
-    setMessage("The terminal ended.");
+    setMessage(tr("The terminal ended."));
   }
 
   function close(id: string) {
@@ -172,14 +175,14 @@ export function Terminal({ projectId, scope, inputRef, agent, heading }: Props) 
   }
 
   return (
-    <section ref={section} aria-label="Terminal" className="flex min-h-0 flex-1 flex-col gap-2">
+    <section ref={section} aria-label={tr("Terminal")} className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex items-center gap-2">
-        {heading ?? <h2 className="font-semibold" title={SHORTCUTS.terminal.label}>Terminal</h2>}
+        {heading ?? <h2 className="font-semibold" title={SHORTCUTS.terminal.label}><T k="Terminal" /></h2>}
         <div className="mr-auto flex min-w-0 items-center gap-1 overflow-x-auto">
           {terminals?.map((id, i) => (
             <span key={id} className={`flex shrink-0 items-center rounded-md border ${id === active ? "bg-muted" : ""}`}>
               <button
-                type="button" aria-label={`Terminal ${i + 1}`} aria-pressed={id === active}
+                type="button" aria-label={tr("Terminal {a0}", { a0: i + 1 })} aria-pressed={id === active}
                 onClick={() => {
                   setActive(id);
                   wantFocus.current = true;
@@ -189,7 +192,7 @@ export function Terminal({ projectId, scope, inputRef, agent, heading }: Props) 
                 {i + 1}
               </button>
               <button
-                type="button" aria-label={`Close terminal ${i + 1}`} title="Close and stop what runs in it"
+                type="button" aria-label={tr("Close terminal {a0}", { a0: i + 1 })} title={tr("Close and stop what runs in it")}
                 onClick={() => close(id)} className="text-muted-foreground hover:text-foreground min-h-0! min-w-7 px-1.5 text-sm"
               >
                 ×
@@ -197,7 +200,7 @@ export function Terminal({ projectId, scope, inputRef, agent, heading }: Props) 
             </span>
           ))}
           {terminals && (
-            <Button type="button" variant="ghost" size="sm" aria-label="New terminal" title="New terminal" disabled={opening} onClick={() => void open()}>
+            <Button type="button" variant="ghost" size="sm" aria-label={tr("New terminal")} title={tr("New terminal")} disabled={opening} onClick={() => void open()}>
               +
             </Button>
           )}
@@ -205,25 +208,25 @@ export function Terminal({ projectId, scope, inputRef, agent, heading }: Props) 
         {variables !== null && (
           <a
             className="text-muted-foreground shrink-0 text-xs underline" href={`/projects/${projectId}/settings#variables`}
-            title="Environment variables and secrets. A new terminal picks up changes."
+            title={tr("Environment variables and secrets. A new terminal picks up changes.")}
           >
-            {variables ? `${variables} variable${variables === 1 ? "" : "s"}` : "Add variables"}
+            {variables ? tr("{variables} variable{a1}", { variables: variables, a1: variables === 1 ? "" : "s" }) : <T k={"Add variables"} />}
           </a>
         )}
         {!agent && <Button
           type="button" variant="outline" disabled={!testCommand || !active}
-          title={testCommand ?? "Set a test command in Settings"}
+          title={testCommand ?? tr("Set a test command in Settings")}
           onClick={() => {
             // Ctrl+U clears a half-typed line first.
             screen.current?.type(`\x15${testCommand}\r`);
             screen.current?.focus();
           }}
         >
-          Run tests
+          <T k="Run tests" />
         </Button>}
       </div>
       {agentRunning && active && (
-        <p className="text-muted-foreground text-xs">An agent is working. Undoing its run also undoes what you change here now.</p>
+        <p className="text-muted-foreground text-xs"><T k="An agent is working. Undoing its run also undoes what you change here now." /></p>
       )}
       {message && <p role="alert" className="text-sm">{message}</p>}
       {active ? (
@@ -232,8 +235,8 @@ export function Terminal({ projectId, scope, inputRef, agent, heading }: Props) 
         />
       ) : (
         <div className="text-muted-foreground flex flex-1 items-center justify-center rounded-md border text-sm">
-          {!terminals || opening ? "Starting the terminal…" : (
-            <Button type="button" variant="outline" onClick={() => void open()}>Start a terminal</Button>
+          {!terminals || opening ? <T k={"Starting the terminal…"} /> : (
+            <Button type="button" variant="outline" onClick={() => void open()}><T k="Start a terminal" /></Button>
           )}
         </div>
       )}

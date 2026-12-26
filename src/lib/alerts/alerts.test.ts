@@ -64,7 +64,7 @@ describe("sendAlert", () => {
     vi.stubEnv("SMTP_URL", "smtp://localhost");
     vi.stubEnv("SMTP_FROM", "plenum@example.com");
     await sendAlert(db, { projectId, alert: "failed" }, send);
-    expect(send.email).toHaveBeenCalledWith("ada@example.com", expect.objectContaining({ title: "Run failed" }));
+    expect(send.email).toHaveBeenCalledWith("ada@example.com", expect.objectContaining({ title: "Run failed" }), "en");
   });
 
   it("forgets subscriptions the push service dropped", async () => {

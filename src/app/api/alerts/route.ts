@@ -4,6 +4,7 @@ import { parseSubscription } from "@/lib/alerts/subscription";
 import { vapidKeys } from "@/lib/alerts/push";
 import { assertReachable } from "@/lib/agents/guarded-fetch";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { msg } from "@/lib/i18n";
 
 export async function GET() {
   if (!(await getCurrentUser())) return new Response("Forbidden", { status: 403 });
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
   try {
     await assertReachable(new URL(subscription.endpoint));
   } catch {
-    return new Response("This browser's push service cannot be reached.", { status: 400 });
+    return new Response(msg("This browser's push service cannot be reached."), { status: 400 });
   }
   await subscribeDevice(db, user.id, subscription, String(body.device ?? "Browser").slice(0, 60));
   return Response.json({ on: true });

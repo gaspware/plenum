@@ -5,6 +5,7 @@ import { sandboxConfig } from "./config";
 import { dockerFor } from "./placement";
 import { sandboxNames } from "./index";
 import { WORKSPACE } from "./paths";
+import { msg } from "@/lib/i18n";
 
 const TIMEOUT_SECONDS = 590;
 
@@ -169,6 +170,6 @@ export async function cloneRepository(request: CloneRequest, config = sandboxCon
   const script = keep ? `[ -d .git ] && exit 0\n${CLONE_SCRIPT}` : CLONE_SCRIPT;
   const result = await runGit({ projectId, script, args: [url, baseBranch, workingBranch], token }, config);
   if (result.exitCode !== 0) {
-    throw new Error(`Clone failed (${result.exitCode}): ${result.stderr.toString().trim()}`);
+    throw new Error(msg(`Clone failed (${result.exitCode}): ${result.stderr.toString().trim()}`));
   }
 }

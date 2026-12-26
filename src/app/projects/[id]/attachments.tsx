@@ -5,6 +5,7 @@ import { ImagePlus, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import { fit, imageTokens, MAX_EDGE, MAX_IMAGE_BYTES, MAX_IMAGES } from "@/lib/images/shared";
 
@@ -40,6 +41,7 @@ async function prepare(file: File): Promise<Attachment> {
 }
 
 export function useAttachments() {
+  const tr = useT();
   const [images, setImages] = useState<Attachment[]>([]);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(0);
@@ -49,7 +51,7 @@ export function useAttachments() {
 
   const add = useCallback(async (files: File[]) => {
     const chosen = files.slice(0, Math.max(0, MAX_IMAGES - count.current));
-    setProblem(chosen.length < files.length ? `A message can have ${MAX_IMAGES} images.` : "");
+    setProblem(chosen.length < files.length ? tr("A message can have {MAX_IMAGES} images.", { MAX_IMAGES: MAX_IMAGES }) : "");
     count.current += chosen.length;
     setBusy((n) => n + 1);
     for (const file of chosen) {
@@ -58,14 +60,14 @@ export function useAttachments() {
         setImages((all) => [...all, image].slice(0, MAX_IMAGES));
       } catch {
         count.current -= 1;
-        setProblem(`Could not read ${file.name || "that file"} as an image. Use PNG, JPEG, WebP or GIF.`);
+        setProblem(tr("Could not read {a0} as an image. Use PNG, JPEG, WebP or GIF.", { a0: file.name || "that file" }));
       }
     }
     setBusy((n) => n - 1);
-  }, []);
+  }, [tr]);
 
   const files = (list: FileList) => [...list].filter((f) => f.type.startsWith("image/"));
-  const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+  const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes(tr("Files"));
 
   return {
     images,
@@ -108,6 +110,7 @@ export function useAttachments() {
 }
 
 export function AttachButton({ onPick }: { onPick: (files: File[]) => void }) {
+  const tr = useT();
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -118,7 +121,7 @@ export function AttachButton({ onPick }: { onPick: (files: File[]) => void }) {
           e.target.value = "";
         }}
       />
-      <Button type="button" variant="ghost" size="icon" aria-label="Attach images" title="Attach images (or paste, or drop)"
+      <Button type="button" variant="ghost" size="icon" aria-label={tr("Attach images")} title={tr("Attach images (or paste, or drop)")}
         onClick={() => input.current?.click()}>
         <ImagePlus />
       </Button>
@@ -130,10 +133,11 @@ export function AttachButton({ onPick }: { onPick: (files: File[]) => void }) {
 export function Thumbnail({ src, name, onReuse, className = "size-16" }: {
   src: string; name: string; onReuse?: () => void; className?: string;
 }) {
+  const tr = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <>
-      <button type="button" aria-label={`View ${name}`} title={name} onClick={() => dialog.current?.showModal()}
+      <button type="button" aria-label={tr("View {name}", { name: name })} title={name} onClick={() => dialog.current?.showModal()}
         className={`focus-visible:ring-ring block overflow-hidden rounded-md border focus-visible:ring-2 focus-visible:outline-none ${className}`}>
         {/* Data URLs and private files, which next/image cannot optimize. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -145,8 +149,8 @@ export function Thumbnail({ src, name, onReuse, className = "size-16" }: {
         <img src={src} alt={name} className="mx-auto max-h-[75dvh] max-w-full object-contain" />
         <div className="mt-2 flex items-center justify-end gap-2 text-sm">
           <span className="text-muted-foreground mr-auto truncate">{name}</span>
-          {onReuse && <Button type="button" size="sm" variant="outline" onClick={onReuse}>Attach again</Button>}
-          <Button type="button" size="sm">Close</Button>
+          {onReuse && <Button type="button" size="sm" variant="outline" onClick={onReuse}><T k="Attach again" /></Button>}
+          <Button type="button" size="sm"><T k="Close" /></Button>
         </div>
       </dialog>
     </>
@@ -176,17 +180,18 @@ export function AttachmentTray({ projectId, images, vision, problem, busy, onRem
   projectId: string; images: Attachment[]; vision?: Vision; problem: string; busy: boolean;
   onRemove: (key: string) => void;
 }) {
+  const tr = useT();
   if (!images.length && !problem && !busy) return null;
   const tokens = images.reduce((total, image) => total + imageTokens(image), 0);
-  const settings = <Link className="underline" href={`/projects/${projectId}/settings`}>project settings</Link>;
+  const settings = <Link className="underline" href={`/projects/${projectId}/settings`}><T k="project settings" /></Link>;
   return (
     <div className="w-full space-y-1 text-xs">
       {images.length > 0 && (
-        <ul className="flex flex-wrap gap-3 pt-2 pr-2" aria-label="Attached images">
+        <ul className="flex flex-wrap gap-3 pt-2 pr-2" aria-label={tr("Attached images")}>
           {images.map((image) => (
             <li key={image.key} className="relative">
               <Thumbnail src={image.url} name={image.name} />
-              <button type="button" aria-label={`Remove ${image.name}`} onClick={() => onRemove(image.key)}
+              <button type="button" aria-label={tr("Remove {name}", { name: image.name })} onClick={() => onRemove(image.key)}
                 className="group absolute -top-3 -right-3 flex size-11 items-center justify-center rounded-full focus-visible:outline-none sm:size-8 sm:-top-2 sm:-right-2">
                 {/* The target is larger than the mark, for fingers. */}
                 <span className="bg-popover group-focus-visible:ring-ring flex size-6 items-center justify-center rounded-full border shadow group-focus-visible:ring-2">
@@ -197,17 +202,15 @@ export function AttachmentTray({ projectId, images, vision, problem, busy, onRem
           ))}
         </ul>
       )}
-      {busy && <p role="status" className="text-muted-foreground">Preparing image…</p>}
-      {problem && <p role="alert" className="text-destructive">{problem}</p>}
+      {busy && <p role="status" className="text-muted-foreground"><T k="Preparing image…" /></p>}
+      {problem && <p role="alert" className="text-destructive">{tr(problem)}</p>}
       {images.length > 0 && (vision?.sees === false ? (
         <p role="alert" className="text-destructive">
-          {vision.agent} uses {vision.model}, which can’t see images. Choose a model that can in {settings}, or remove
-          the images.
+          <T k="{agent} uses {model}, which can’t see images. Choose a model that can in {settings}, or remove the images." v={{ agent: vision.agent, model: vision.model, settings: settings }} />
         </p>
       ) : (
         <p className="text-muted-foreground">
-          About {tokens.toLocaleString("en")} tokens per model step, during this run only.
-          {vision?.sees === null && ` Plenum can’t tell whether ${vision.model} sees images; if not, the run may fail.`}
+          <T k="About {a0} tokens per model step, during this run only.{a1}" v={{ a0: tokens.toLocaleString("en"), a1: vision?.sees === null && tr(" Plenum can’t tell whether {model} sees images; if not, the run may fail.", { model: vision.model }) }} />
         </p>
       ))}
     </div>

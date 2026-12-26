@@ -13,6 +13,7 @@ import { withWriteLock } from "@/sandbox/lock";
 
 import { appendHistory } from "./history";
 import type { Workspace } from "./tools";
+import { msg } from "@/lib/i18n";
 
 const notSteered = sql`coalesce(${runEvents.payload}->>'steered', 'false') <> 'true'`;
 
@@ -30,7 +31,7 @@ export async function branchConversation(
   const [event] = source ? await db.select().from(runEvents)
     .where(and(eq(runEvents.conversationId, conversationId), eq(runEvents.id, eventId))) : [];
   if (!event || !(step ? ["user", "text", "tool", "tool_result", "screenshot", "display"] : ["user", "text"]).includes(event.type)) {
-    throw new ChangesError("There is no such message.");
+    throw new ChangesError(msg("There is no such message."));
   }
   const own = event.type === "user" && !(event.payload as { steered?: boolean }).steered;
   const [next] = own ? [event] : await db.select().from(runEvents).where(and(
@@ -131,7 +132,7 @@ export async function carryFiles(sandbox: Workspace, from: string, to: string, s
   await sandbox.ensure(to);
   await sandbox.ensure(from);
   const check = (result: Awaited<ReturnType<Workspace["exec"]>>) => {
-    if (result.exitCode !== 0 || result.truncated) throw new Error(String(result.stderr) || "The changes are too large.");
+    if (result.exitCode !== 0 || result.truncated) throw new Error(String(result.stderr) || msg("The changes are too large."));
     return result.stdout;
   };
   const head = String(check(await sandbox.exec(to, ["git", "rev-parse", "HEAD"]))).trim();

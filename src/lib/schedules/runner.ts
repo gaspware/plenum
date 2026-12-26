@@ -13,6 +13,11 @@ import { mayRunFor } from "@/lib/auth/access";
 import { getUserToken } from "@/lib/auth/tokens";
 import type { ModelClient } from "@/lib/agents/client";
 import { recordAudit } from "@/lib/audit";
+import { isStopped } from "@/lib/stop/state";
+import { NotDoneError, weakened } from "@/lib/done/check";
+import { isTestFile } from "@/lib/done/rules";
+import { takeStep } from "@/lib/runs/checkpoints";
+import { runTests } from "@/lib/runs/proof";
 import { commitAuthor, commitChanges, GIT, onWorkingBranch, ownBranch, run } from "@/lib/changes";
 import { allowedLogins } from "@/lib/config";
 import { withForge } from "@/lib/forges";
@@ -20,7 +25,7 @@ import { github, type GitHubClient } from "@/lib/github";
 import { githubApp, type PublishClient } from "@/lib/github-app";
 import { openPullRequest, pushBranch } from "@/lib/publish";
 import { checkPullRequest } from "@/lib/quality";
-import { atCapacity, holdCheckout, notifyIdle, onIdle, RunActiveError, startRun, taskSlots } from "@/lib/runs/engine";
+import { atCapacity, holdCheckout, notifyIdle, onIdle, RunActiveError, startRun, StoppedError, taskSlots } from "@/lib/runs/engine";
 import type { Workspace } from "@/lib/runs/tools";
 import { nextRun } from "@/lib/schedule/time";
 import { every } from "@/lib/schedule/ticker";
@@ -29,6 +34,7 @@ import { Sandboxes } from "@/sandbox";
 import type { runGit } from "@/sandbox/clone";
 
 import type { RunStatus } from "./rules";
+import { msg } from "@/lib/i18n";
 
 export type ScheduleDeps = {
   db: Db;
@@ -56,10 +62,13 @@ export async function claimDue(db: Db, now = new Date()) {
   const due = await db.select().from(schedules)
     .where(and(eq(schedules.enabled, true), lte(schedules.nextRunAt, now)));
   for (const schedule of due) {
+    const [owner] = await db.select({ id: projects.userId }).from(projects).where(eq(projects.id, schedule.projectId));
+    // A time that passes while everything is stopped is skipped, not made up later.
+    const stopped = owner && await isStopped(db, owner.id);
     await db.transaction(async (tx) => {
       const [claimed] = await tx.update(schedules).set({ nextRunAt: nextRun(schedule, now)! })
         .where(and(eq(schedules.id, schedule.id), eq(schedules.nextRunAt, schedule.nextRunAt))).returning();
-      if (!claimed) return;
+      if (!claimed || stopped) return;
       const values = { scheduleId: schedule.id, projectId: schedule.projectId, dueAt: schedule.nextRunAt };
       const added = await tx.insert(scheduleRuns).values({ ...values, status: "pending" })
         .onConflictDoNothing().returning();
@@ -100,6 +109,11 @@ export async function startPending(deps: ScheduleDeps) {
       }
       started.push((await start(deps, claimed)).done);
     } catch (error) {
+      // Not left pending, which would hold up everyone else's schedules.
+      if (error instanceof StoppedError) {
+        await finish(db, claimed.id, "stopped", error.message);
+        continue;
+      }
       if (error instanceof RunActiveError) {
         await db.update(scheduleRuns).set({ status: "pending" }).where(eq(scheduleRuns.id, claimed.id));
         break;
@@ -142,7 +156,7 @@ async function start(deps: ScheduleDeps, entry: ScheduleRun) {
   const { db, sandbox } = deps;
   const [schedule] = await db.select().from(schedules).where(eq(schedules.id, entry.scheduleId));
   const [project] = await db.select().from(projects).where(eq(projects.id, entry.projectId));
-  if (!(await mayRunFor(db, project.userId, allowedLogins()))) throw new Error("The project's user no longer has access.");
+  if (!(await mayRunFor(db, project.userId, allowedLogins()))) throw new Error(msg("The project's user no longer has access."));
   // A retry after every sandbox was busy reuses nothing: the unused checkout went with it.
   const id = randomUUID();
   await addWorkspace(db, project.id, id, ownBranch(id), project.baseBranch);
@@ -152,11 +166,13 @@ async function start(deps: ScheduleDeps, entry: ScheduleRun) {
     started = await startRun(
       {
         db, sandbox, client: deps.client, cloneDeps: deps.cloneDeps, quiet: true,
-        after: async () => publish(deps, entry, await checkoutOf(db, project, id)),
+        // A rule such as "update the changelog" would ask a test-writing run to change more than tests.
+        ...(schedule.testsOnly && { doneRules: false as const }),
+        after: async (signal) => publish(deps, entry, await checkoutOf(db, project, id), signal),
       },
       {
         projectId: project.id, userId: project.userId, conversationId: conversation.id, message: message(schedule),
-        limits: { maxTokens: schedule.maxTokens, maxUsd: schedule.maxUsd },
+        limits: { maxTokens: schedule.maxTokens, maxUsd: schedule.maxUsd }, actor: `Schedule “${schedule.name}”`,
       },
     );
   } catch (error) {
@@ -179,36 +195,70 @@ export async function hasChanges({ sandbox }: Pick<ScheduleDeps, "sandbox">, che
 }
 
 /** While the run still holds its checkout: commit, push the run's own branch and open the pull request. */
-async function publish(deps: ScheduleDeps, entry: ScheduleRun, checkout: Checkout) {
+async function publish(deps: ScheduleDeps, entry: ScheduleRun, checkout: Checkout, signal: AbortSignal) {
   const { db } = deps;
   // Read again: the permission may have been taken back while the agents worked.
   const [schedule] = await db.select().from(schedules).where(eq(schedules.id, entry.scheduleId));
-  if (!schedule?.openPullRequest || !(await hasChanges(deps, checkout))) return;
+  if (!schedule) return;
+  if (schedule.testsOnly) await requireTestsOnly(deps, entry, checkout, signal);
+  const tested = schedule.updatesPackages ? await requireWorkingUpdate(deps, entry, checkout, signal) : undefined;
+  if (!schedule.openPullRequest || !(await hasChanges(deps, checkout))) return;
   await commitAndOpen(deps, checkout, {
-    title: schedule.name, label: `schedule “${schedule.name}”`, prompt: schedule.prompt,
+    note: tested, title: schedule.name, label: `schedule “${schedule.name}”`, prompt: schedule.prompt,
     opened: (pullRequest) => db.update(scheduleRuns).set({ pullRequest }).where(eq(scheduleRuns.id, entry.id)),
   });
+}
+
+/** A test-writing run that changed other code, or whose tests fail, is left for the user to look at. */
+async function requireTestsOnly(
+  { db, sandbox }: ScheduleDeps, entry: ScheduleRun, checkout: Checkout, signal: AbortSignal,
+) {
+  if (!(await hasChanges({ sandbox }, checkout))) return;
+  const { workspace } = checkout;
+  const base = `refs/remotes/origin/${checkout.baseBranch}`;
+  const now = await takeStep(sandbox, workspace, entry.id, 0);
+  const { stdout } = await run(sandbox, workspace, [...GIT, "diff", "--no-renames", "--name-only", "-z", base, now, "--"]);
+  const others = stdout.toString().split("\0").filter((path) => path && !isTestFile(path));
+  if (others.length) throw new NotDoneError(msg(`It may change tests only, but also changed ${others.slice(0, 10).join(", ")}.`));
+  const problems = await weakened(sandbox, workspace, base, now);
+  if (problems.length) throw new NotDoneError(problems.join(" "));
+  const tests = await runTests({ db, sandbox, projectId: checkout.id, workspace, runId: "", conversationId: "", signal });
+  if (tests && !tests.passed) throw new NotDoneError(`The tests fail:\n${tests.output}`);
+}
+
+/** An update that breaks or weakens the tests is left for the user. Returns what the pull request says. */
+async function requireWorkingUpdate(
+  { db, sandbox }: ScheduleDeps, entry: ScheduleRun, checkout: Checkout, signal: AbortSignal,
+) {
+  if (!(await hasChanges({ sandbox }, checkout))) return;
+  const { workspace } = checkout;
+  const now = await takeStep(sandbox, workspace, entry.id, 0);
+  const problems = await weakened(sandbox, workspace, `refs/remotes/origin/${checkout.baseBranch}`, now);
+  if (problems.length) throw new NotDoneError(problems.join(" "));
+  const tests = await runTests({ db, sandbox, projectId: checkout.id, workspace, runId: "", conversationId: "", signal });
+  if (tests && !tests.passed) throw new NotDoneError(`The tests fail:\n${tests.output}`);
+  return tests ? "The tests passed after the update." : "No test command is set, so the update was not tested.";
 }
 
 /** Commits what the run left, pushes its branch and opens the pull request. The caller has permission. */
 export async function commitAndOpen(
   deps: ScheduleDeps, checkout: Checkout,
-  { title, label, prompt, opened }: { title: string; label: string; prompt: string; opened: (url: string) => Promise<unknown> },
+  { title, label, prompt, note, opened }: { title: string; label: string; prompt: string; note?: string; opened: (url: string) => Promise<unknown> },
 ) {
   const { db, sandbox } = deps;
   const dirty = (await run(sandbox, checkout.workspace, [...GIT, "status", "--porcelain"])).stdout.toString().trim();
   if (dirty) {
     const author = await commitAuthor(db, checkout.userId, withForge(deps, checkout.forge, checkout.userId).github);
     const commit = await commitChanges(sandbox, checkout, author, title);
-    await recordAudit(db, checkout, "commit", `${commit} by ${label}`);
+    await recordAudit(db, checkout, "commit", `${commit} by ${label}`, label);
   }
   const pushed = await pushBranch(deps, checkout);
-  await recordAudit(db, checkout, "push", `${pushed.commit} to ${checkout.workingBranch} by ${label}`);
+  await recordAudit(db, checkout, "push", `${pushed.commit} to ${checkout.workingBranch} by ${label}`, label);
   const quoted = prompt.split("\n").map((line) => `> ${line}`).join("\n");
   const { pullRequest } = await openPullRequest(
-    deps, checkout, title, `Opened by the Plenum ${label}.\n\n**Task**\n\n${quoted}`,
+    deps, checkout, title, `Opened by the Plenum ${label}.\n\n**Task**\n\n${quoted}${note ? `\n\n${note}` : ""}`,
   );
-  await recordAudit(db, checkout, "pull_request", `${pullRequest} by ${label}`);
+  await recordAudit(db, checkout, "pull_request", `${pullRequest} by ${label}`, label);
   await opened(pullRequest);
   // A check that fails does not undo the pull request.
   const number = Number(pullRequest.split("/").at(-1));

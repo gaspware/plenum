@@ -5,9 +5,10 @@
 import { and, desc, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { conversations, projects, runs, type Checkpoint } from "@/db/schema";
+import { conversations, projects, runs, users, type Checkpoint } from "@/db/schema";
 import { alertInBackground } from "@/lib/alerts";
 import { BudgetError, getMemberLimits } from "@/lib/agents/budget";
+import { cheapModel } from "@/lib/agents/auto-models";
 import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import type { ModelClient } from "@/lib/agents/client";
 import { ANDROID_IMAGE, ANDROID_NOTE, DOCKER_NOTE, serviceNote } from "@/lib/environment/catalog";
@@ -20,8 +21,12 @@ import { COMMANDS, type CommandSpec } from "@/lib/commands";
 import { stopPreview } from "@/lib/preview/process";
 import { listFiles } from "@/lib/files";
 import { ChangesError } from "@/lib/changes";
+import { checkDone, NotDoneError, type Verdict } from "@/lib/done/check";
+import { comparePages } from "@/lib/done/compare";
+import { anyRule, describeRules, RETRIES, type DoneRules } from "@/lib/done/rules";
 import { LocalUnavailableError } from "@/lib/local/relay";
 import { openMcp } from "@/lib/mcp";
+import { openPlugins, uniqueByName } from "@/lib/plugins";
 import { notePrompt } from "@/lib/memory";
 import { accountRules } from "@/lib/account-rules";
 import { documentList, listDocuments } from "@/lib/claude-project";
@@ -35,8 +40,9 @@ import { loadSkills } from "@/lib/skills";
 import { findMentions, MAX_MENTIONS } from "@/lib/ui/file-mentions";
 import { projectEnv } from "@/lib/variables";
 import { recordAudit } from "@/lib/audit";
+import { isStopped } from "@/lib/stop/state";
 import { closeBuild, updatePlan } from "@/lib/plans";
-import { createConversation, checkoutOf, planWorkspace, prepareCheckout, type CloneDeps } from "@/lib/workspaces";
+import { createConversation, checkoutOf, planWorkspace, prepareCheckout, returnSpare, type CloneDeps } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
 import { RunnerError, runnerOf } from "@/sandbox/placement";
 import { membersMayRun } from "@/lib/projects/sharing";
@@ -47,12 +53,16 @@ import { markBusy } from "@/sandbox/limit";
 import { newTeam, runLead, type RunContext } from "./agent";
 import { closeCheckpoint, takeCheckpoint } from "./checkpoints";
 import { emit } from "./events";
+import { StuckError } from "./stuck";
+import { indexFiles } from "@/lib/search/index-files";
+import { refreshGuide } from "@/lib/guide";
 import { recordProof } from "./proof";
 import { waitNotice } from "./waiting";
 import { hasWaiting, holdQueued, takeSteering } from "./followups";
 import { scoreRun } from "@/lib/scorecard";
 import { appendHistory, compactHistory, loadHistory } from "./history";
 import type { Mode, Workspace } from "./tools";
+import { msg } from "@/lib/i18n";
 
 export type RunDeps = {
   db: Db;
@@ -62,6 +72,8 @@ export type RunDeps = {
   after?: (signal: AbortSignal) => Promise<void>;
   /** For cloning a new checkout. */
   cloneDeps?: CloneDeps;
+  /** False leaves the project's definition of done out, for a run it does not fit. */
+  doneRules?: false;
   /** The caller sends its own alert, because the run's status does not say how the work ended. */
   quiet?: boolean;
   /** Nobody started this from a page, so a local model that is not there fails the run instead of pausing it. */
@@ -95,11 +107,11 @@ function claim(
 ): Claim {
   if (closing.has(projectId) || active.has(workspace)) throw new RunActiveError();
   if (run && atCapacity()) {
-    throw new RunActiveError("As many tasks as may run at once are running. This one has to wait.");
+    throw new RunActiveError(msg("As many tasks as may run at once are running. This one has to wait."));
   }
   // Checked here, with no await before the claim is stored, so that two starts cannot both pass.
   if (run && owner && owner.maxTasks !== null && runningOf(owner.id) >= owner.maxTasks) {
-    throw new RunActiveError(`You have ${owner.maxTasks} tasks running, the most you may run at once. This one has to wait.`);
+    throw new RunActiveError(msg(`You have ${owner.maxTasks} tasks running, the most you may run at once. This one has to wait.`));
   }
   const controller = new AbortController();
   let resolve = () => {};
@@ -151,6 +163,19 @@ export function onIdle(name: string, listener: (projectId: string) => void) {
   (shared.plenumIdle ??= new Map()).set(name, listener);
 }
 
+export class StoppedError extends RunActiveError {
+  constructor() {
+    super(msg("Everything is stopped. Resume first."));
+  }
+}
+
+/** Ends every run of these projects. Returns how many there were. */
+export function stopRunsOf(projectIds: Set<string>) {
+  const mine = [...active].filter(([, held]) => held.run && projectIds.has(held.projectId));
+  for (const [workspace] of mine) stopRun(workspace);
+  return mine.length;
+}
+
 export async function findConversation(db: Db, projectId: string, id?: string) {
   if (id && !/^[0-9a-f-]{36}$/i.test(id)) return undefined;
   const [row] = await db.select().from(conversations)
@@ -182,6 +207,8 @@ export async function startRun(
     imageIds?: string[];
     /** Caps this run alone, within the project's limits. */
     limits?: { maxTokens: number; maxUsd: number | null };
+    /** Who or what started the run, for the activity log. The user when left out. */
+    actor?: string;
   },
 ) {
   const { db, sandbox = new Sandboxes(), client } = deps;
@@ -190,7 +217,7 @@ export async function startRun(
     .from(projects).where(eq(projects.id, projectId));
   if (target?.kind === "terminal") throw new TerminalProjectError();
   if (target && userId !== target.userId && !(await membersMayRun(db, target))) {
-    throw new RunnerError("This project runs on its owner's computer, which does not take members' tasks.");
+    throw new RunnerError(msg("This project runs on its owner's computer, which does not take members' tasks."));
   }
   const message = redact((await projectEnv(db, projectId)).scrub(input.message));
   const existing = input.conversationId ? await findConversation(db, projectId, input.conversationId) : undefined;
@@ -200,14 +227,24 @@ export async function startRun(
   // The project owner's limit: an editor's run counts against it, like its budget.
   const ownerId = target?.userId ?? userId;
   const { maxTasks } = await getMemberLimits(db, ownerId);
-  const { controller, end } = claim(projectId, workspace, true, { id: ownerId, maxTasks });
+  let claimed: Claim;
+  try {
+    claimed = claim(projectId, workspace, true, { id: ownerId, maxTasks });
+  } catch (error) {
+    // A prepared checkout taken for a task that did not start stays prepared.
+    if (!existing && input.workspaceId === undefined && workspaceId) await returnSpare(db, workspaceId);
+    throw error;
+  }
+  const { controller, end } = claimed;
   let context: RunContext;
   try {
+    // After the claim, so that a stop either finds this run or is seen here.
+    if (await isStopped(db, ownerId)) throw new StoppedError();
     // No id starts a new conversation.
     const conversation = existing ??
       (await createConversation(db, projectId, { title: (input.title ?? message).slice(0, 80) }, workspaceId));
     const [run] = await db.insert(runs)
-      .values({ projectId, workspaceId, conversationId: conversation.id, status: "running", ...input.limits })
+      .values({ projectId, workspaceId, conversationId: conversation.id, status: "running", planId: input.planId, ...input.limits })
       .onConflictDoNothing().returning();
     if (!run) throw new RunActiveError();
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
@@ -226,7 +263,9 @@ export async function startRun(
       ...(await saveImages(db, conversation.id, input.images ?? [])),
     ].slice(0, MAX_IMAGES);
     if (attached.length) context.images = attached;
-    await recordAudit(db, project, "run", mode);
+    const actor = input.actor ??
+      (await db.select({ login: users.login }).from(users).where(eq(users.id, userId)))[0]?.login;
+    await recordAudit(db, project, "run", mode, actor);
     await emit(db, conversation.id, { type: "user", text: message, mode, images: context.images?.map(imageInfo) });
     await emit(db, conversation.id, { type: "status", status: "running" });
   } catch (error) {
@@ -244,10 +283,14 @@ export async function startRun(
   return { runId: context.runId, conversationId: context.conversationId, done };
 }
 
-async function execute(context: RunContext, message: string, { after, quiet, cloneDeps }: RunDeps) {
+async function execute(context: RunContext, message: string, { after, quiet, cloneDeps, doneRules }: RunDeps) {
   const { db, sandbox, projectId, workspace, userId, runId, conversationId, signal } = context;
   let status: "done" | "stopped" | "failed" = "done";
   let checkpoint: Checkpoint | undefined;
+  let proven: Pick<Verdict, "tests"> = {};
+  let notDone = false;
+  let stuck = false;
+  let rules: DoneRules = {};
   try {
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
     const runner = project.runnerId ? await runnerOf(projectId) : null;
@@ -289,6 +332,11 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     context.repoFile = await loadRepoFile(sandbox, workspace);
       context.officeNote = await loadOfficeNote(sandbox, workspace);
     context.repoMap = await loadRepoMap(context, repositories);
+    if (context.mode === "implement" && doneRules !== false) rules = project.doneRules;
+    if (anyRule(rules)) {
+      const text = `A change in this project is done only when:\n${describeRules(rules)}`;
+      context.environment = [context.environment, text].filter(Boolean).join("\n\n");
+    }
     if (repositories.length) {
       context.repositories = repositories.map(repositoryPath);
       context.environment = [context.environment, repositoriesNote(project.repository, repositories)].filter(Boolean).join("\n\n");
@@ -301,17 +349,27 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
     ].filter(Boolean).join("\n\n") || undefined;
     context.skills = await loadSkills(db, sandbox, workspace, userId);
     context.customAgents = await listCustomAgents(db, userId);
-    if (!context.untrusted) context.mcp = await openMcp(db, projectId);
+    if (!context.model) context.cheap = await cheapModel(db, projectId, userId);
+    if (!context.untrusted) {
+      context.mcp = await openMcp(db, projectId);
+      context.plugins = await openPlugins(db, projectId);
+      // The user's own and the repository's come first, and keep a shared name.
+      context.skills = uniqueByName([...context.skills, ...context.plugins.skills]);
+      context.customAgents = uniqueByName([...context.customAgents, ...context.plugins.agents]);
+    }
     await runLead(context, await loadHistory(db, conversationId));
     signal.throwIfAborted();
+    if (checkpoint && !context.team.savedPlan && anyRule(rules)) proven = await meetRules(context, checkpoint, rules);
     await after?.(signal);
   } catch (error) {
-    status = signal.aborted ? "stopped" : "failed";
+    stuck = error instanceof StuckError;
+    status = signal.aborted || stuck ? "stopped" : "failed";
+    notDone = error instanceof NotDoneError;
     if (!signal.aborted) {
-      const known = [BudgetError, ChangesError, LocalUnavailableError, MissingKeyError, ProviderError].some((type) => error instanceof type);
+      const known = [BudgetError, ChangesError, LocalUnavailableError, MissingKeyError, NotDoneError, ProviderError, StuckError].some((type) => error instanceof type);
       const { scrub } = await projectEnv(db, projectId);
       const reason = redact(scrub(error instanceof Error ? error.message : String(error)));
-      await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}`, failed: true });
+      await emit(db, conversationId, { type: "notice", text: known ? reason : `The run failed: ${reason}`, failed: !stuck });
     }
   }
   await context.mcp?.close();
@@ -325,18 +383,62 @@ async function execute(context: RunContext, message: string, { after, quiet, clo
   if (unread.length) await appendHistory(db, conversationId, unread);
   const files = checkpoint ? await recordChanges(context, checkpoint) : 0;
   await scoreRun(db, runId, status, files > 0);
+  // A run that could not change files has no checkpoint, and nothing new to index.
+  if (checkpoint) await indexFiles(db, sandbox, { projectId, workspace, conversationId, repositories: await listProjectRepositories(db, projectId) })
+    .catch((error: Error) => console.error("Could not index the files for search:", error.message));
+  // Not waited for: the task is done.
+  if (checkpoint) void refreshGuide(db, projectId, context.client).catch((error: Error) => console.error("Could not update the project guide:", error.message));
   // Still running, so Stop also ends the tests.
-  if (status === "done" && !context.team.savedPlan) await recordProof(context, files);
+  if ((status === "done" || notDone) && !context.team.savedPlan) {
+    // Pictures are extra, so failing to take them changes nothing about the run.
+    const compared = rules.compare && checkpoint && files
+      ? await comparePages(context, checkpoint.before)
+        .catch((error: Error) => void console.error("Could not compare the pages:", error.message))
+      : undefined;
+    await recordProof(context, files, { ...proven, compared: compared || undefined });
+  }
   await db.update(runs).set({ status }).where(and(eq(runs.id, runId), eq(runs.status, "running")));
   await emit(db, conversationId, { type: "status", status });
   // A plan waits for approval, so nothing should run over it.
   if (status !== "done" || context.team.savedPlan) await holdQueued(db, projectId, workspace);
   // The next message starts by itself; its end is the one worth an alert.
   else if (await hasWaiting(db, projectId, workspace)) return;
+  // Sent even for a quiet run, whose caller only sees that it stopped.
+  if (stuck) return alertInBackground(db, { projectId, conversationId, alert: "stuck" });
   // Whoever stopped a run already knows.
   if (quiet || status === "stopped") return;
   const alert = status === "failed" ? "failed" : context.team.savedPlan ? "plan" : "finished";
   alertInBackground(db, { projectId, conversationId, alert });
+}
+
+/** Sends the agents back to what the definition of done still asks for, and gives up after a few tries. */
+async function meetRules(context: RunContext, checkpoint: Checkpoint, rules: DoneRules) {
+  const { db, sandbox, workspace, runId, conversationId, signal } = context;
+  for (let attempt = 0; ; attempt++) {
+    const closed = await closeCheckpoint(sandbox, workspace, runId, checkpoint);
+    // A question answered without changing anything has nothing to meet.
+    if (!closed.files.length) return {};
+    const { failures, unchecked, tests } = await checkDone(
+      context, rules, closed.files.map((file) => file.path), closed.checkpoint,
+    );
+    signal.throwIfAborted();
+    if (!failures.length) {
+      // What cannot be checked is not met either, and another try would not change that.
+      if (unchecked.length) throw new NotDoneError(unchecked.join(" "));
+      return { tests };
+    }
+    const list = [...failures, ...unchecked].map((f) => `- ${f}`).join("\n");
+    if (attempt >= RETRIES) throw new NotDoneError(`After ${RETRIES} more tries:\n${list}`);
+    await emit(db, conversationId, { type: "notice", text: `Not done yet, trying again (${attempt + 1} of ${RETRIES}):\n${list}` });
+    await appendHistory(db, conversationId, [{
+      role: "user",
+      content: `Plenum checked the definition of done, and the task does not meet it yet:\n${list}\n\n` +
+        "Fix this. Do not delete, skip or weaken tests, and do not get around a check. " +
+        "If it cannot be done, say why.",
+    }]);
+    await runLead(context, await loadHistory(db, conversationId));
+    signal.throwIfAborted();
+  }
 }
 
 /** Moves waiting instructions into the running run. */
@@ -435,7 +537,7 @@ async function loadRepoMap({ db, sandbox, projectId, workspace, signal }: RunCon
 /** Cancels the model call and the sandbox command in a checkout. Files already written stay. */
 export function stopRun(workspace: string) {
   const controller = active.get(workspace)?.controller;
-  controller?.abort(new Error("Stopped by the user"));
+  controller?.abort(new Error(msg("Stopped by the user")));
   return Boolean(controller);
 }
 

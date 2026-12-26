@@ -3,6 +3,7 @@
 /** The helpers' threads: one line each in the chat, and the header of an opened one. */
 import { ArrowLeft, Square } from "lucide-react";
 
+import { T } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import type { StoredEvent, ThreadStatus } from "@/lib/runs/events";
 
@@ -48,14 +49,14 @@ export function ThreadHeader({ thread, onBack, onStop }: { thread: Thread; onBac
     <div className="flex items-center gap-2 border-b pb-2 text-sm">
       <Button type="button" size="sm" variant="ghost" onClick={onBack}>
         <ArrowLeft aria-hidden />
-        Chat
+        <T k="Chat" />
       </Button>
       <span className="truncate font-medium">{thread.title}</span>
       <span className={`ml-auto shrink-0 text-xs ${color(thread.status)}`}>{STATES[thread.status]}</span>
       {thread.status === "working" && (
         <Button type="button" size="sm" variant="outline" onClick={onStop}>
           <Square aria-hidden className="fill-current" />
-          Stop thread
+          <T k="Stop thread" />
         </Button>
       )}
     </div>

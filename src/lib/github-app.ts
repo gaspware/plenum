@@ -2,6 +2,7 @@
 import { createSign } from "node:crypto";
 
 import { GitHubAuthError } from "./github";
+import { msg } from "@/lib/i18n";
 
 export type Repository = {
   id: number;
@@ -121,7 +122,7 @@ export function appJwt(appId: string, privateKey: string, now = Date.now()) {
     return `${body}.${createSign("RSA-SHA256").update(body).sign(key, "base64url")}`;
   } catch {
     throw new GitHubConfigError(
-      "GITHUB_APP_PRIVATE_KEY cannot be read. Set the whole .pem file, on one line with \\n for each line break.",
+      msg("GITHUB_APP_PRIVATE_KEY cannot be read. Set the whole .pem file, on one line with \\n for each line break."),
     );
   }
 }
@@ -137,11 +138,11 @@ export async function api(path: string, token: string, init: { method?: string; 
       "User-Agent": "Plenum",
     },
   });
-  if (response.status === 401) throw new GitHubAuthError("GitHub rejected the token");
+  if (response.status === 401) throw new GitHubAuthError(msg("GitHub rejected the token"));
   if (!response.ok) {
     const detail = await response.json().catch(() => null);
     const reason = detail?.errors?.[0]?.message ?? detail?.message ?? path;
-    throw new GitHubRequestError(`GitHub request failed: ${response.status} ${reason}`);
+    throw new GitHubRequestError(msg(`GitHub request failed: ${response.status} ${reason}`));
   }
   return response.status === 204 ? undefined : response.json();
 }
@@ -166,7 +167,7 @@ async function installationToken(installationId: number, repositoryId: number, p
 function appToken() {
   const { GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY } = process.env;
   if (!GITHUB_APP_ID || !GITHUB_APP_PRIVATE_KEY) {
-    throw new GitHubConfigError("Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, then restart Plenum.");
+    throw new GitHubConfigError(msg("Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, then restart Plenum."));
   }
   return appJwt(GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY);
 }
@@ -178,12 +179,17 @@ async function asApp(path: string, init?: Parameters<typeof api>[2]) {
   } catch (error) {
     if (!(error instanceof GitHubAuthError)) throw error;
     throw new GitHubConfigError(
-      "GitHub rejected the app's credentials. Check that GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY belong to the same app.",
+      msg("GitHub rejected the app's credentials. Check that GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY belong to the same app."),
     );
   }
 }
 
 type ApiComment = { user: { login: string } | null; body: string | null; created_at: string };
+
+/** Asks GitHub who the app is, which only works with the right ID and key. */
+export async function checkApp() {
+  await asApp("/app");
+}
 
 let slug: string | undefined;
 

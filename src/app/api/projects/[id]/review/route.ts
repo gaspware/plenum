@@ -4,10 +4,12 @@ import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import { isProvider } from "@/lib/agents/models";
 import { getAgentSlots, saveAgentSlot } from "@/lib/agents/slots";
 import { ChangesError, diffChanges } from "@/lib/changes";
+import { suggestInBackground } from "@/lib/learned-rules";
 import { getReview, ReviewError, reviewChanges, setFindingStatus } from "@/lib/review";
 import { isRunActive } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/review">;
 type Own = NonNullable<Awaited<ReturnType<typeof ownCheckout>>>;
@@ -45,8 +47,8 @@ export function GET(request: Request, context: Context) {
 
 export function POST(request: Request, context: Context) {
   return handle(request, context, async ({ db, project }) => {
-    if (isRunActive(project.workspace)) return new Response("Wait for the run to finish, or stop it.", { status: 409 });
-    if (reviewing.has(project.workspace)) return new Response("A review is already running.", { status: 409 });
+    if (isRunActive(project.workspace)) return new Response(msg("Wait for the run to finish, or stop it."), { status: 409 });
+    if (reviewing.has(project.workspace)) return new Response(msg("A review is already running."), { status: 409 });
     reviewing.add(project.workspace);
     try {
       const { diff } = await diffChanges(new Sandboxes(), project);
@@ -77,7 +79,11 @@ export function PATCH(request: Request, context: Context) {
     const status = (["open", "sent", "dismissed"] as const).find((s) => s === body?.status);
     if (typeof body?.review !== "string" || !ids.length || !status) return new Response("Invalid request", { status: 400 });
     if (!(await setFindingStatus(db, project, body.review, ids, status))) {
-      return new Response("That review was replaced.", { status: 409 });
+      return new Response(msg("That review was replaced."), { status: 409 });
+    }
+    if (status === "dismissed") {
+      const found = (await getReview(db, project))?.findings.filter((f) => ids.includes(f.id)) ?? [];
+      if (found.length) suggestInBackground(db, project.id, { kind: "dismiss", finding: JSON.stringify(found).slice(0, 6_000) });
     }
     return new Response(null, { status: 204 });
   });

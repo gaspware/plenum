@@ -1,3 +1,4 @@
+import { T } from "@/lib/i18n/client";
 import { MessageText } from "@/app/projects/[id]/message";
 import type { Block } from "@/lib/display/shared";
 
@@ -41,7 +42,7 @@ function View({ block, name }: { block: Block; name: string }) {
             </table>
           </div>
           {block.total > block.rows.length && (
-            <p className="text-muted-foreground text-xs">First {block.rows.length} of {block.total} rows.</p>
+            <p className="text-muted-foreground text-xs"><T k="First {length} of {total} rows." v={{ length: block.rows.length, total: block.total }} /></p>
           )}
         </div>
       );

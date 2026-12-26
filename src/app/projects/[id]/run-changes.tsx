@@ -3,12 +3,14 @@
 /** What a run changed, with undo and redo. */
 import { useCallback, useEffect, useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import { FILES_CHANGED } from "@/lib/files/signals";
 import type { UndoState } from "@/lib/runs/checkpoints";
 import type { StoredEvent } from "@/lib/runs/events";
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
+import { CORRECTION_EVENT } from "./rule-suggestion";
 
 type Changes = Extract<StoredEvent, { type: "changes" }>;
 type State = UndoState & { busy?: boolean };
@@ -55,7 +57,7 @@ export function useUndo(projectId: string, scope: string, running: boolean) {
 const MARK = { added: ["A", "text-green-700 dark:text-green-400"], modified: ["M", ""], deleted: ["D", "text-destructive"] } as const;
 
 function Counts({ added, removed }: { added: number | null; removed: number | null }) {
-  if (added === null || removed === null) return <span className="text-muted-foreground">binary</span>;
+  if (added === null || removed === null) return <span className="text-muted-foreground"><T k="binary" /></span>;
   return (
     <span className="whitespace-nowrap">
       <span className="text-green-700 dark:text-green-400">+{added}</span>{" "}
@@ -67,6 +69,7 @@ function Counts({ added, removed }: { added: number | null; removed: number | nu
 type Props = { projectId: string; scope: string; event: Changes; state?: State; reload: () => void; onReview?: () => void };
 
 export function RunChanges({ projectId, scope, event, state, reload, onReview }: Props) {
+  const tr = useT();
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -78,7 +81,7 @@ export function RunChanges({ projectId, scope, event, state, reload, onReview }:
   const undone = state?.undone.includes(runId);
   const waiting = state?.waiting.includes(runId);
   const redo = Boolean(undone);
-  const verb = redo ? "Redo" : "Undo";
+  const verb = redo ? tr("Redo") : tr("Undo");
   const sum = (key: "added" | "removed") => files.reduce((n, file) => n + (file[key] ?? 0), 0);
   const count = `${total} ${total === 1 ? "file" : "files"}`;
 
@@ -94,7 +97,8 @@ export function RunChanges({ projectId, scope, event, state, reload, onReview }:
     if (conflict) setEdited(((await response.json()) as { edited: string[] }).edited);
     else {
       setEdited(undefined);
-      if (!response?.ok) setError(await problem(response, `${verb} failed`));
+      if (response?.ok && !redo) window.dispatchEvent(new Event(CORRECTION_EVENT));
+      if (!response?.ok) setError(await problem(response, tr("{verb} failed", { verb: verb })));
       window.dispatchEvent(new Event(FILES_CHANGED));
       reload();
     }
@@ -104,16 +108,16 @@ export function RunChanges({ projectId, scope, event, state, reload, onReview }:
   return (
     <li className="space-y-2 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-medium">{undone ? "Undone: " : "Changed "}{count}</span>
+        <span className="font-medium">{undone ? <T k={"Undone: "} /> : <T k={"Changed "} />}{count}</span>
         {total === files.length && <span className="text-xs"><Counts added={sum("added")} removed={sum("removed")} /></span>}
         <span className="ml-auto flex gap-2">
-          {!undone && onReview && <Button type="button" variant="ghost" size="sm" onClick={onReview}>Review</Button>}
+          {!undone && onReview && <Button type="button" variant="ghost" size="sm" onClick={onReview}><T k="Review" /></Button>}
           {(canUndo || canRedo) && !edited && (
             <Button
               type="button" variant="outline" size="sm" disabled={busy} onClick={() => void apply(false)}
-              title={redo ? "Bring these changes back" : "Put these files back as they were before this run"}
+              title={redo ? tr("Bring these changes back") : tr("Put these files back as they were before this run")}
             >
-              {busy ? `${verb}ing…` : verb}
+              {busy ? tr("{verb}ing…", { verb: verb }) : verb}
             </Button>
           )}
         </span>
@@ -130,31 +134,29 @@ export function RunChanges({ projectId, scope, event, state, reload, onReview }:
       </ul>
       {files.length > SHOWN && (
         <button type="button" className="text-xs underline" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show ${files.length - SHOWN} more`}
+          {all ? <T k={"Show fewer"} /> : tr("Show {a0} more", { a0: files.length - SHOWN })}
         </button>
       )}
-      {all && total > files.length && <p className="text-muted-foreground text-xs">and {total - files.length} more</p>}
+      {all && total > files.length && <p className="text-muted-foreground text-xs"><T k="and {a0} more" v={{ a0: total - files.length }} /></p>}
       {edited && (
         <div
           role="alert" ref={(box) => box?.scrollIntoView({ block: "nearest" })}
           className="bg-muted space-y-2 rounded-md p-2 text-xs"
         >
           <p>
-            Edited since {redo ? "the undo" : "this run"}: <span className="font-mono break-all">{edited.slice(0, 10).join(", ")}</span>
-            {edited.length > 10 && ` and ${edited.length - 10} more`}. {verb} overwrites those edits.
-            {!redo && " Redo brings them back."}
+            <T k="Edited since {a0}: <0>{a1}</0>{a2}. {verb} overwrites those edits.{a4}" v={{ a0: redo ? tr("the undo") : tr("this run"), a1: edited.slice(0, 10).join(", "), a2: edited.length > 10 && tr(" and {a0} more", { a0: edited.length - 10 }), verb: verb, a4: !redo && tr(" Redo brings them back.") }} c={[<span key="0" className="font-mono break-all" />]} />
           </p>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setEdited(undefined)}>Cancel</Button>
-            <Button type="button" size="sm" disabled={busy} onClick={() => void apply(true)}>{verb} anyway</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setEdited(undefined)}><T k="Cancel" /></Button>
+            <Button type="button" size="sm" disabled={busy} onClick={() => void apply(true)}><T k="{verb} anyway" v={{ verb: verb }} /></Button>
           </div>
         </div>
       )}
-      {waiting && <p className="text-muted-foreground text-xs">To undo this, undo the newer run first.</p>}
+      {waiting && <p className="text-muted-foreground text-xs"><T k="To undo this, undo the newer run first." /></p>}
       {state && !canUndo && !canRedo && !undone && !waiting && (
-        <p className="text-muted-foreground text-xs">Can no longer be undone, for example after a commit or discard.</p>
+        <p className="text-muted-foreground text-xs"><T k="Can no longer be undone, for example after a commit or discard." /></p>
       )}
-      {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
+      {error && <p role="alert" className="text-destructive text-xs">{tr(error)}</p>}
     </li>
   );
 }

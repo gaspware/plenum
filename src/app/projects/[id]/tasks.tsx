@@ -1,8 +1,10 @@
 "use client";
 
+import { msg } from "@/lib/i18n";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import type { Task } from "@/lib/tasks";
 import { problem } from "@/lib/ui/problem";
@@ -38,7 +40,7 @@ export function useTasks(projectId: string, initial: Task[]) {
 
 const STATE = {
   running: { dot: "bg-green-500 animate-pulse", label: "running" },
-  waiting: { dot: "bg-amber-500", label: "waiting for its turn" },
+  waiting: { dot: "bg-amber-500", label: msg("waiting for its turn") },
   failed: { dot: "bg-destructive", label: "failed" },
   idle: { dot: "bg-muted-foreground/40", label: "idle" },
 };
@@ -54,6 +56,7 @@ type Props = {
 };
 
 export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted, onRenamed }: Props) {
+  const tr = useT();
   const [error, setError] = useState("");
   const current = useRef<HTMLButtonElement>(null);
   const task = tasks.find((t) => t.id === selected);
@@ -65,25 +68,25 @@ export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted, onRen
   }, [selected]);
 
   async function rename({ id, title }: Task) {
-    const next = window.prompt("Rename this task", title)?.trim();
+    const next = window.prompt(tr("Rename this task"), title)?.trim();
     if (!next || next === title) return;
     setError("");
     const response = await fetch(`/api/projects/${projectId}/tasks`, {
       method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversation: id, title: next }),
     }).catch(() => null);
-    if (!response?.ok) return setError(await problem(response, "Could not rename the task"));
+    if (!response?.ok) return setError(await problem(response, tr("Could not rename the task")));
     onRenamed();
   }
 
   async function remove({ id, title, shared }: Task) {
     const lost = shared
-      ? "Its messages are deleted. Files in the checkout stay."
-      : "Its messages and checkout are deleted, with any uncommitted or unpushed work.";
-    if (!window.confirm(`Delete “${title}”?\n\n${lost}`)) return;
+      ? tr("Its messages are deleted. Files in the checkout stay.")
+      : tr("Its messages and checkout are deleted, with any uncommitted or unpushed work.");
+    if (!window.confirm(tr("Delete “{title}”?\n\n{lost}", { title: title, lost: lost }))) return;
     setError("");
     const response = await fetch(`/api/projects/${projectId}/tasks?conversation=${id}`, { method: "DELETE" })
       .catch(() => null);
-    if (!response?.ok) return setError(await problem(response, "Could not delete the task"));
+    if (!response?.ok) return setError(await problem(response, tr("Could not delete the task")));
     onDeleted();
   }
 
@@ -93,9 +96,9 @@ export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted, onRen
         <Button type="button" size="sm" variant={selected ? "outline" : "default"} onClick={() => onSelect(undefined)}>
           <Plus aria-hidden />
           {/* Narrow screens keep the room for the tasks. */}
-          <span className="sr-only sm:not-sr-only">New task</span>
+          <span className="sr-only sm:not-sr-only"><T k="New task" /></span>
         </Button>
-        <nav aria-label="Tasks" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+        <nav aria-label={tr("Tasks")} className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
           {tasks.map((t) => (
             <button
               key={t.id} ref={t.id === selected ? current : undefined} type="button" title={t.title}
@@ -107,29 +110,29 @@ export function TaskBar({ projectId, tasks, selected, onSelect, onDeleted, onRen
             >
               <span aria-hidden className={cn("size-2 shrink-0 rounded-full", STATE[t.state].dot)} />
               <span className="truncate">{t.title}</span>
-              <span className="sr-only">, {STATE[t.state].label}</span>
+              <span className="sr-only">, {tr(STATE[t.state].label)}</span>
             </button>
           ))}
         </nav>
         <ChatSearch projectId={projectId} onSelect={onSelect} />
-        {running > 1 && <span className="text-muted-foreground hidden shrink-0 text-xs sm:block">{running} running</span>}
+        {running > 1 && <span className="text-muted-foreground hidden shrink-0 text-xs sm:block"><T k="{running} running" v={{ running: running }} /></span>}
         {task && (
-          <Button type="button" size="sm" variant="ghost" className="max-sm:w-8 max-sm:px-0" aria-label="Rename this task" title="Rename this task" onClick={() => void rename(task)}>
+          <Button type="button" size="sm" variant="ghost" className="max-sm:w-8 max-sm:px-0" aria-label={tr("Rename this task")} title={tr("Rename this task")} onClick={() => void rename(task)}>
             <Pencil aria-hidden />
           </Button>
         )}
         {task && (
           <Button
-            type="button" size="sm" variant="ghost" className="max-sm:w-8 max-sm:px-0" aria-label="Delete this task"
+            type="button" size="sm" variant="ghost" className="max-sm:w-8 max-sm:px-0" aria-label={tr("Delete this task")}
             disabled={task.state === "running"}
-            title={task.state === "running" ? "Stop the task before deleting it" : "Delete this task"}
+            title={task.state === "running" ? tr("Stop the task before deleting it") : tr("Delete this task")}
             onClick={() => void remove(task)}
           >
             <Trash2 aria-hidden />
           </Button>
         )}
       </div>
-      {error && <p role="alert" className="text-destructive px-3 pb-1 text-sm">{error}</p>}
+      {error && <p role="alert" className="text-destructive px-3 pb-1 text-sm">{tr(error)}</p>}
     </div>
   );
 }

@@ -3,6 +3,8 @@
 import { Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { msg } from "@/lib/i18n";
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import type { ReviewFinding } from "@/db/schema";
 import { ASK_AI } from "@/lib/files/signals";
@@ -11,21 +13,23 @@ import { anchorKey } from "@/lib/ui/diff";
 import { problem } from "@/lib/ui/problem";
 import { scoped } from "@/lib/ui/scope";
 import { cn } from "@/lib/utils";
+import { CORRECTION_EVENT } from "./rule-suggestion";
 
 type Model = { provider: string; model: string };
 type Stored = { id: string; diffHash: string; model: string; summary: string; findings: ReviewFinding[]; skipped: string[] };
 type State = { review: Stored | null; reviewer: Model; models: Model[] };
 
 const SEVERITY = {
-  bug: { label: "Bug", color: "border-l-destructive", badge: "bg-destructive/10 text-destructive" },
-  risk: { label: "Risk", color: "border-l-amber-500", badge: "bg-amber-500/15 text-amber-800 dark:text-amber-300" },
-  suggestion: { label: "Suggestion", color: "border-l-muted-foreground", badge: "bg-muted text-muted-foreground" },
+  bug: { label: msg("Bug"), color: "border-l-destructive", badge: "bg-destructive/10 text-destructive" },
+  risk: { label: msg("Risk"), color: "border-l-amber-500", badge: "bg-amber-500/15 text-amber-800 dark:text-amber-300" },
+  suggestion: { label: msg("Suggestion"), color: "border-l-muted-foreground", badge: "bg-muted text-muted-foreground" },
 };
 
 const value = ({ provider, model }: Model) => `${provider}/${model}`;
 
 /** The review of one checkout's changes. `active` is true while its tab is shown. */
 export function useReview(projectId: string, scope: string, active: boolean) {
+  const tr = useT();
   const [state, setState] = useState<State>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -35,7 +39,7 @@ export function useReview(projectId: string, scope: string, active: boolean) {
   async function load() {
     const response = await fetch(url).catch(() => null);
     if (response?.ok) setState(await response.json());
-    else setError(await problem(response, "Could not load the review"));
+    else setError(await problem(response, tr("Could not load the review")));
   }
 
   useEffect(() => {
@@ -61,14 +65,14 @@ export function useReview(projectId: string, scope: string, active: boolean) {
     const controller = new AbortController();
     abort.current = controller;
     setBusy(true);
-    const response = await send({ method: "POST", signal: controller.signal }, "Could not review the changes");
+    const response = await send({ method: "POST", signal: controller.signal }, tr("Could not review the changes"));
     const review = response && ((await response.json().catch(() => null)) as Stored | null);
     if (review) setState((s) => s && { ...s, review });
     setBusy(false);
   }
 
   async function choose(model: Model) {
-    if (!(await send({ method: "PUT", body: JSON.stringify(model) }, "Could not change the model"))) return;
+    if (!(await send({ method: "PUT", body: JSON.stringify(model) }, tr("Could not change the model")))) return;
     setState((s) => s && { ...s, reviewer: model });
   }
 
@@ -78,9 +82,9 @@ export function useReview(projectId: string, scope: string, active: boolean) {
     setState((s) => s?.review ? {
       ...s, review: { ...s.review, findings: s.review.findings.map((f) => (ids.includes(f.id) ? { ...f, status } : f)) },
     } : s);
-    if (!(await send({ method: "PATCH", body: JSON.stringify({ review: review.id, ids, status }) }, "Could not save"))) {
+    if (!(await send({ method: "PATCH", body: JSON.stringify({ review: review.id, ids, status }) }, tr("Could not save")))) {
       await load();
-    }
+    } else if (status === "dismissed") window.dispatchEvent(new Event(CORRECTION_EVENT));
   }
 
   /** Hands the comments to the chat, which starts a run or queues the message behind the current one. */
@@ -123,14 +127,14 @@ export function Finding({ finding, review, location }: { finding: ReviewFinding;
       {!dismissed && <p className="mt-1 break-words whitespace-pre-wrap">{finding.detail}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {dismissed ? (
-          <Button type="button" size="sm" variant="ghost" onClick={() => void review.mark([finding.id], "open")}>Restore</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => void review.mark([finding.id], "open")}><T k="Restore" /></Button>
         ) : (
           <>
             <Button type="button" size="sm" variant={finding.status === "sent" ? "outline" : "default"} onClick={() => review.fix([finding])}>
-              {finding.status === "sent" ? "Send again" : "Fix"}
+              {finding.status === "sent" ? <T k={"Send again"} /> : <T k={"Fix"} />}
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => void review.mark([finding.id], "dismissed")}>Dismiss</Button>
-            {finding.status === "sent" && <span role="status" className="text-muted-foreground text-xs">Sent to chat</span>}
+            <Button type="button" size="sm" variant="ghost" onClick={() => void review.mark([finding.id], "dismissed")}><T k="Dismiss" /></Button>
+            {finding.status === "sent" && <span role="status" className="text-muted-foreground text-xs"><T k="Sent to chat" /></span>}
           </>
         )}
       </div>
@@ -147,24 +151,25 @@ export function ReviewBar({ review, hash, inline, onJump }: {
   inline: Set<number>;
   onJump: (id: number) => void;
 }) {
+  const tr = useT();
   const { state, busy, error } = review;
   const stored = state?.review;
   const open = stored?.findings.filter((f) => f.status === "open") ?? [];
   const stale = stored && stored.diffHash !== hash;
   const current = state ? value(state.reviewer) : "";
   return (
-    <section aria-label="AI review" className="bg-muted/30 space-y-2 rounded-md border p-2">
+    <section aria-label={tr("AI review")} className="bg-muted/30 space-y-2 rounded-md border p-2">
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant={stored && !stale ? "outline" : "default"} disabled={busy || !state} onClick={() => void review.start()}>
           <Sparkles aria-hidden />
-          {busy ? "Reviewing…" : stored ? "Review again" : "Review with AI"}
+          {busy ? <T k={"Reviewing…"} /> : stored ? <T k={"Review again"} /> : <T k={"Review with AI"} />}
         </Button>
-        {busy && <Button type="button" size="sm" variant="ghost" onClick={review.cancel}>Cancel</Button>}
+        {busy && <Button type="button" size="sm" variant="ghost" onClick={review.cancel}><T k="Cancel" /></Button>}
         {state && (
-          <label className="flex min-w-0 items-center gap-1 text-sm" title="Also the model of the Reviewer agent">
-            <span className="text-muted-foreground">with</span>
+          <label className="flex min-w-0 items-center gap-1 text-sm" title={tr("Also the model of the Reviewer agent")}>
+            <span className="text-muted-foreground"><T k="with" /></span>
             <select
-              aria-label="Review model" value={current} disabled={busy}
+              aria-label={tr("Review model")} value={current} disabled={busy}
               className="bg-background max-w-64 min-w-0 rounded-md border p-1"
               onChange={(e) => {
                 const next = state.models.find((m) => value(m) === e.target.value);
@@ -177,28 +182,28 @@ export function ReviewBar({ review, hash, inline, onJump }: {
           </label>
         )}
       </div>
-      {error && <p role="alert" className="text-destructive text-sm whitespace-pre-wrap">{error}</p>}
-      {busy && <p role="status" className="text-muted-foreground animate-pulse text-sm">Reading the changes. This can take a minute.</p>}
+      {error && <p role="alert" className="text-destructive text-sm whitespace-pre-wrap">{tr(error)}</p>}
+      {busy && <p role="status" className="text-muted-foreground animate-pulse text-sm"><T k="Reading the changes. This can take a minute." /></p>}
       {!busy && !stored && state && !error && (
-        <p className="text-muted-foreground text-sm">A second model reads the diff and comments on problems before you commit.</p>
+        <p className="text-muted-foreground text-sm"><T k="A second model reads the diff and comments on problems before you commit." /></p>
       )}
       {stored && !busy && (
         <>
-          {stale && <p role="status" className="text-sm font-medium">The changes are different now. Review again to check them.</p>}
+          {stale && <p role="status" className="text-sm font-medium"><T k="The changes are different now. Review again to check them." /></p>}
           <p className="text-sm break-words">{stored.summary}</p>
           <p className="text-muted-foreground text-xs">
-            {stored.findings.length === 0 ? "No problems found" : `${open.length} of ${stored.findings.length} comments open`}
+            {stored.findings.length === 0 ? <T k={"No problems found"} /> : tr("{length} of {length1} comments open", { length: open.length, length1: stored.findings.length })}
             {" · "}{stored.model}
           </p>
           {stored.skipped.length > 0 && (
-            <p className="text-sm break-all">Not reviewed, too large: {stored.skipped.join(", ")}</p>
+            <p className="text-sm break-all"><T k="Not reviewed, too large: {a0}" v={{ a0: stored.skipped.join(", ") }} /></p>
           )}
           {stored.findings.some((f) => inline.has(f.id)) && (
             <ul className="space-y-0.5 text-sm">
               {stored.findings.filter((f) => inline.has(f.id)).map((f) => (
                 <li key={f.id}>
                   <button type="button" onClick={() => onJump(f.id)} className="w-full truncate text-left underline-offset-2 hover:underline">
-                    <span className={cn("mr-1 rounded px-1 text-xs", SEVERITY[f.severity].badge)}>{SEVERITY[f.severity].label}</span>
+                    <span className={cn("mr-1 rounded px-1 text-xs", SEVERITY[f.severity].badge)}>{tr(SEVERITY[f.severity].label)}</span>
                     <span className={cn(f.status !== "open" && "text-muted-foreground", f.status === "dismissed" && "line-through")}>{f.title}</span>
                     <span className="text-muted-foreground font-mono text-xs"> {f.path}:{f.line}</span>
                   </button>
@@ -208,7 +213,7 @@ export function ReviewBar({ review, hash, inline, onJump }: {
           )}
           {stored.findings.filter((f) => !inline.has(f.id)).map((f) => <Finding key={f.id} finding={f} review={review} location />)}
           {open.length > 1 && (
-            <Button type="button" size="sm" onClick={() => review.fix(open)}>Fix all {open.length}</Button>
+            <Button type="button" size="sm" onClick={() => review.fix(open)}><T k="Fix all {length}" v={{ length: open.length }} /></Button>
           )}
         </>
       )}

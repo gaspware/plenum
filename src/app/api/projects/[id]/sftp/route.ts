@@ -7,6 +7,7 @@ import { Sandboxes } from "@/sandbox";
 import { SandboxLimitError } from "@/sandbox/limit";
 import { withWriteLock } from "@/sandbox/lock";
 import { PathError, workspacePath } from "@/sandbox/paths";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/sftp">;
 
@@ -39,11 +40,11 @@ function parseTarget(body: Record<string, unknown>) {
 
 async function files(id: string, request: Request, target: Target) {
   const own = await ownCheckout(id, request);
-  if (!own) throw new UploadError("That task was not found.");
+  if (!own) throw new UploadError(msg("That task was not found."));
   const sandbox = new Sandboxes();
   await sandbox.ensure(own.project.workspace);
   const found = await readFolder(sandbox, own.project.workspace, target.folder, target.exclude);
-  if (!found.length) throw new UploadError("There is nothing to upload in that folder.");
+  if (!found.length) throw new UploadError(msg("There is nothing to upload in that folder."));
   return { files: found, branch: own.project.workingBranch };
 }
 
@@ -80,10 +81,10 @@ export async function POST(request: Request, { params }: Context) {
       const found = await files(id, request, target);
       if (action === "preview") return Response.json({ ...(await preview(target, found.files)), branch: found.branch });
       if (body.confirmed !== true || body.digest !== digest(target, found.files)) {
-        return new Response("The files or settings changed. Look at the list again.", { status: 409 });
+        return new Response(msg("The files or settings changed. Look at the list again."), { status: 409 });
       }
       const count = await upload(target, found.files);
-      await recordAudit(db, project, "deploy", `SFTP ${target.host}:${target.remoteDir}, ${count} files from ${found.branch}`);
+      await recordAudit(db, project, "deploy", `SFTP ${target.host}:${target.remoteDir}, ${count} files from ${found.branch}`, own.user.login);
       return Response.json({ count });
     });
   } catch (error) {

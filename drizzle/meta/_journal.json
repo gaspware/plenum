@@ -351,6 +351,76 @@
       "when": 1798195553588,
       "tag": "0049_project_docker",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798217459753,
+      "tag": "0050_minor_stellaris",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798217602176,
+      "tag": "0051_model_choice_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798217911551,
+      "tag": "0052_done_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798218023796,
+      "tag": "0053_live_apps",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798218314726,
+      "tag": "0054_wild_leech",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798219136535,
+      "tag": "0055_bizarre_khan",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798226430368,
+      "tag": "0056_true_blacklash",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798226541812,
+      "tag": "0057_swift_nuke",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798226616213,
+      "tag": "0058_bright_falcon",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798226693289,
+      "tag": "0059_faulty_arclight",
+      "breakpoints": true
     }
   ]
 }

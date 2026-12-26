@@ -8,6 +8,7 @@ import { decrypt, encrypt } from "@/lib/crypto";
 
 import { entryError, MAX_VARIABLES, type Entry } from "./rules";
 import { scrubber } from "./scrub";
+import { msg } from "@/lib/i18n";
 
 const purpose = (projectId: string, name: string) => `variable:${projectId}:${name}`;
 
@@ -40,7 +41,7 @@ export async function saveVariables(db: Db, projectId: string, entries: Entry[])
   const existing = await db.select({ name: projectVariables.name }).from(projectVariables)
     .where(eq(projectVariables.projectId, projectId));
   if (new Set([...existing, ...entries].map((v) => v.name)).size > MAX_VARIABLES) {
-    throw new VariableError(`A project can have ${MAX_VARIABLES} variables.`);
+    throw new VariableError(msg(`A project can have ${MAX_VARIABLES} variables.`));
   }
   await db.transaction(async (tx) => {
     for (const { name, value, secret } of entries) {

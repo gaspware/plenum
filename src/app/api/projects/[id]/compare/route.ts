@@ -4,6 +4,7 @@ import { compareModels, keepResult } from "@/lib/runs/compare";
 import { RunActiveError } from "@/lib/runs/engine";
 import { ownProject } from "@/lib/runs/own-project";
 import { parseMessage } from "@/lib/runs/request";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/compare">;
 
@@ -19,7 +20,7 @@ export async function POST(request: Request, { params }: Context) {
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   const models = Array.isArray(body?.models) && body.models.length === 2 ? parseBackups(body.models.join("\n")) : null;
-  if (!models || models.length !== 2) return new Response("Choose two models.", { status: 400 });
+  if (!models || models.length !== 2) return new Response(msg("Choose two models."), { status: 400 });
   // Words only: images are attached to one conversation.
   const input = await parseMessage(own.db, own.project.id, own.project.userId, { message: body.message, mode: body.mode });
   if (input instanceof Response) return input;

@@ -8,6 +8,7 @@ import { redact } from "@/lib/agents/redact";
 import { ChangesError } from "@/lib/changes";
 import { fitDiff } from "@/lib/review";
 import { projectEnv } from "@/lib/variables";
+import { msg } from "@/lib/i18n";
 
 const MAX_DIFF = 40_000;
 
@@ -32,7 +33,7 @@ export async function writeText(
   client?: ModelClient,
 ) {
   const { project, userId, work } = input;
-  if (!work.diff && !work.commits) throw new ChangesError("There are no changes to describe.");
+  if (!work.diff && !work.commits) throw new ChangesError(msg("There are no changes to describe."));
   const workspaceId = project.workspace && project.workspace !== project.id ? project.workspace : null;
   const [run] = await db.insert(runs).values({ projectId: project.id, workspaceId }).returning();
   const content = [
@@ -51,10 +52,10 @@ export async function writeText(
     }, client);
   } catch (error) {
     if (!(error instanceof BudgetError)) throw error;
-    throw new ChangesError(`The ${error.limit} was reached, so write the text yourself.`);
+    throw new ChangesError(msg(`The ${error.limit} was reached, so write the text yourself.`));
   }
   const { scrub } = await projectEnv(db, project.id);
   const written = parseText(redact(scrub(response.text)));
-  if (!written.title) throw new ChangesError("The model wrote nothing. Write the text yourself.");
+  if (!written.title) throw new ChangesError(msg("The model wrote nothing. Write the text yourself."));
   return written;
 }

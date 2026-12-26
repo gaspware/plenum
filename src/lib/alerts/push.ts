@@ -4,12 +4,19 @@ import { createECDH, hkdfSync } from "node:crypto";
 import { generateRequestDetails } from "web-push";
 
 import { guardedFetch } from "@/lib/agents/guarded-fetch";
+import { msg } from "@/lib/i18n";
 
 export type Target = { endpoint: string; p256dh: string; auth: string };
-export type Payload = { title: string; body: string; url: string; tag: string };
+export type Payload = {
+  title: string; body: string; url: string; tag: string;
+  /** Buttons on the notification. A "text" one takes a typed answer where the browser can, as Chrome on Android. */
+  actions?: { action: "approve" | "reply"; title: string; type?: "text"; placeholder?: string }[];
+  /** What those buttons answer. */
+  reply?: { conversationId: string; planId?: string };
+};
 
 export function vapidKeys(secret = process.env.APP_ENCRYPTION_KEY) {
-  if (!secret || secret.length < 32) throw new Error("APP_ENCRYPTION_KEY must be at least 32 characters");
+  if (!secret || secret.length < 32) throw new Error(msg("APP_ENCRYPTION_KEY must be at least 32 characters"));
   const privateKey = Buffer.from(hkdfSync("sha256", secret, "", "plenum:vapid", 32));
   const curve = createECDH("prime256v1");
   curve.setPrivateKey(privateKey);

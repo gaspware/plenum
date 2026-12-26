@@ -1,6 +1,10 @@
 import Link from "next/link";
+import { browserT } from "@/lib/i18n";
 import { redirect } from "next/navigation";
 
+import { msg } from "@/lib/i18n";
+import { T } from "@/lib/i18n/client";
+import { getT } from "@/lib/i18n/server";
 import { AppHeader } from "@/components/app-header";
 import { Alert, Card, field, Page } from "@/components/page";
 import { Centered, ProviderButtons } from "@/components/sign-in";
@@ -17,12 +21,12 @@ import { configuredForges } from "@/lib/forges/config";
 import { runChecks } from "@/lib/server/health";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Set up Plenum" };
+export const generateMetadata = async () => ({ title: (await getT())(msg("Set up Plenum")) });
 
 const errors: Record<string, string> = {
-  code: "That setup code is not right. It is printed in the server log when Plenum starts.",
-  invalid: `Enter an email address and a password of at least ${MIN_PASSWORD} characters.`,
-  slow: "Too many tries. Wait a few minutes.",
+  code: msg("That setup code is not right. It is printed in the server log when Plenum starts."),
+  invalid: browserT("Enter an email address and a password of at least {MIN_PASSWORD} characters.", { MIN_PASSWORD: MIN_PASSWORD }),
+  slow: msg("Too many tries. Wait a few minutes."),
 };
 
 export default async function Setup({ searchParams }: PageProps<"/setup">) {
@@ -34,27 +38,24 @@ export default async function Setup({ searchParams }: PageProps<"/setup">) {
   return <CreateOwner error={typeof query.error === "string" ? errors[query.error] : undefined} />;
 }
 
-function CreateOwner({ error }: { error?: string }) {
+async function CreateOwner({ error }: { error?: string }) {
+  const tr = await getT();
   // Signing in with a provider makes the owner only for a username its allowlist names.
   const listed = (githubSignIn() && allowedLogins().size > 0) ||
     configuredForges().some((forge) => allowedForgeLogins(forge).size > 0);
   return (
-    <Centered title="Set up Plenum" intro="Create the owner account. It controls this server.">
-      {error && <Alert>{error}</Alert>}
+    <Centered title={tr("Set up Plenum")} intro={tr("Create the owner account. It controls this server.")}>
+      {error && <Alert>{tr(error)}</Alert>}
       {listed && <div className="flex flex-col gap-2"><ProviderButtons /></div>}
       <form method="post" action="/api/auth/setup" className="space-y-3 border-t pt-4">
         <label className="block text-sm">
-          Setup code
-          <input name="code" required autoComplete="off" className={field} />
-          <span className="text-muted-foreground text-xs">In the server log: search for “Setup code”.</span>
+          <T k="Setup code<0/><1>In the server log: search for “Setup code”.</1>" c={[<input key="0" name="code" required autoComplete="off" className={field} />, <span key="1" className="text-muted-foreground text-xs" />]} />
         </label>
-        <label className="block text-sm">Email<input type="email" name="email" required autoComplete="username" className={field} /></label>
+        <label className="block text-sm"><T k="Email" /><input type="email" name="email" required autoComplete="username" className={field} /></label>
         <label className="block text-sm">
-          Password
-          <input type="password" name="password" required minLength={MIN_PASSWORD} autoComplete="new-password" className={field} />
-          <span className="text-muted-foreground mt-1 block text-xs">At least {MIN_PASSWORD} characters.</span>
+          <T k="Password<0/><1>At least {MIN_PASSWORD} characters.</1>" v={{ MIN_PASSWORD: MIN_PASSWORD }} c={[<input key="0" type="password" name="password" required minLength={MIN_PASSWORD} autoComplete="new-password" className={field} />, <span key="1" className="text-muted-foreground mt-1 block text-xs" />]} />
         </label>
-        <Button type="submit" className="w-full">Create owner account</Button>
+        <Button type="submit" className="w-full"><T k="Create owner account" /></Button>
       </form>
     </Centered>
   );
@@ -63,13 +64,14 @@ function CreateOwner({ error }: { error?: string }) {
 function Step({ done, title, children }: { done: boolean; title: string; children: React.ReactNode }) {
   return (
     <Card className="space-y-2 text-sm">
-      <h2 className="text-base font-semibold">{done ? "✓ " : ""}{title}<span className="sr-only">{done ? " (done)" : ""}</span></h2>
+      <h2 className="text-base font-semibold">{done ? "✓ " : ""}{title}<span className="sr-only">{done ? <T k={" (done)"} /> : ""}</span></h2>
       {children}
     </Card>
   );
 }
 
 async function Guide({ user, check }: { user: User; check: boolean }) {
+  const tr = await getT();
   const db = getDb();
   const [providers, accounts, ways, checks] = await Promise.all([
     discoverModels(db, user.id), listForgeAccounts(db, user.id), signInWays(db, user), check ? runChecks(db) : null,
@@ -79,23 +81,23 @@ async function Guide({ user, check }: { user: User; check: boolean }) {
   return (
     <>
       <AppHeader login={user.login} />
-      <Page title="Set up Plenum" intro="Four steps. You can leave and come back at any time.">
-        <Step done={hasModels} title="1. Model key">
-          <p>Agents need one working model key.</p>
-          <Button asChild size="sm" variant={hasModels ? "outline" : "default"}><Link href="/settings">Model keys</Link></Button>
+      <Page title={tr("Set up Plenum")} intro={tr("Four steps. You can leave and come back at any time.")}>
+        <Step done={hasModels} title={tr("1. Model key")}>
+          <p><T k="Agents need one working model key." /></p>
+          <Button asChild size="sm" variant={hasModels ? "outline" : "default"}><Link href="/settings"><T k="Model keys" /></Link></Button>
         </Step>
-        <Step done={hasHost} title="2. Code host">
+        <Step done={hasHost} title={tr("2. Code host")}>
           {!githubSignIn() && configuredForges().length === 0 ? (
-            <p>Set the GitHub App, GitLab or Gitea variables on the server, then restart. See docs/install.md.</p>
+            <p><T k="Set the GitHub App, GitLab or Gitea variables on the server, then restart. See docs/install.md." /></p>
           ) : (
-            <p>Projects are made from repositories on GitHub, GitLab or Gitea.</p>
+            <p><T k="Projects are made from repositories on GitHub, GitLab or Gitea." /></p>
           )}
           <div className="flex flex-wrap gap-2">
-            {githubSignIn() && user.githubId === null && <Button asChild size="sm"><a href="/api/auth/login">Connect GitHub</a></Button>}
-            {configuredForges().length > 0 && <Button asChild size="sm" variant="outline"><Link href="/settings">Connected accounts</Link></Button>}
+            {githubSignIn() && user.githubId === null && <Button asChild size="sm"><a href="/api/auth/login"><T k="Connect GitHub" /></a></Button>}
+            {configuredForges().length > 0 && <Button asChild size="sm" variant="outline"><Link href="/settings"><T k="Connected accounts" /></Link></Button>}
           </div>
         </Step>
-        <Step done={Boolean(checks?.every((c) => c.state !== "failed"))} title="3. Server checks">
+        <Step done={Boolean(checks?.every((c) => c.state !== "failed"))} title={tr("3. Server checks")}>
           {checks && (
             <ul className="space-y-1">
               {checks.map((c) => (
@@ -106,13 +108,13 @@ async function Guide({ user, check }: { user: User; check: boolean }) {
               ))}
             </ul>
           )}
-          <Button asChild size="sm" variant="outline"><a href="/setup?check">Run checks</a></Button>
+          <Button asChild size="sm" variant="outline"><a href="/setup?check"><T k="Run checks" /></a></Button>
         </Step>
-        <Step done={Boolean(user.totpEnabledAt) || ways > 1} title="4. Protect your account">
-          <p>Add a passkey or two-factor codes. A second way to sign in also keeps you from being locked out.</p>
-          <Button asChild size="sm" variant="outline"><Link href="/settings/security">Sign-in and security</Link></Button>
+        <Step done={Boolean(user.totpEnabledAt) || ways > 1} title={tr("4. Protect your account")}>
+          <p><T k="Add a passkey or two-factor codes. A second way to sign in also keeps you from being locked out." /></p>
+          <Button asChild size="sm" variant="outline"><Link href="/settings/security"><T k="Sign-in and security" /></Link></Button>
         </Step>
-        <Button asChild><Link href="/">Done</Link></Button>
+        <Button asChild><Link href="/"><T k="Done" /></Link></Button>
       </Page>
     </>
   );

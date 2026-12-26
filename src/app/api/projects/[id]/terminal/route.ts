@@ -3,12 +3,13 @@ import { ownCheckout } from "@/lib/runs/own-project";
 import { openTestCommand } from "@/lib/terminal";
 import { listVariables } from "@/lib/variables";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/terminal">;
 
 const failed = (error: unknown) => {
   console.error("Terminal:", error instanceof Error ? error.message : error);
-  return new Response("The sandbox is not available.", { status: 502 });
+  return new Response(msg("The sandbox is not available."), { status: 502 });
 };
 
 export async function GET(request: Request, { params }: Context) {

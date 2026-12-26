@@ -5,6 +5,7 @@ import { createKey, dismissReport, findReport, ReportError, revokeKey } from "@/
 import { startFix } from "@/lib/reports/fix";
 import { RunActiveError, TerminalProjectError } from "@/lib/runs/engine";
 import { ownProject } from "@/lib/runs/own-project";
+import { msg } from "@/lib/i18n";
 
 export async function POST(request: Request, { params }: RouteContext<"/api/projects/[id]/reports">) {
   const own = await ownProject((await params).id);
@@ -19,7 +20,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/proj
     if (text("action") === "dismiss") await dismissReport(db, project.id, text("id"));
     if (text("action") === "fix") {
       const report = await findReport(db, project.id, text("id"));
-      if (!report) throw new ReportError("That report is gone.");
+      if (!report) throw new ReportError(msg("That report is gone."));
       const { conversationId } = await startFix(report);
       return NextResponse.redirect(appUrl(`/projects/${project.id}?conversation=${conversationId}`), 303);
     }

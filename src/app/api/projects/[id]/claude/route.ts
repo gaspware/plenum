@@ -1,11 +1,13 @@
 import { answerQuestion, ChatBusyError, chatState, MAX_MESSAGE, resetChat, sendMessage, stopChat } from "@/lib/claude/chat";
 import { hasEditors } from "@/lib/projects/sharing";
-import { isRunActive } from "@/lib/runs/engine";
+import { isRunActive, StoppedError } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
+import { isStopped } from "@/lib/stop/state";
 import { projectEnv } from "@/lib/variables";
 import { claudeKey, ClaudeSandboxes, sharedEnv } from "@/sandbox/claude";
 import { claudeConfig } from "@/sandbox/config";
 import { SandboxLimitError } from "@/sandbox/limit";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/claude">;
 
@@ -31,14 +33,15 @@ export async function POST(request: Request, context: Context) {
   try {
     if (typeof body?.question === "string" && typeof body.allow === "boolean") {
       if (!(await answerQuestion(chat.sandbox, chat.key, body.question, body.allow))) {
-        return new Response("That question is no longer open.", { status: 409 });
+        return new Response(msg("That question is no longer open."), { status: 409 });
       }
     } else if (body?.reset === true) {
       resetChat(chat.key);
     } else if (typeof body?.message === "string" && body.message.trim() && body.message.length <= MAX_MESSAGE) {
       if (isRunActive(chat.project.workspace)) {
-        return new Response("A Plenum agent is working on these files. Wait for it, or stop it.", { status: 409 });
+        return new Response(msg("A Plenum agent is working on these files. Wait for it, or stop it."), { status: 409 });
       }
+      if (await isStopped(chat.db, chat.project.userId)) return new Response(new StoppedError().message, { status: 409 });
       const { env } = await projectEnv(chat.db, chat.project.id);
       await sendMessage(chat.sandbox, chat.key, body.message, [...env, ...sharedEnv(await hasEditors(chat.db, chat.project.id))]);
     } else {
@@ -48,7 +51,7 @@ export async function POST(request: Request, context: Context) {
   } catch (error) {
     if (error instanceof ChatBusyError || error instanceof SandboxLimitError) return new Response(error.message, { status: 409 });
     console.error("Claude Code chat:", error instanceof Error ? error.message : error);
-    return new Response("Claude Code is not available.", { status: 502 });
+    return new Response(msg("Claude Code is not available."), { status: 502 });
   }
 }
 

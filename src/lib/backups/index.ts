@@ -9,6 +9,7 @@ import { decrypt } from "@/lib/crypto";
 
 import { BACKUP_NAME, backupName } from "./names";
 import { getRemote, removeObject, upload } from "./remote";
+import { msg } from "@/lib/i18n";
 
 const run = promisify(execFile);
 const SCRATCH = "plenum_restore_test";
@@ -47,11 +48,11 @@ export const MAX_KEEP = 90;
 const directory = () => process.env.BACKUP_DIR || path.join(process.cwd(), ".backups");
 
 export const backupPath = (name: string) => {
-  if (!BACKUP_NAME.test(name)) throw new Error("Not a backup name");
+  if (!BACKUP_NAME.test(name)) throw new Error(msg("Not a backup name"));
   return path.join(/* turbopackIgnore: true */ directory(), name);
 };
 
-async function readJson<T>(file: string): Promise<Partial<T>> {
+export async function readJson<T>(file: string): Promise<Partial<T>> {
   try {
     return JSON.parse(await readFile(file, "utf8"));
   } catch (error) {
@@ -60,13 +61,13 @@ async function readJson<T>(file: string): Promise<Partial<T>> {
   }
 }
 
-async function writeJson(file: string, value: unknown) {
+export async function writeJson(file: string, value: unknown) {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   await writeFile(`${file}.partial`, JSON.stringify(value), { mode: 0o600 });
   await rename(`${file}.partial`, file);
 }
 
-const inDirectory = (file: string) => path.join(/* turbopackIgnore: true */ directory(), file);
+export const inDirectory = (file: string) => path.join(/* turbopackIgnore: true */ directory(), file);
 
 export const getSettings = async (): Promise<Settings> => ({ ...DEFAULTS, ...await readJson<Settings>(inDirectory("settings.json")) });
 export const saveSettings = (settings: Settings) => writeJson(inDirectory("settings.json"), settings);
@@ -204,7 +205,7 @@ export async function testRestore(url: string, name: string, now = new Date()): 
   const file = backupPath(name);
   await stat(file);
   const scratch = new URL(url);
-  if (decodeURIComponent(scratch.pathname.slice(1)) === SCRATCH) throw new Error("The live database has the test database's name");
+  if (decodeURIComponent(scratch.pathname.slice(1)) === SCRATCH) throw new Error(msg("The live database has the test database's name"));
   scratch.pathname = `/${SCRATCH}`;
   const drop = () => connect(url, (c) => c.query(`drop database if exists ${SCRATCH} with (force)`));
   const test: RestoreTest = { at: now.toISOString() };

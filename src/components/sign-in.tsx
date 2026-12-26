@@ -1,3 +1,6 @@
+import { msg } from "@/lib/i18n";
+import { getT } from "@/lib/i18n/server";
+import { T } from "@/lib/i18n/client";
 import { Logo } from "@/components/logo";
 import { Alert, Card, field } from "@/components/page";
 import { PasskeyButton } from "@/components/sign-in-methods";
@@ -19,13 +22,15 @@ export function Centered({ title, intro, children }: { title: string; intro: str
 }
 
 /** Plain links: the routes set a cookie, so they must not be prefetched. */
-export function ProviderButtons({ verb = "Sign in" }: { verb?: string }) {
+export async function ProviderButtons({ verb }: { verb?: string }) {
+  const tr = await getT();
+  verb ??= tr("Sign in");
   return (
     <>
-      {githubSignIn() && <Button asChild size="lg"><a href="/api/auth/login">{verb} with GitHub</a></Button>}
+      {githubSignIn() && <Button asChild size="lg"><a href="/api/auth/login"><T k="{verb} with GitHub" v={{ verb: verb }} /></a></Button>}
       {configuredForges().map((forge) => (
         <Button key={forge} asChild size="lg" variant="outline">
-          <a href={`/api/forges/${forge}/connect`}>{verb} with {FORGE_NAMES[forge]}</a>
+          <a href={`/api/forges/${forge}/connect`}><T k="{verb} with {a1}" v={{ verb: verb, a1: FORGE_NAMES[forge] }} /></a>
         </Button>
       ))}
     </>
@@ -33,31 +38,32 @@ export function ProviderButtons({ verb = "Sign in" }: { verb?: string }) {
 }
 
 const errors: Record<string, string> = {
-  refused: "This account is not allowed to sign in. The owner can approve it.",
-  failed: "Sign-in failed. Try again.",
-  app: "GitHub refused the sign-in. Try again. If it keeps failing, check GITHUB_APP_CLIENT_ID and " +
-    "GITHUB_APP_CLIENT_SECRET, and that the GitHub App has expiring user tokens enabled.",
-  password: "That email and password do not match an account.",
-  slow: "Too many tries. Wait a few minutes.",
-  expired: "That took too long. Sign in again.",
+  refused: msg("This account is not allowed to sign in. The owner can approve it."),
+  failed: msg("Sign-in failed. Try again."),
+  app: msg("GitHub refused the sign-in. Try again. If it keeps failing, check GITHUB_APP_CLIENT_ID and ") +
+    msg("GITHUB_APP_CLIENT_SECRET, and that the GitHub App has expiring user tokens enabled."),
+  password: msg("That email and password do not match an account."),
+  slow: msg("Too many tries. Wait a few minutes."),
+  expired: msg("That took too long. Sign in again."),
 };
 
-export function SignIn({ error }: { error?: string }) {
+export async function SignIn({ error }: { error?: string }) {
+  const tr = await getT();
   return (
-    <Centered title="Plenum" intro="A self-hosted coding agent by Gaspware.">
-      {error && errors[error] && <Alert>{errors[error]}</Alert>}
+    <Centered title={tr("Plenum")} intro={tr("A self-hosted coding agent by Gaspware.")}>
+      {error && errors[error] && <Alert>{tr(errors[error])}</Alert>}
       <Card className="space-y-4 p-5 sm:p-6">
       <div className="flex flex-col gap-2">
         <ProviderButtons />
         <PasskeyButton />
       </div>
       <form method="post" action="/api/auth/password" className="space-y-3 border-t pt-4">
-        <label className="block text-sm">Email<input type="email" name="email" required autoComplete="username" className={field} /></label>
+        <label className="block text-sm"><T k="Email" /><input type="email" name="email" required autoComplete="username" className={field} /></label>
         <label className="block text-sm">
-          Password<input type="password" name="password" required autoComplete="current-password" className={field} />
+          <T k="Password" /><input type="password" name="password" required autoComplete="current-password" className={field} />
         </label>
-        <Button type="submit" className="w-full">Sign in with email</Button>
-        <a href="/forgot" className="text-muted-foreground block text-center text-sm underline">Forgot password?</a>
+        <Button type="submit" className="w-full"><T k="Sign in with email" /></Button>
+        <a href="/forgot" className="text-muted-foreground block text-center text-sm underline"><T k="Forgot password?" /></a>
       </form>
       </Card>
     </Centered>

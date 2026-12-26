@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import type { GitStatus } from "@/lib/files/git";
 import { useCommands } from "@/lib/ui/commands";
 import { SHORTCUTS, useShortcut } from "@/lib/ui/shortcuts";
@@ -18,6 +19,7 @@ import type { Place } from "./search";
  * holds unsaved edits, another window's tabs no longer replace its own.
  */
 export function useTabs(projectId: string, scope: string) {
+  const tr = useT();
   const key = `plenum:tabs:${projectId}:${scope}`;
   const stored = useStored<Tabs>(key, NO_TABS);
   const [own, setOwn] = useState<Tabs & { key: string }>();
@@ -66,7 +68,7 @@ export function useTabs(projectId: string, scope: string) {
       setReveal((last) => ({ ...place, path, id: (last?.id ?? 0) + 1 }));
     },
     close(path: string) {
-      if (dirty(path) && !window.confirm(`Discard your unsaved changes to ${path}?`)) return;
+      if (dirty(path) && !window.confirm(tr("Discard your unsaved changes to {path}?", { path: path }))) return;
       setDirty(path, false);
       setSeen((all) => new Set([...all].filter((other) => other !== id(path))));
       change(closeTab({ ...tabs, side }, path));
@@ -96,6 +98,7 @@ type Props = {
 };
 
 export function EditorTabs({ projectId, scope, tabs, onAsk, status }: Props) {
+  const tr = useT();
   const { paths, active, side } = tabs;
   const labels = tabLabels(paths);
   useShortcut("closeTab", () => active && tabs.close(active));
@@ -103,12 +106,12 @@ export function EditorTabs({ projectId, scope, tabs, onAsk, status }: Props) {
   const step = (by: number) => tabs.open(paths[(paths.indexOf(active) + by + paths.length) % paths.length]);
   useCommands(() => [
     ...(paths.length > 1 ? [
-      { title: side ? "Close the split" : "Split the editor", keys: SHORTCUTS.split.label, run: tabs.split },
-      { title: "Next file", run: () => step(1) },
-      { title: "Previous file", run: () => step(-1) },
+      { title: side ? tr("Close the split") : tr("Split the editor"), keys: SHORTCUTS.split.label, run: tabs.split },
+      { title: tr("Next file"), run: () => step(1) },
+      { title: tr("Previous file"), run: () => step(-1) },
     ] : []),
-    ...(side ? [{ title: "Focus the other side", run: () => tabs.open(side) }] : []),
-    { title: "Close the file", keys: SHORTCUTS.closeTab.label, run: () => tabs.close(active) },
+    ...(side ? [{ title: tr("Focus the other side"), run: () => tabs.open(side) }] : []),
+    { title: tr("Close the file"), keys: SHORTCUTS.closeTab.label, run: () => tabs.close(active) },
   ]);
   /** Which pane a mounted file is in; the others are hidden. */
   const pane = (path: string) => {
@@ -120,7 +123,7 @@ export function EditorTabs({ projectId, scope, tabs, onAsk, status }: Props) {
     <div className="@container flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex shrink-0 items-end border-b">
       <div
-        role="tablist" aria-label="Open files" className="flex min-w-0 grow overflow-x-auto"
+        role="tablist" aria-label={tr("Open files")} className="flex min-w-0 grow overflow-x-auto"
         onKeyDown={(e) => {
           const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
           if (!step) return;
@@ -145,11 +148,11 @@ export function EditorTabs({ projectId, scope, tabs, onAsk, status }: Props) {
               onClick={() => tabs.open(path)} className="max-w-56 truncate py-1 pl-3 font-mono text-xs"
             >
               {labels[i]}
-              {tabs.dirty(path) && <span aria-label="unsaved"> •</span>}
+              {tabs.dirty(path) && <span aria-label={tr("unsaved")}> •</span>}
               {status[path] && <GitMark mark={status[path].mark} />}
             </button>
             <button
-              type="button" aria-label={`Close ${path}`} title={`Close (${SHORTCUTS.closeTab.label})`}
+              type="button" aria-label={tr("Close {path}", { path: path })} title={tr("Close ({label})", { label: SHORTCUTS.closeTab.label })}
               onClick={() => tabs.close(path)}
               className="text-muted-foreground hover:text-foreground min-h-0! min-w-8 px-2 py-1 text-sm"
             >
@@ -160,10 +163,10 @@ export function EditorTabs({ projectId, scope, tabs, onAsk, status }: Props) {
       </div>
       {paths.length > 1 && (
         <button
-          type="button" aria-pressed={Boolean(side)} title={`${side ? "Close the split" : "Split"} (${SHORTCUTS.split.label})`}
+          type="button" aria-pressed={Boolean(side)} title={tr("{a0} ({a1})", { a0: side ? tr("Close the split") : "Split", a1: SHORTCUTS.split.label })}
           onClick={tabs.split} className="aria-pressed:bg-muted min-h-0! shrink-0 rounded px-2 py-1 text-xs"
         >
-          Split
+          <T k="Split" />
         </button>
       )}
       </div>
@@ -172,7 +175,7 @@ export function EditorTabs({ projectId, scope, tabs, onAsk, status }: Props) {
         <div
           key={`${scope}:${path}`}
           role={pane(path) && side ? "group" : undefined}
-          aria-label={pane(path) && side ? `${pane(path) === "order-1" ? "Left" : "Right"} side` : undefined}
+          aria-label={pane(path) && side ? tr("{a0} side", { a0: pane(path) === "order-1" ? "Left" : "Right" }) : undefined}
           // Working in the other pane makes its file the active one.
           onPointerDownCapture={() => path === side && tabs.open(path)}
           onFocusCapture={() => path === side && tabs.open(path)}

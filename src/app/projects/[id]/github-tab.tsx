@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type ComponentProps } from "react";
 
+import { msg } from "@/lib/i18n";
+import { useT } from "@/lib/i18n/client";
 import { scoped } from "@/lib/ui/scope";
 import { cn } from "@/lib/utils";
 
@@ -10,7 +12,7 @@ import { useForgeName } from "./forge";
 import { Publish } from "./publish";
 import { Releases } from "./releases";
 
-const SECTIONS = ["This task", "Pull requests", "Issues", "Checks & branches", "Releases", "Security"] as const;
+const SECTIONS = [msg("This task"), msg("Pull requests"), msg("Issues"), msg("Checks & branches"), msg("Releases"), msg("Security")] as const;
 
 const POLL_MS = 60_000;
 
@@ -40,19 +42,20 @@ export function useGitHubAlert(projectId: string, scope: string) {
 
 /** Vibe mode shows only publishing. */
 export function GitHubTab(props: ComponentProps<typeof Publish>) {
+  const tr = useT();
   const forge = useForgeName();
   const [section, setSection] = useState<(typeof SECTIONS)[number]>("This task");
   const { projectId, scope, active, vibe } = props;
   if (vibe) return <Publish {...props} />;
   return (
     <div className="space-y-3">
-      <nav aria-label={`${forge} sections`} className="flex gap-1 overflow-x-auto">
+      <nav aria-label={tr("{forge} sections", { forge: forge })} className="flex gap-1 overflow-x-auto">
         {SECTIONS.filter((name) => name !== "Security" || forge === "GitHub").map((name) => (
           <button
             key={name} type="button" aria-current={section === name || undefined} onClick={() => setSection(name)}
             className={cn("aria-current:bg-secondary min-h-9 shrink-0 rounded-full border px-3 text-sm aria-current:font-medium")}
           >
-            {name}
+            {tr(name)}
           </button>
         ))}
       </nav>

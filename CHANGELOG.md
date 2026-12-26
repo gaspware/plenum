@@ -1,11 +1,30 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - **Update notice** says how to upgrade your kind of install: Coolify (with the branch to pick), published images or source.
 - **Version branches** (`release/1.1` and so on) for staying on one version line.
+- **One app, everywhere:** a project now has the inbox, search across projects, the emergency stop and, in the command palette, every main page. Its tabs no longer hide, project settings list every section, and the main menu ends with Settings. Plan states, a few messages and labels that stayed English are now translated.
+- **Cost estimate** on a plan: the likely price of building it, from earlier builds in the project.
+- **Faster starts** (project settings, off by default): one checkout is cloned and set up ahead of the next task, with its sandbox stopped.
+- **Project guide** (Guide tab): a short explanation of how the project works, written on request or kept up to date.
+- **Check keys and terminal agents** (Settings): one button sends a tiny request with each model key and starts each terminal agent, and shows what works.
+- **Norwegian (bokmål)** interface: chosen under Settings, Account, or follows the browser. Each further language is one file in `src/lib/i18n`.
+- **Plugins** (project settings): tools, skills, agents and buttons from a repository or a file, shown in full before you install. Their commands run only in the sandbox. See [docs/plugins.md](docs/plugins.md).
+- **Full backup and restore** (`plenum` command on the server): database, project files, service data and settings in one file locked with your passphrase, restored on a new server with one command.
+- **Upgrade from the app** (Server page): full backup, upgrade and roll back on one-command installs; backup and redeploy on Coolify.
+- **Test links** (Preview tab): a password-protected link that lets someone try your app before you publish it. It expires (24 hours by default), can be revoked, and you can have two at a time.
+- **Apps** (beside Projects): whether each live app answers, its uptime, errors and latest release, with an alert when one goes down.
+- **Definition of done** (project settings): tests pass with none deleted or skipped, files such as a changelog are updated, your own commands succeed. The agents get two more tries, then the task is marked not done.
+- **Before and after pictures** (same place, off by default) of the pages an agent looked at.
+- **Write missing tests** (Schedules): a button, or a schedule, that adds tests in a pull request of its own and may change test files only.
+- **Automatic model choice** (project settings, off by default): simple tasks go to a cheaper model you allow, and move up to the agent's own model if it fails.
+- **Rules from your corrections**: after you undo, discard or dismiss something, Plenum may suggest a project rule. It is added only if you accept it.
+- **Self-check after an update** (Server page): sign-in setup, sandbox, preview and GitHub are checked once, with an alert if one fails.
+- **Automatic cleanup** when disk space runs low (5 GB by default), with a log. Running work and unpushed work are kept. Redeploy the Docker proxy too.
+- **Search everything** (the magnifier, or Ctrl/⌘+Shift+K): chats, plans, tasks and files across all your projects. Files are found as the last run left them.
 - **Undo and Redo no longer hang** on a real sandbox, and the same goes for branching a task and importing secret files.
-- **Fixes from the 1.2.0 review:** a hostile web page could stall the server when an agent read it; after an upgrade, stopped sandboxes now move to the new image; settings tabs wrap instead of hiding.
+- **Fixes from review:** a hostile web page could stall the server when an agent read it; after an upgrade, stopped sandboxes now move to the new image; settings tabs wrap instead of hiding.
 - **One-command install** on a Linux server: `install.sh` sets up Docker, secrets, HTTPS and the sandbox firewall from the published images. Run it again to upgrade.
 - **Docker for a project** (**Settings > Image and services**), on your own computer only, so that Plenum can be developed in Plenum. Rebuild the sandbox image.
 - A project can have **other repositories** (project settings): one task changes them together, with changes, commits and linked pull requests per repository.

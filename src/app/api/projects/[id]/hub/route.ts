@@ -13,10 +13,12 @@ import { releaseForge } from "@/lib/release/forges";
 import { findConversation } from "@/lib/runs/engine";
 import { ownCheckout, ownProject } from "@/lib/runs/own-project";
 import { listAlerts } from "@/lib/security/alerts";
+import { scanFiles } from "@/lib/security/scan";
 import { overall } from "@/lib/ui/hub";
 import { checkoutOf } from "@/lib/workspaces";
 import { Sandboxes } from "@/sandbox";
 import { readOutput } from "@/sandbox/outputs";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/hub">;
 type Own = NonNullable<Awaited<ReturnType<typeof ownProject>>>;
@@ -87,11 +89,12 @@ export function GET(request: Request, context: Context) {
     const number = Number(query.get("number"));
     const state = query.get("state") === "closed" ? "closed" : "open";
     const view = query.get("view");
-    if ((view === "pull" || view === "issue") && !(Number.isSafeInteger(number) && number > 0)) {
+    if ((view === "pull" || view === "issue" || view === "scan") && !(Number.isSafeInteger(number) && number > 0)) {
       return new Response("Invalid number", { status: 400 });
     }
     if (view === "pulls") return Response.json(await hubs.listPulls(hub, state));
     if (view === "pull") return Response.json(await hubs.getPull(hub, number, await viewer(own)));
+    if (view === "scan") return Response.json(scanFiles((await hubs.getPull(hub, number, await viewer(own))).files));
     if (view === "issues") {
       return Response.json(await hubs.listIssues(hub, state, (query.get("q") ?? "").slice(0, 200)));
     }
@@ -139,7 +142,7 @@ export function POST(request: Request, context: Context) {
     const title = typeof body?.title === "string" ? body.title.trim() : "";
     const text = typeof body?.body === "string" ? body.body : "";
     const invalid = () => new Response("Invalid request", { status: 400 });
-    const audit = (detail: string) => recordAudit(own.db, own.project, "pull_request", detail);
+    const audit = (detail: string) => recordAudit(own.db, own.project, "pull_request", detail, own.user.login);
     const names = (list: unknown): list is string[] => Array.isArray(list) && list.every((n) => typeof n === "string");
     if (title.length > 256 || text.length > MAX_TEXT) return invalid();
 
@@ -150,12 +153,12 @@ export function POST(request: Request, context: Context) {
       if (!names(paths) || paths.length > 20) return invalid();
       // Read before anything is made, so that a missing file stops the release.
       const assets = paths.length ? await builtFiles(id, request, paths) : [];
-      if (!assets) return new Response("A file is gone, too large, or two have the same name.", { status: 409 });
+      if (!assets) return new Response(msg("A file is gone, too large, or two have the same name."), { status: 409 });
       const made = await publishRelease(releaseForge(own.project.forge, hub), {
         branch, head, version, tag, notes: text, prerelease: prerelease === true, updateFiles: updateFiles === true,
         assets,
       });
-      await recordAudit(own.db, own.project, "release", tag);
+      await recordAudit(own.db, own.project, "release", tag, own.user.login);
       return Response.json(made);
     }
     if (action === "create-issue") {
@@ -196,7 +199,7 @@ export function POST(request: Request, context: Context) {
       await hubs.editItem(hub, number, { assignees: body.assignees }, isPull);
     } else if (action === "review") {
       if (!["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(body.event)) return invalid();
-      if (body.event !== "APPROVE" && !text.trim()) return new Response("Write what you think first.", { status: 400 });
+      if (body.event !== "APPROVE" && !text.trim()) return new Response(msg("Write what you think first."), { status: 400 });
       await hubs.reviewPull(hub, number, body.event, text);
       await audit(`Reviewed #${number}: ${body.event.toLowerCase().replace("_", " ")}`);
     } else if (action === "draft") {
@@ -205,8 +208,15 @@ export function POST(request: Request, context: Context) {
       if (body.confirmed !== true || typeof body.sha !== "string" || !["merge", "squash", "rebase"].includes(body.method)) {
         return invalid();
       }
+      // Scanned here too, so that nothing is merged past a finding that was not shown.
+      if (body.anyway !== true) {
+        const { findings } = scanFiles((await hubs.getPull(hub, number, await viewer(own))).files);
+        if (findings.length) {
+          return new Response(msg("The security scan found something. Refresh, read it, and merge again."), { status: 409 });
+        }
+      }
       await hubs.mergePull(hub, number, body.sha, body.method);
-      await audit(`Merged #${number}`);
+      await audit(body.anyway === true ? `Merged #${number} despite security findings` : `Merged #${number}`);
     } else {
       return invalid();
     }

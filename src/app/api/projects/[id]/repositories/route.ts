@@ -9,6 +9,7 @@ import { holdProject, notifyIdle } from "@/lib/runs/engine";
 import { ownProject } from "@/lib/runs/own-project";
 import { github } from "@/lib/github";
 import { githubApp } from "@/lib/github-app";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/repositories">;
 
@@ -65,7 +66,7 @@ export async function DELETE(request: Request, { params }: Context) {
 
 function refused(error: unknown) {
   if (error instanceof ReauthRequiredError || error instanceof GitHubAuthError) {
-    return new Response("Sign in again.", { status: 401 });
+    return new Response(msg("Sign in again."), { status: 401 });
   }
   if (error instanceof ChangesError || error instanceof GitHubRequestError) return new Response(error.message, { status: 409 });
   if (error instanceof GitHubConfigError) return new Response(error.message, { status: 500 });

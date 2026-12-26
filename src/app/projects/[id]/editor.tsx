@@ -16,6 +16,7 @@ import { classHighlighter } from "@lezer/highlight";
 import { basicSetup, EditorView } from "codemirror";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
+import { T, useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import type { OpenFile } from "@/lib/files";
 import type { FileStatus } from "@/lib/files/git";
@@ -109,6 +110,7 @@ type Props = {
 };
 
 export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk, reveal, unsaved, onOpen, status }: Props) {
+  const tr = useT();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   /** The content on disk as far as this editor knows. */
@@ -121,7 +123,7 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
   const stale = useRef(false);
   /** A jump that waits for the file to load. */
   const jump = useRef<Reveal>(undefined);
-  const [notice, setNotice] = useState("Loading…");
+  const [notice, setNotice] = useState(tr("Loading…"));
   const [dirty, setDirty] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState("");
@@ -154,11 +156,11 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
       body: JSON.stringify({ path, content: target.state.sliceDoc() }),
     }).catch(() => null);
     const content = response?.ok ? ((await response.json()) as { content: string }).content : undefined;
-    const failure = content === undefined ? (response ? await response.text() : "Could not reach the server.") : "";
+    const failure = content === undefined ? (response ? await response.text() : tr("Could not reach the server.")) : "";
     setFormatting(false);
     if (view.current !== target) return;
     if (content === undefined) return setError(failure);
-    if (target.state.doc !== doc) return setError("The file changed while it was formatted. Try again.");
+    if (target.state.doc !== doc) return setError(tr("The file changed while it was formatted. Try again."));
     setError("");
     // Only the part that differs is replaced, so the cursor and scroll position stay.
     const before = doc.toString();
@@ -176,10 +178,10 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
   useShortcut("format", () => focused && formattable && void format());
   useShortcut("save", () => focused && actions.current?.save());
   useCommands(() => (focused ? [
-    { title: "Save the file", keys: SHORTCUTS.save.label, run: () => actions.current?.save() },
-    ...(formattable ? [{ title: "Format the file", keys: SHORTCUTS.format.label, run: () => void format() }] : []),
-    { title: "Copy the file's path", run: () => void copyPath() },
-    ...(committed === undefined ? [] : [{ title: diff ? "Hide the diff" : "Show the diff", run: () => setDiff(!diff) }]),
+    { title: tr("Save the file"), keys: SHORTCUTS.save.label, run: () => actions.current?.save() },
+    ...(formattable ? [{ title: tr("Format the file"), keys: SHORTCUTS.format.label, run: () => void format() }] : []),
+    { title: tr("Copy the file's path"), run: () => void copyPath() },
+    ...(committed === undefined ? [] : [{ title: diff ? tr("Hide the diff") : tr("Show the diff"), run: () => setDiff(!diff) }]),
   ] : []));
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
@@ -226,7 +228,7 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
     const url = scoped(`/api/projects/${projectId}/file`, scope);
     const isDirty = () => Boolean(view.current && saved.current && !view.current.state.doc.eq(saved.current.doc));
     const run = (task: () => Promise<void>) => {
-      queue.current = queue.current.then(task).catch(() => setError("Could not reach the server."));
+      queue.current = queue.current.then(task).catch(() => setError(tr("Could not reach the server.")));
     };
 
     function show(content: string, version: string) {
@@ -326,20 +328,20 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
       view.current?.destroy();
       view.current = saved.current = null;
     };
-  }, [projectId, scope, path, extra, changes]);
+  }, [projectId, scope, path, extra, changes, tr]);
 
   async function ask(event: FormEvent) {
     event.preventDefault();
     if (!selection) return;
     const { from, to, text } = selection;
-    if (text.length > MAX_ASK) return setError("The selection is too long to send.");
+    if (text.length > MAX_ASK) return setError(tr("The selection is too long to send."));
     // A fence longer than any run of backticks in the selection.
     const fence = "`".repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
     const message =
-      `${question.trim().slice(0, 4000) || "Explain this code."}\n\n` +
-      `Selected from ${path}, lines ${from}-${to}:\n${fence}\n${text}\n${fence}`;
+      `${question.trim().slice(0, 4000) || tr("Explain this code.")}\n\n` +
+      tr("Selected from {path}, lines {from}-{to}:\n{fence}\n{text}\n{fence5}", { path: path, from: from, to: to, fence: fence, text: text, fence5: fence });
     if (!onAsk) window.dispatchEvent(new CustomEvent(ASK_AI, { detail: message }));
-    else if (!(await onAsk(message))) return setError("Open this task in the main Plenum window, then ask again.");
+    else if (!(await onAsk(message))) return setError(tr("Open this task in the main Plenum window, then ask again."));
     setError("");
     setQuestion("");
   }
@@ -350,7 +352,7 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setError("Could not copy the path.");
+      setError(tr("Could not copy the path."));
     }
   }
 
@@ -359,14 +361,14 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1 text-sm sm:gap-x-2">
         <span className="text-muted-foreground min-w-0 shrink grow basis-24 truncate font-mono text-xs" title={path}>{path}</span>
         <Button type="button" size="sm" variant="ghost" className="max-sm:px-1.5" onClick={() => void copyPath()}>
-          {copied ? "Copied" : "Copy path"}
+          {copied ? <T k={"Copied"} /> : <T k={"Copy path"} />}
         </Button>
         {committed !== undefined && (
           <Button
             type="button" size="sm" variant={diff ? "secondary" : "ghost"} aria-pressed={diff}
-            title="Compare with the last commit" onClick={() => setDiff(!diff)}
+            title={tr("Compare with the last commit")} onClick={() => setDiff(!diff)}
           >
-            Diff
+            <T k="Diff" />
           </Button>
         )}
         {formattable && (
@@ -374,14 +376,14 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
             type="button" size="sm" variant="ghost" className="max-sm:px-1.5" title={SHORTCUTS.format.label}
             disabled={formatting} onClick={() => void format()}
           >
-            {formatting ? "Formatting…" : "Format"}
+            {formatting ? <T k={"Formatting…"} /> : <T k={"Format"} />}
           </Button>
         )}
         <Button
           type="button" size="sm" variant="outline" title={SHORTCUTS.save.label}
           disabled={!dirty} onClick={() => actions.current?.save()}
         >
-          Save
+          <T k="Save" />
         </Button>
       </div>
       {SUPPORTED.test(path) && !notice && (
@@ -392,26 +394,26 @@ export function Editor({ projectId, scope, path, active, focused, onDirty, onAsk
       )}
       {conflict && (
         <div role="alert" className="border-destructive flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm">
-          <span>This file changed in the sandbox since you opened it.</span>
+          <span><T k="This file changed in the sandbox since you opened it." /></span>
           <Button type="button" size="sm" variant="outline" onClick={() => actions.current?.reload()}>
-            Reload and lose my edits
+            <T k="Reload and lose my edits" />
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => actions.current?.save(true)}>
-            Overwrite
+            <T k="Overwrite" />
           </Button>
         </div>
       )}
-      {error && <p role="alert" className="text-destructive text-sm">{error}</p>}
+      {error && <p role="alert" className="text-destructive text-sm">{tr(error)}</p>}
       {notice && <p className="text-muted-foreground text-sm">{notice}</p>}
       <div ref={host} className="min-h-0 flex-1 overflow-hidden rounded-md border empty:hidden" />
       {selection && (
         <form onSubmit={ask} className="flex gap-2">
           <input
-            aria-label="Question about the selection" placeholder="Question (optional)"
+            aria-label={tr("Question about the selection")} placeholder={tr("Question (optional)")}
             value={question} onChange={(e) => setQuestion(e.target.value)}
             className="min-w-0 grow rounded-md border px-2 text-sm"
           />
-          <Button type="submit" size="sm">Ask AI about lines {selection.from}-{selection.to}</Button>
+          <Button type="submit" size="sm"><T k="Ask AI about lines {from}-{to}" v={{ from: selection.from, to: selection.to }} /></Button>
         </form>
       )}
     </div>

@@ -13,6 +13,7 @@ import { BlockedAddressError, isAllowed, isPublicAddress } from "@/lib/agents/gu
 import { decrypt, encrypt } from "@/lib/crypto";
 
 import { UploadError, type LocalFile } from "./sftp-files";
+import { msg } from "@/lib/i18n";
 
 export type Target = typeof sftpTargets.$inferSelect;
 type Login = { password?: string; privateKey?: string; passphrase?: string };
@@ -40,7 +41,7 @@ export async function saveTarget(db: Db, projectId: string, input: TargetInput) 
   const { secret, passphrase, ...target } = input;
   const old = await getTarget(db, projectId);
   const same = old && old.host === target.host && old.port === target.port && old.username === target.username;
-  if (!secret && !(same && old.auth === target.auth)) throw new UploadError("Enter the password or private key.");
+  if (!secret && !(same && old.auth === target.auth)) throw new UploadError(msg("Enter the password or private key."));
   const login: Login = target.auth === "key" ? { privateKey: secret, passphrase: passphrase || undefined } : { password: secret };
   const values = {
     ...target, projectId,
@@ -61,7 +62,7 @@ export const fingerprint = (key: Buffer) => `SHA256:${createHash("sha256").updat
 export async function resolveHost(host: string, port: number) {
   const name = isIP(host) === 6 ? `[${host}]` : host;
   const found = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => {
-    throw new UploadError(`Could not find ${host}.`);
+    throw new UploadError(msg(`Could not find ${host}.`));
   })).map((a) => a.address);
   if (!isAllowed(new URL(`http://${name}:${port}`)) && !found.every(isPublicAddress)) {
     throw new BlockedAddressError(`${name}:${port}`);
@@ -74,7 +75,7 @@ export async function readHostKey(host: string, port: number) {
   const address = await resolveHost(host, port);
   return new Promise<string>((resolve, reject) => {
     const client = new Client();
-    client.on("error", () => reject(new UploadError(`Could not reach an SSH server at ${host}:${port}.`)));
+    client.on("error", () => reject(new UploadError(msg(`Could not reach an SSH server at ${host}:${port}.`))));
     client.connect({
       host: address, port, username: "plenum", readyTimeout: 20_000,
       hostVerifier: (key: Buffer) => {
@@ -88,7 +89,7 @@ export async function readHostKey(host: string, port: number) {
 /** Runs `task` on a connection to the server whose key the user confirmed, and to no other. */
 async function withSftp<T>(target: Target, task: (sftp: SFTPWrapper) => Promise<T>): Promise<T> {
   const { host, port, username, hostKey, projectId } = target;
-  if (!hostKey) throw new UploadError("Check and confirm the server's key first.");
+  if (!hostKey) throw new UploadError(msg("Check and confirm the server's key first."));
   const login = JSON.parse(decrypt(target.secret, purpose(projectId))) as Login;
   const address = await resolveHost(host, port);
   const client = new Client();
@@ -97,7 +98,7 @@ async function withSftp<T>(target: Target, task: (sftp: SFTPWrapper) => Promise<
     const sftp = await new Promise<SFTPWrapper>((resolve, reject) => {
       client.on("ready", () => client.sftp((error, found) => (error ? reject(error) : resolve(found))));
       client.on("error", reject);
-      client.on("close", () => reject(new Error("The server closed the connection.")));
+      client.on("close", () => reject(new Error(msg("The server closed the connection."))));
       // Many web hosts ask for the password this way.
       client.on("keyboard-interactive", (_, __, ___, prompts, finish) => finish(prompts.map(() => login.password ?? "")));
       client.connect({
@@ -113,10 +114,10 @@ async function withSftp<T>(target: Target, task: (sftp: SFTPWrapper) => Promise<
     return await task(sftp);
   } catch (error) {
     if (changed) {
-      throw new UploadError(`The server's key has changed to ${changed}. Nothing was sent. Check with your host, then confirm the key again.`);
+      throw new UploadError(msg(`The server's key has changed to ${changed}. Nothing was sent. Check with your host, then confirm the key again.`));
     }
     if (error instanceof UploadError) throw error;
-    throw new UploadError(`SFTP failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    throw new UploadError(msg(`SFTP failed: ${error instanceof Error ? error.message : "unknown error"}`));
   } finally {
     client.end();
   }
@@ -186,7 +187,7 @@ export function upload(target: Target, files: LocalFile[]) {
         await makeDir(sftp, posix.dirname(to), made);
         await call<void>((finish) => sftp.writeFile(to, content, finish as (error?: Error | null) => void));
       } catch (error) {
-        throw new UploadError(`Stopped at ${path} after ${done} of ${files.length} files: ${(error as Error).message}`);
+        throw new UploadError(msg(`Stopped at ${path} after ${done} of ${files.length} files: ${(error as Error).message}`));
       }
       done++;
     }

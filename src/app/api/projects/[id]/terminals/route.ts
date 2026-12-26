@@ -1,6 +1,7 @@
 import { hasEditors } from "@/lib/projects/sharing";
-import { isRunActive } from "@/lib/runs/engine";
+import { isRunActive, StoppedError } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
+import { isStopped } from "@/lib/stop/state";
 import { AGENTS, isAgentId } from "@/lib/terminal/agents";
 import { clampSize, listTerminals, openTerminal, TerminalLimitError } from "@/lib/terminal/sessions";
 import { projectEnv } from "@/lib/variables";
@@ -8,6 +9,7 @@ import { Sandboxes } from "@/sandbox";
 import { agentKey, ClaudeSandboxes, sharedEnv } from "@/sandbox/claude";
 import { enabledAgents } from "@/sandbox/config";
 import { SandboxLimitError } from "@/sandbox/limit";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/terminals">;
 
@@ -36,6 +38,8 @@ export async function POST(request: Request, { params }: Context) {
   if (agent && (!enabledAgents().includes(agent) || own.user.id !== own.project.userId)) {
     return new Response(`${AGENTS[agent].name} is not turned on.`, { status: 404 });
   }
+  // A shell typed into by hand stays available; an agent waits for resume.
+  if (agent && await isStopped(own.db, own.project.userId)) return new Response(new StoppedError().message, { status: 409 });
   try {
     const { env } = await projectEnv(own.db, own.project.id);
     const shared = agent ? await hasEditors(own.db, own.project.id) : false;
@@ -54,6 +58,6 @@ export async function POST(request: Request, { params }: Context) {
       return new Response(error.message, { status: 409 });
     }
     console.error("Terminal:", error instanceof Error ? error.message : error);
-    return new Response("The sandbox is not available.", { status: 502 });
+    return new Response(msg("The sandbox is not available."), { status: 502 });
   }
 }

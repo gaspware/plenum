@@ -9,6 +9,7 @@ import type { ProjectEnv } from "@/lib/variables";
 import { fileVersion, type Sandboxes } from "@/sandbox";
 import { withWriteLock } from "@/sandbox/lock";
 import { workspacePath } from "@/sandbox/paths";
+import { msg } from "@/lib/i18n";
 
 export type Workspace = Pick<Sandboxes, "ensure" | "exec" | "readFile" | "writeFile" | "stop">
   & Partial<Pick<Sandboxes, "upgrade">>;
@@ -112,7 +113,7 @@ const READ_TOOLS: ToolName[] = ["list", "read", "search", "git_status", "show", 
 export const subagents = (mode: Mode): SubagentSlot[] =>
   mode === "implement" ? ["scout", "builder", "reviewer"] : COMMANDS[mode].helpers;
 
-function orchestratorTools(mode: Mode, hasImages: boolean, buildingPlan: boolean, custom: string[]): ToolSet {
+function orchestratorTools(mode: Mode, hasImages: boolean, buildingPlan: boolean, custom: string[], auto: boolean): ToolSet {
   const delegate = define(
     "Start a helper on a task in its own thread. It sees only the task, so include all it needs. Its report arrives " +
       "later as a message.",
@@ -121,6 +122,10 @@ function orchestratorTools(mode: Mode, hasImages: boolean, buildingPlan: boolean
       title: { type: "string", description: "A few words naming the piece of work." },
       task: string,
       thread: { type: "string", description: "An earlier thread's id, to follow up with the same helper." },
+      ...(auto && { difficulty: {
+        type: "string", enum: ["simple", "hard"],
+        description: "simple: a small, clear task a cheaper model can do. hard: everything else.",
+      } }),
       ...(hasImages && { images: { type: "boolean", description: "Also show the helper the user's attached images." } }),
       ...(buildingPlan && {
         steps: { type: "array", items: integer, description: "The plan's step numbers this finishes." },
@@ -135,9 +140,9 @@ function orchestratorTools(mode: Mode, hasImages: boolean, buildingPlan: boolean
 
 /** The tools an agent is offered, and the only ones the server runs for it. */
 export function toolSet(
-  slot: Slot, mode: Mode, hasImages = false, buildingPlan = false, custom: string[] = [],
+  slot: Slot, mode: Mode, hasImages = false, buildingPlan = false, custom: string[] = [], auto = false,
 ): ToolSet {
-  if (slot === "orchestrator") return orchestratorTools(mode, hasImages, buildingPlan, custom);
+  if (slot === "orchestrator") return orchestratorTools(mode, hasImages, buildingPlan, custom, auto);
   if (mode === "implement") return Object.fromEntries(TOOLS[slot].map((name) => [name, DEFINITIONS[name]]));
   if (!subagents(mode).includes(slot)) return {};
   const command: CommandSpec = COMMANDS[mode];
@@ -185,7 +190,7 @@ export async function runTool(
   };
   // VBA modules go back in the encoding and line endings Excel imports.
   const encode = (path: string, content: string, previous: Buffer | null) => {
-    if (isFormDataPath(path)) throw new Error("A .frx file is binary and belongs to Excel. Leave it as it is.");
+    if (isFormDataPath(path)) throw new Error(msg("A .frx file is binary and belongs to Excel. Leave it as it is."));
     checkHeader(path, content, previous);
     return encodeText(path, content, previous);
   };
@@ -247,6 +252,6 @@ export async function runTool(
     case "shell":
       return (await exec(["sh", "-c", text(input, "command")], [0], secrets?.env)) || "Done, with no output.";
     default:
-      throw new Error(`Unknown tool: ${name}`);
+      throw new Error(msg(`Unknown tool: ${name}`));
   }
 }

@@ -5,6 +5,7 @@
 import { headTail } from "@/lib/agents/truncate";
 import { browse, type BrowserContext, type BrowserResult } from "@/lib/browser";
 import { startPreview } from "@/lib/preview/process";
+import { msg } from "@/lib/i18n";
 
 export const WINDOW_PORT = 6080;
 /** A playtest ends by itself, besides the run's step and money budgets. */
@@ -31,7 +32,7 @@ export function spend(signal: AbortSignal, now = Date.now()) {
   const session = sessions.get(signal) ?? { until: now + MAX_MINUTES * 60_000, actions: 0 };
   sessions.set(signal, session);
   if (now > session.until || ++session.actions > MAX_ACTIONS) {
-    throw new Error(`The playtest's limit of ${MAX_MINUTES} minutes or ${MAX_ACTIONS} actions is reached. Write your report now.`);
+    throw new Error(msg(`The playtest's limit of ${MAX_MINUTES} minutes or ${MAX_ACTIONS} actions is reached. Write your report now.`));
   }
 }
 
@@ -77,12 +78,12 @@ async function playWindow(context: BrowserContext, args: ReturnType<typeof readI
     sandbox.exec(workspace, ["sh", "-c", script, ...rest], { signal, timeoutSeconds: 40, maxOutputBytes: 3 * 1024 * 1024 });
   let done = "";
   if (args.action === "start") {
-    if (!args.command) throw new Error('Give "command", which starts the game, such as godot --path . --rendering-driver opengl3 --print-fps');
+    if (!args.command) throw new Error(msg('Give "command", which starts the game, such as godot --path . --rendering-driver opengl3 --print-fps'));
     await sandbox.ensure(workspace);
     // A sandbox made before the image could do this is recreated once. The files in the workspace stay.
     if ((await run("command -v plenum-window && command -v Xvfb")).exitCode !== 0) await sandbox.upgrade?.(workspace);
     if ((await run("command -v plenum-window && command -v Xvfb")).exitCode !== 0) {
-      throw new Error("This sandbox has no window view. The server needs GAMES=1 and the default sandbox image.");
+      throw new Error(msg("This sandbox has no window view. The server needs GAMES=1 and the default sandbox image."));
     }
     await startPreview(db, sandbox, { id: projectId, workspace }, `plenum-window ${shellQuote(args.command)}`, WINDOW_PORT, secrets.env);
     await run("sleep 8");

@@ -2,6 +2,7 @@ import { recordAudit } from "@/lib/audit";
 import { ReauthRequiredError } from "@/lib/auth/tokens";
 import { ChangesError, commitAuthor, commitChanges, diffChanges, discardChanges, type ChangesSandbox } from "@/lib/changes";
 import { github } from "@/lib/github";
+import { suggestInBackground } from "@/lib/learned-rules";
 import { diffHash, dropReview } from "@/lib/review";
 import { findProjectRepository, inRepository, repositoryView } from "@/lib/repositories";
 import { dropCheckpoints, undoState } from "@/lib/runs/checkpoints";
@@ -9,6 +10,7 @@ import { isRunActive } from "@/lib/runs/engine";
 import { ownCheckout } from "@/lib/runs/own-project";
 import { markDropped } from "@/lib/scorecard";
 import { Sandboxes } from "@/sandbox";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/changes">;
 type Own = NonNullable<Awaited<ReturnType<typeof ownCheckout>>>;
@@ -40,7 +42,7 @@ function paths(body: { paths?: unknown } | null) {
   return Array.isArray(list) && list.length && list.every((path) => typeof path === "string") ? (list as string[]) : undefined;
 }
 
-const busy = () => new Response("Wait for the run to finish, or stop it.", { status: 409 });
+const busy = () => new Response(msg("Wait for the run to finish, or stop it."), { status: 409 });
 
 export function GET(request: Request, context: Context) {
   return handle(request, context, async ({ project, sandbox }) => {
@@ -58,8 +60,12 @@ export function DELETE(request: Request, context: Context) {
     const { undo, waiting } = paths(body)
       ? { undo: undefined, waiting: [] }
       : await undoState(db, sandbox, project).catch(() => ({ undo: undefined, waiting: [] }));
+    // Read before it is gone, to draft a rule from.
+    const lost = await diffChanges(sandbox, project).then((c) => c.diff, () => "");
     await discardChanges(sandbox, project, paths(body));
-    await markDropped(db, undo ? [undo, ...waiting] : waiting);
+    const dropped = undo ? [undo, ...waiting] : waiting;
+    await markDropped(db, dropped);
+    if (!extra) suggestInBackground(db, project.id, { kind: "discard", runIds: dropped, paths: paths(body), diff: lost });
     await dropCheckpoints(db, project.id, project.workspace);
     if (!extra) await dropReview(db, project);
     return new Response(null, { status: 204 });
@@ -67,7 +73,7 @@ export function DELETE(request: Request, context: Context) {
 }
 
 export function POST(request: Request, context: Context) {
-  return handle(request, context, async ({ db, project, sandbox, extra }) => {
+  return handle(request, context, async ({ db, user, project, sandbox, extra }) => {
     const body = await request.json().catch(() => null);
     const message = typeof body?.message === "string" ? body.message.trim() : "";
     if (!message || message.length > MAX_MESSAGE) return new Response("Invalid message", { status: 400 });
@@ -76,7 +82,7 @@ export function POST(request: Request, context: Context) {
     const author = await commitAuthor(db, project.userId, github);
     const commit = await commitChanges(sandbox, project, author, message, paths(body));
     if (!extra) await dropReview(db, project);
-    await recordAudit(db, project, "commit", extra ? `${project.repository} ${commit}` : commit);
+    await recordAudit(db, project, "commit", extra ? `${project.repository} ${commit}` : commit, user.login);
     return Response.json({ commit });
   });
 }

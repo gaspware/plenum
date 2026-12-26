@@ -10,9 +10,10 @@ import { firstFactor } from "@/lib/auth/sign-in";
 import { saveUserTokens } from "@/lib/auth/tokens";
 import { allowedLogins, appUrl, githubSignIn, missingSignInConfig } from "@/lib/config";
 import { github, GitHubAuthError } from "@/lib/github";
+import { msg } from "@/lib/i18n";
 
 export async function GET(request: NextRequest) {
-  if (missingSignInConfig().length > 0 || !githubSignIn()) return new Response("Sign-in is not configured", { status: 503 });
+  if (missingSignInConfig().length > 0 || !githubSignIn()) return new Response(msg("Sign-in is not configured"), { status: 503 });
   const stateCookie = hostCookie("plenum_oauth_state");
   const redirect = (response: NextResponse, path: string) => {
     response.headers.set("Location", appUrl(path).href);

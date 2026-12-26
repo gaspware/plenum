@@ -4,6 +4,7 @@ import { createMCPClient } from "@ai-sdk/mcp";
 import { guardedFetch } from "@/lib/agents/guarded-fetch";
 
 import { MAX_TOOLS_PER_SERVER, type McpTool } from "./rules";
+import { msg } from "@/lib/i18n";
 
 export type Endpoint = { url: string; transport: "http" | "sse"; headers: Record<string, string> };
 
@@ -21,7 +22,7 @@ const cappedFetch: typeof fetch = async (input, init) => {
   const cap = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       size += chunk.byteLength;
-      if (size > MAX_RESPONSE_BYTES) controller.error(new Error("The MCP server's response is too large"));
+      if (size > MAX_RESPONSE_BYTES) controller.error(new Error(msg("The MCP server's response is too large")));
       else controller.enqueue(chunk);
     },
   });
@@ -33,7 +34,7 @@ const cappedFetch: typeof fetch = async (input, init) => {
 function within<T>(promise: Promise<T>, ms: number, signal?: AbortSignal) {
   const limit = AbortSignal.any([AbortSignal.timeout(ms), ...(signal ? [signal] : [])]);
   return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal?.aborted ? signal.reason : new Error("The MCP server did not answer in time"));
+    const abort = () => reject(signal?.aborted ? signal.reason : new Error(msg("The MCP server did not answer in time")));
     if (limit.aborted) return abort();
     limit.addEventListener("abort", abort, { once: true });
     promise.then(resolve, reject).finally(() => limit.removeEventListener("abort", abort));

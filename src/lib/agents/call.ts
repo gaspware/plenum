@@ -67,6 +67,8 @@ export type AgentCall = Omit<ModelRequest, "maxOutputTokens"> & {
   target?: Target;
   /** No other model may answer for `target`, as when two models are compared. */
   pinned?: boolean;
+  /** Tried first if `target` fails, before the backup models. */
+  fallback?: Target;
   /** This run's images, put where the messages refer to them if the model can see. */
   images?: Attachment[];
   /** The first model failed and `to` is being tried. Text already streamed should be discarded. */
@@ -115,7 +117,7 @@ function showImages(messages: ModelMessage[], images: Attachment[]) {
 
 /** The only way to reach a model: redacts, enforces budgets, records usage, falls back when a model fails. */
 export async function callAgent(db: Db, call: AgentCall, client: ModelClient = callProvider) {
-  const { projectId, userId, runId, slot, target: chosen, pinned, onRetry, onWait, images = [], account, ...rest } = call;
+  const { projectId, userId, runId, slot, target: chosen, pinned, fallback, onRetry, onWait, images = [], account, ...rest } = call;
   const { scrub } = await projectEnv(db, projectId);
   const request: ModelRequest = {
     ...rest,
@@ -223,8 +225,8 @@ export async function callAgent(db: Db, call: AgentCall, client: ModelClient = c
     }
   }
 
-  // The project's backup models in order, then one of the other agents' models.
-  for (const backup of project?.backups ?? []) {
+  // The caller's fallback, the project's backup models in order, then one of the other agents' models.
+  for (const backup of [...(fallback ? [fallback] : []), ...(project?.backups ?? [])]) {
     const other = await usable(backup);
     const response = other && (await retry(backup, other));
     if (response) return response;

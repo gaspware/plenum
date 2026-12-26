@@ -12,6 +12,7 @@ import type { ModelClient, ModelResponse } from "@/lib/agents/client";
 import { redact } from "@/lib/agents/redact";
 import { diffPath } from "@/lib/ui/diff";
 import { projectEnv } from "@/lib/variables";
+import { msg } from "@/lib/i18n";
 
 export type Review = typeof reviews.$inferSelect;
 type Checkout = { id: string; workspace?: string };
@@ -97,7 +98,7 @@ function reported({ toolCalls, text }: Pick<ModelResponse, "toolCalls" | "text">
     }
   }
   if (!value || typeof value.summary !== "string" || !Array.isArray(value.findings)) {
-    throw new ReviewError("The model did not return a review. Try again, or pick another review model.");
+    throw new ReviewError(msg("The model did not return a review. Try again, or pick another review model."));
   }
   return { summary: value.summary, findings: value.findings as Record<string, unknown>[] };
 }
@@ -138,9 +139,9 @@ export async function reviewChanges(
   client?: ModelClient,
 ): Promise<Review> {
   const { project, userId, diff, signal } = input;
-  if (!diff) throw new ReviewError("There is nothing to review.");
+  if (!diff) throw new ReviewError(msg("There is nothing to review."));
   const { text, skipped } = fitDiff(diff);
-  if (!text) throw new ReviewError("The changes are too large to review. Commit them in smaller parts.");
+  if (!text) throw new ReviewError(msg("The changes are too large to review. Commit them in smaller parts."));
   const workspaceId = project.workspace && project.workspace !== project.id ? project.workspace : null;
   // Already over, so it does not take the checkout the way a running one does.
   const [run] = await db.insert(runs).values({ projectId: project.id, workspaceId }).returning();
@@ -156,7 +157,7 @@ export async function reviewChanges(
   } catch (error) {
     if (!(error instanceof BudgetError)) throw error;
     const where = error.limit.startsWith("monthly") ? "on the Usage page" : "in project settings";
-    throw new ReviewError(`The ${error.limit} was reached. Raise it ${where} to review.`);
+    throw new ReviewError(msg(`The ${error.limit} was reached. Raise it ${where} to review.`));
   }
   const { summary, findings } = reported(response);
   const { scrub } = await projectEnv(db, project.id);

@@ -9,7 +9,8 @@ import { nextRun } from "@/lib/schedule/time";
 import { projectEnv } from "@/lib/variables";
 import type { Project } from "@/lib/workspaces";
 
-import { MAX_SCHEDULES, type RunStatus, type ScheduleInput } from "./rules";
+import { DEFAULT_TOKENS, MAX_SCHEDULES, WRITE_TESTS, type RunStatus, type ScheduleInput } from "./rules";
+import { msg } from "@/lib/i18n";
 
 export class ScheduleError extends Error {}
 
@@ -34,7 +35,7 @@ export async function listSchedules(db: Db, projectId: string): Promise<Schedule
       .orderBy(desc(scheduleRuns.createdAt)).limit(HISTORY);
     return {
       id: s.id, name: s.name, prompt: s.prompt, days: s.days, time: s.time, timeZone: s.timeZone,
-      openPullRequest: s.openPullRequest, maxTokens: s.maxTokens, maxUsd: s.maxUsd,
+      openPullRequest: s.openPullRequest, testsOnly: s.testsOnly, updatesPackages: s.updatesPackages, maxTokens: s.maxTokens, maxUsd: s.maxUsd,
       enabled: s.enabled, nextRunAt: s.nextRunAt.toISOString(),
       runs: history.map((r) => ({
         id: r.id, status: r.status, reason: r.reason, at: r.dueAt.toISOString(),
@@ -45,10 +46,10 @@ export async function listSchedules(db: Db, projectId: string): Promise<Schedule
 }
 
 const find = async (db: Db, projectId: string, id: string) => {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ScheduleError("That schedule no longer exists.");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ScheduleError(msg("That schedule no longer exists."));
   const [row] = await db.select().from(schedules)
     .where(and(eq(schedules.id, id), eq(schedules.projectId, projectId)));
-  if (!row) throw new ScheduleError("That schedule no longer exists.");
+  if (!row) throw new ScheduleError(msg("That schedule no longer exists."));
   return row;
 };
 
@@ -64,7 +65,7 @@ export async function saveSchedule(db: Db, project: Project, input: ScheduleInpu
     await db.update(schedules).set(values).where(eq(schedules.id, before.id));
   } else {
     if ((await db.$count(schedules, eq(schedules.projectId, project.id))) >= MAX_SCHEDULES) {
-      throw new ScheduleError(`A project can have ${MAX_SCHEDULES} schedules. Delete one first.`);
+      throw new ScheduleError(msg(`A project can have ${MAX_SCHEDULES} schedules. Delete one first.`));
     }
     await db.insert(schedules).values({ ...values, projectId: project.id });
   }
@@ -90,13 +91,30 @@ export async function runNow(db: Db, project: Project, id: string, now = new Dat
   const added = await db.insert(scheduleRuns)
     .values({ scheduleId: id, projectId: project.id, dueAt: now, status: "pending" })
     .onConflictDoNothing().returning();
-  if (!added.length) throw new ScheduleError("This schedule already has a run that has not finished.");
+  if (!added.length) throw new ScheduleError(msg("This schedule already has a run that has not finished."));
+}
+
+/** The button: runs the test-writing schedule now. A new one is added paused, to be resumed if wanted. */
+export async function writeTests(db: Db, project: Project, now = new Date()) {
+  const find = () => db.select().from(schedules)
+    .where(and(eq(schedules.projectId, project.id), eq(schedules.testsOnly, true))).orderBy(asc(schedules.createdAt)).limit(1);
+  let [found] = await find();
+  if (!found) {
+    const { name, prompt, testsOnly } = WRITE_TESTS;
+    await saveSchedule(db, project, {
+      name, prompt, testsOnly, days: [1], time: "03:00", timeZone: "UTC", openPullRequest: true,
+      maxTokens: DEFAULT_TOKENS, maxUsd: null,
+    }, undefined, now);
+    [found] = await find();
+    await setEnabled(db, project, found.id, false, now);
+  }
+  await runNow(db, project, found.id, now);
 }
 
 export async function deleteSchedule(db: Db, project: Project, id: string) {
   const schedule = await find(db, project.id, id);
   const busy = await db.$count(scheduleRuns, and(eq(scheduleRuns.scheduleId, id), inArray(scheduleRuns.status, ["running"])));
-  if (busy) throw new ScheduleError("Stop its run, or wait for it to finish, before deleting the schedule.");
+  if (busy) throw new ScheduleError(msg("Stop its run, or wait for it to finish, before deleting the schedule."));
   await db.delete(schedules).where(eq(schedules.id, id));
   await recordAudit(db, project, "schedule", `Deleted “${schedule.name}”`);
 }

@@ -4,6 +4,7 @@
 import { Mic, Square } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { useT } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 
 type Recognition = {
@@ -22,6 +23,7 @@ const recognizer = () => {
 };
 
 export function VoiceButton({ onText, onError }: { onText: (text: string) => void; onError: (message: string) => void }) {
+  const tr = useT();
   const supported = useSyncExternalStore(() => () => {}, () => Boolean(recognizer()), () => false);
   const [listening, setListening] = useState(false);
   const current = useRef<Recognition>(null);
@@ -43,8 +45,8 @@ export function VoiceButton({ onText, onError }: { onText: (text: string) => voi
       }
     };
     recognition.onerror = ({ error }) => {
-      if (error === "not-allowed") onError("Allow the microphone for this site to dictate.");
-      else if (error !== "no-speech" && error !== "aborted") onError("Dictation stopped. Try again.");
+      if (error === "not-allowed") onError(tr("Allow the microphone for this site to dictate."));
+      else if (error !== "no-speech" && error !== "aborted") onError(tr("Dictation stopped. Try again."));
     };
     recognition.onend = () => setListening(false);
     recognition.start();
@@ -56,8 +58,8 @@ export function VoiceButton({ onText, onError }: { onText: (text: string) => voi
   return (
     <Button
       type="button" variant={listening ? "secondary" : "ghost"} size="icon" aria-pressed={listening}
-      aria-label={listening ? "Stop dictating" : "Dictate"}
-      title={listening ? "Stop dictating" : "Dictate. Your browser may send the audio to its maker."}
+      aria-label={listening ? tr("Stop dictating") : tr("Dictate")}
+      title={listening ? tr("Stop dictating") : tr("Dictate. Your browser may send the audio to its maker.")}
       onClick={toggle}
     >
       {listening ? <Square aria-hidden className="fill-current" /> : <Mic aria-hidden />}

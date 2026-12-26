@@ -1,5 +1,6 @@
 /** How each chat service is sent to and how its callbacks are trusted. */
 import { createHmac, createPublicKey, timingSafeEqual, verify } from "node:crypto";
+import { msg } from "@/lib/i18n";
 
 export const KINDS = ["telegram", "slack", "discord"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -11,9 +12,9 @@ export type Kind = (typeof KINDS)[number];
 export type Config = { token: string; channel: string; userId: string; secret: string };
 
 export const FIELDS: Record<Kind, { label: string; token: string; channel: string; userId: string; secret?: string }> = {
-  telegram: { label: "Telegram", token: "Bot token", channel: "Chat ID", userId: "Your user ID (blank in a private chat)" },
-  slack: { label: "Slack", token: "Bot token (xoxb-…)", channel: "Channel ID", userId: "Your member ID", secret: "Signing secret" },
-  discord: { label: "Discord", token: "Bot token", channel: "Channel ID", userId: "Your user ID", secret: "Application public key" },
+  telegram: { label: "Telegram", token: msg("Bot token"), channel: msg("Chat ID"), userId: msg("Your user ID (blank in a private chat)") },
+  slack: { label: "Slack", token: msg("Bot token (xoxb-…)"), channel: msg("Channel ID"), userId: msg("Your member ID"), secret: msg("Signing secret") },
+  discord: { label: "Discord", token: msg("Bot token"), channel: msg("Channel ID"), userId: msg("Your user ID"), secret: msg("Application public key") },
 };
 
 export const isKind = (value: unknown): value is Kind => KINDS.includes(value as Kind);

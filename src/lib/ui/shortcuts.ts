@@ -13,6 +13,7 @@ export const SHORTCUTS = {
   // Browsers keep Ctrl+W for themselves.
   closeTab: { code: "KeyW", alt: true, label: "Alt+W" },
   search: { code: "KeyF", key: "f", mod: true, shift: true, label: "Ctrl/⌘+Shift+F" },
+  searchAll: { code: "KeyK", key: "k", mod: true, shift: true, label: "Ctrl/⌘+Shift+K" },
   planMode: { code: "KeyP", alt: true, label: "Alt+P" },
   terminal: { code: "Backquote", ctrl: true, label: "Ctrl+`" },
 } as const;

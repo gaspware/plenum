@@ -4,6 +4,7 @@ import { MissingKeyError, ProviderError } from "@/lib/agents/call";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { LocalUnavailableError } from "@/lib/local/relay";
 import { findChat, QuickChatError, sendMessage } from "@/lib/quick-chat";
+import { msg } from "@/lib/i18n";
 
 /** Answers one message, as lines of JSON: `delta` while the model writes, then `done` or `error`. */
 export async function POST(request: Request, { params }: RouteContext<"/api/quick/[id]">) {
@@ -30,7 +31,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/quic
         const known = [BudgetError, LocalUnavailableError, MissingKeyError, ProviderError, QuickChatError]
           .some((type) => error instanceof type);
         if (!known) console.error("Quick chat failed:", error instanceof Error ? error.message : error);
-        send({ error: known ? (error as Error).message : "The message could not be answered." });
+        send({ error: known ? (error as Error).message : msg("The message could not be answered.") });
       }
       try {
         controller.close();

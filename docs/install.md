@@ -142,6 +142,36 @@ For a `gaspware/plenum` project:
   `SANDBOX_IT=1` points the Docker tests at the same daemon (not tried yet; the isolation test also needs
   `sandbox/firewall.sh` applied there).
 
+## Full backup and restore
+
+The `plenum` command puts the database, project files, service data and settings in one file, locked with
+your passphrase. The one-command install adds it. Elsewhere, such as on a Coolify server, add it as root:
+
+```sh
+curl -fsSL -o /usr/local/sbin/plenum https://raw.githubusercontent.com/gaspware/plenum/main/plenum.sh
+chmod 755 /usr/local/sbin/plenum
+```
+
+Then:
+
+```sh
+sudo plenum passphrase   # once; keep a copy off the server
+sudo plenum backup       # writes /var/backups/plenum/plenum-full-<time>.plenum and keeps three
+sudo plenum updater      # optional: a Full backup button on the Server page
+```
+
+Copy the file off the server; it is not uploaded anywhere. Project services pause while it is written.
+`node_modules`, `.next`, `.venv` and `__pycache__` are left out, and so are files on runners.
+
+To restore on a new server, copy the file and `plenum.sh` there and run
+`sudo sh plenum.sh restore plenum-full-<time>.plenum`. It installs the same release, then restores.
+Set `PLENUM_DOMAIN` if the domain changes. On Coolify, deploy Plenum first with the old
+`APP_ENCRYPTION_KEY`, then run the restore with `--force`.
+
+On a one-command install, the Server page also upgrades (with a full backup first) and rolls back, as do
+`sudo plenum upgrade` and `sudo plenum rollback`. On Coolify, set `PLENUM_REDEPLOY_WEBHOOK` (the deploy
+webhook) and `PLENUM_REDEPLOY_TOKEN` (an API token) for a Redeploy button. Roll back there by hand.
+
 ## Upgrade
 
 1. In **Settings > Database backups**, make a backup and download it. Note the version or commit you run (`git rev-parse HEAD`).

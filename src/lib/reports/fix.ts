@@ -15,6 +15,7 @@ import { parseUploads } from "@/lib/images";
 import { startRun, type RunDeps } from "@/lib/runs/engine";
 
 import { claimAutoRun, fixRequest, ReportError, type Report } from "./index";
+import { msg } from "@/lib/i18n";
 
 /** Per run, within the project's own limits. */
 const MAX_TOKENS = 300_000;
@@ -28,18 +29,18 @@ async function seesImages({ db }: RunDeps, projectId: string, userId: string) {
 export async function startFix(report: Report, deps: RunDeps = { db: getDb() }) {
   const { db } = deps;
   const [project] = await db.select().from(projects).where(eq(projects.id, report.projectId));
-  if (!(await mayRunFor(db, project.userId, allowedLogins()))) throw new ReportError("The project's user no longer has access.");
+  if (!(await mayRunFor(db, project.userId, allowedLogins()))) throw new ReportError(msg("The project's user no longer has access."));
   // Claimed, so that two clicks cannot start two runs.
   const [claimed] = await db.update(reports).set({ status: "sent" })
     .where(and(eq(reports.id, report.id), eq(reports.status, "new"))).returning();
-  if (!claimed) throw new ReportError("This report already has a task.");
+  if (!claimed) throw new ReportError(msg("This report already has a task."));
   try {
     const images = report.screenshot && (await seesImages(deps, project.id, project.userId))
       ? parseUploads([{ name: "screenshot", data: report.screenshot }]) ?? [] : [];
     const started = await startRun({ ...deps, unattended: true, untrusted: true }, {
       projectId: project.id, userId: project.userId, mode: "plan", message: fixRequest(report), images,
       title: `${report.kind === "bug" ? "Bug report" : "App error"}: ${report.message.split("\n")[0]}`.slice(0, 80),
-      limits: { maxTokens: MAX_TOKENS, maxUsd: null },
+      limits: { maxTokens: MAX_TOKENS, maxUsd: null }, actor: "Error report",
     });
     await db.update(reports).set({ conversationId: started.conversationId }).where(eq(reports.id, report.id));
     return started;

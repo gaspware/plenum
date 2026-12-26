@@ -6,7 +6,7 @@
 import { and, asc, eq } from "drizzle-orm";
 
 import type { Db } from "@/db";
-import { projectMembers, projectRepositories, projects, users, workspaces } from "@/db/schema";
+import { projectMembers, projectRepositories, projects, users, workspaces, indexedFiles } from "@/db/schema";
 import { getUserToken } from "@/lib/auth/tokens";
 import { ChangesError, type ChangesSandbox } from "@/lib/changes";
 import { withForge } from "@/lib/forges";
@@ -17,6 +17,7 @@ import { ADD_REPOSITORY_SCRIPT, REMOVE_REPOSITORY_SCRIPT, runGit } from "@/sandb
 import { cloned } from "@/sandbox/cloned";
 import { markBusy } from "@/sandbox/limit";
 import { withWriteLock } from "@/sandbox/lock";
+import { msg } from "@/lib/i18n";
 
 export type Repository = typeof projectRepositories.$inferSelect;
 export type RepositoryDeps = { github?: GitHubClient; app?: GitHubAppClient; git?: typeof runGit };
@@ -87,12 +88,12 @@ export async function requireRepositories(
 /** The owner's action. The list of repositories is the access check: the browser's id is not trusted. */
 export async function addRepository(db: Db, project: Project, repositoryId: number, deps: RepositoryDeps = {}) {
   const found = (await reachable(db, project, project.userId, deps)).find((r) => r.id === repositoryId);
-  if (!found) throw new ChangesError("You or Plenum do not have access to that repository.");
+  if (!found) throw new ChangesError(msg("You or Plenum do not have access to that repository."));
   const extra = await listProjectRepositories(db, project.id);
   if (found.fullName === project.repository || extra.some((r) => r.repository === found.fullName)) {
-    throw new ChangesError("The project already has that repository.");
+    throw new ChangesError(msg("The project already has that repository."));
   }
-  if (extra.length >= MAX_REPOSITORIES) throw new ChangesError(`A project can have ${MAX_REPOSITORIES} further repositories.`);
+  if (extra.length >= MAX_REPOSITORIES) throw new ChangesError(msg(`A project can have ${MAX_REPOSITORIES} further repositories.`));
 
   const members = await db.select({ userId: users.id, login: users.login }).from(projectMembers)
     .innerJoin(users, eq(users.id, projectMembers.userId)).where(eq(projectMembers.projectId, project.id));
@@ -101,7 +102,7 @@ export async function addRepository(db: Db, project: Project, repositoryId: numb
     if ((await unreachable(db, project, member.userId, [found.fullName], deps)).length) without.push(member.login);
   }
   if (without.length) {
-    throw new ChangesError(`Shared with people who cannot access ${found.fullName}: ${without.join(", ")}. Give them access or remove them first.`);
+    throw new ChangesError(msg(`Shared with people who cannot access ${found.fullName}: ${without.join(", ")}. Give them access or remove them first.`));
   }
 
   const base = found.fullName.split("/").at(-1)!.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.-]+/, "") || "repository";
@@ -118,6 +119,8 @@ export async function removeRepository(db: Db, project: Project, id: string, dep
   const [row] = await db.delete(projectRepositories)
     .where(and(eq(projectRepositories.projectId, project.id), eq(projectRepositories.id, id))).returning();
   if (!row) return;
+  // Search must not go on showing its files; the next run indexes the rest again.
+  await db.delete(indexedFiles).where(eq(indexedFiles.projectId, project.id));
   const others = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.projectId, project.id));
   for (const checkout of [project.id, ...others.map((w) => w.id)]) {
     cloned.delete(`${checkout}:${row.id}`);
@@ -155,7 +158,7 @@ async function cloneMissing(db: Db, checkout: Checkout, id: string, extra: Repos
     for (const row of extra) {
       if (cloned.has(`${id}:${row.id}`)) continue;
       const repository = found.find((r) => r.fullName === row.repository);
-      if (!repository) throw new ChangesError(`You or Plenum no longer have access to ${row.repository}.`);
+      if (!repository) throw new ChangesError(msg(`You or Plenum no longer have access to ${row.repository}.`));
       const token = await app.createCloneToken(repository.installationId, repository.id);
       try {
         const result = await withWriteLock(id, () => (deps.git ?? runGit)({
@@ -163,7 +166,7 @@ async function cloneMissing(db: Db, checkout: Checkout, id: string, extra: Repos
           args: [cloneUrl(project.forge, row.repository), row.baseBranch, checkout.workingBranch, row.dir],
         }));
         if (result.exitCode !== 0) {
-          throw new ChangesError(`Could not clone ${row.repository}: ${result.stderr.toString().trim()}`);
+          throw new ChangesError(msg(`Could not clone ${row.repository}: ${result.stderr.toString().trim()}`));
         }
         cloned.add(`${id}:${row.id}`);
       } finally {

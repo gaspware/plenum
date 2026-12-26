@@ -1,6 +1,7 @@
 import { RunActiveError } from "@/lib/runs/engine";
 import { ownProject } from "@/lib/runs/own-project";
 import { deleteTask, listTasks, renameTask } from "@/lib/tasks";
+import { msg } from "@/lib/i18n";
 
 type Context = RouteContext<"/api/projects/[id]/tasks">;
 
@@ -15,7 +16,7 @@ export async function PATCH(request: Request, { params }: Context) {
   if (!own) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
   const title = typeof body?.title === "string" ? body.title.replace(/\s+/g, " ").trim() : "";
-  if (!title) return new Response("Enter a name.", { status: 400 });
+  if (!title) return new Response(msg("Enter a name."), { status: 400 });
   if (typeof body.conversation !== "string" || !/^[0-9a-f-]{36}$/i.test(body.conversation)) {
     return new Response("Not found", { status: 404 });
   }
@@ -34,6 +35,6 @@ export async function DELETE(request: Request, { params }: Context) {
   } catch (error) {
     if (error instanceof RunActiveError) return new Response(error.message, { status: 409 });
     console.error("Could not delete the task:", error);
-    return new Response("Could not delete the task. Try again.", { status: 502 });
+    return new Response(msg("Could not delete the task. Try again."), { status: 502 });
   }
 }
