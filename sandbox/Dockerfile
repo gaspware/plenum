@@ -58,12 +58,21 @@ RUN curl -fsSL -o /usr/local/lib/plenum/office-scripts.d.ts https://raw.githubus
 # Claude Code, only when the operator asks for it. The published package, unmodified.
 ARG CLAUDE_CODE
 RUN if [ "$CLAUDE_CODE" = "1" ]; then npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.356 && npm cache clean --force; fi
-# Other terminal agents, only those the operator names: codex, vibe, opencode, copilot. Published packages, unmodified.
+# Other terminal agents, only those the operator names: codex, vibe, lumo, opencode, copilot. Published releases, unmodified.
 ARG TERMINAL_AGENTS
 RUN set -e; agents=" $(echo "$TERMINAL_AGENTS" | tr 'A-Z,' 'a-z ') "; \
   case "$agents" in *" codex "*) npm install -g --no-audit --no-fund @openai/codex@0.180.0 ;; esac; \
   case "$agents" in *" opencode "*) npm install -g --no-audit --no-fund opencode-ai@1.19.6 ;; esac; \
   case "$agents" in *" copilot "*) npm install -g --no-audit --no-fund @github/copilot@1.0.129 ;; esac; \
+  case "$agents" in *" lumo "*) \
+    case "$(dpkg --print-architecture)" in \
+      amd64) arch=x86_64; sum=cd028831e78d2b9b7989f31078fe43cd9a105c22c0589266bccf1afccc02ba45 ;; \
+      arm64) arch=aarch64; sum=aa122b0b75180e68f39d624b440e87f2009a49e67c3c064a412fa5c02cc1eac1 ;; \
+      *) echo "Lumo Code has no build for this processor" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/lumo.tar.gz "https://lumo.protondownload.com/code/0.6.10/lumo-$arch-unknown-linux-musl.tar.gz"; \
+    echo "$sum  /tmp/lumo.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/lumo.tar.gz -C /usr/local/bin lumo; rm /tmp/lumo.tar.gz ;; esac; \
   case "$agents" in *" vibe "*) \
     pip install --break-system-packages --no-cache-dir uv==0.14.0; \
     UV_TOOL_DIR=/opt/uv/tools UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_TOOL_BIN_DIR=/usr/local/bin \

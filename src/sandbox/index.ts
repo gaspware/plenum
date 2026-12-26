@@ -123,7 +123,7 @@ export const hostConfig = (network: string, Mounts: ReturnType<typeof volumeMoun
 });
 
 /** Each agent's one-letter mark in its bridge name. sandbox/firewall.sh matches the `plnm` before it. */
-const MARKS: Record<AgentId, string> = { claude: "c", codex: "x", vibe: "v", opencode: "o", copilot: "p" };
+const MARKS: Record<AgentId, string> = { claude: "c", codex: "x", vibe: "v", lumo: "l", opencode: "o", copilot: "p" };
 
 /** The terminal agent's container that shares a checkout's files. See ./claude. */
 export function agentNames(checkout: string, agent: AgentId) {

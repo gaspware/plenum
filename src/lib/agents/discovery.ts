@@ -5,7 +5,7 @@ import { isLocalProvider } from "@/lib/local/shared";
 
 import { BlockedAddressError, guardedFetch } from "./guarded-fetch";
 import { getCredential, keySources, type Credential } from "./keys";
-import { EFFORTS, PROVIDERS, type Provider } from "./models";
+import { EFFORTS, LUMO_URL, PROVIDERS, type Provider } from "./models";
 
 /** What a provider answered when asked for its models. */
 export type Discovery =
@@ -51,6 +51,7 @@ function endpoints(provider: Provider, apiKey: string, baseUrl?: string) {
   }
   if (provider === "openai") return { headers: bearer, models: "https://api.openai.com/v1/models" };
   if (provider === "mistral") return { headers: bearer, models: "https://api.mistral.ai/v1/models" };
+  if (provider === "lumo") return { headers: bearer, models: `${LUMO_URL}/models` };
   if (provider === "google") {
     const headers: Record<string, string> = { "x-goog-api-key": apiKey };
     return { headers, models: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000" };

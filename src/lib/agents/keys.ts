@@ -16,6 +16,7 @@ const ENV_NAMES: Partial<Record<Provider, string>> = {
   openrouter: "OPENROUTER_API_KEY",
   google: "GEMINI_API_KEY",
   mistral: "MISTRAL_API_KEY",
+  lumo: "LUMO_API_KEY",
 };
 
 const purpose = (userId: string, provider: Provider) => `model-key:${userId}:${provider}`;

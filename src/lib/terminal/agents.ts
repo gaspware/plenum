@@ -24,6 +24,13 @@ export const AGENTS = {
     env: ["VIBE_HOME=/home/node/.vibe", "VIBE_ENABLE_AUTO_UPDATE=false"],
     hosts: ["api.mistral.ai", "console.mistral.ai", "chat.mistral.ai"],
   },
+  lumo: {
+    name: "Lumo Code",
+    command: "lumo",
+    dir: "/home/node/.lumo",
+    env: ["LUMO_HOME=/home/node/.lumo", "LUMO_CREDENTIALS=file", "LUMO_NO_UPDATE_CHECK=1"],
+    hosts: ["lumo.proton.me", "lumo-api.proton.me", "account.proton.me"],
+  },
   opencode: {
     name: "OpenCode",
     command: "opencode",
