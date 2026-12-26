@@ -1,7 +1,9 @@
 import { LOCAL_PROVIDERS } from "@/lib/local/shared";
 
-export const PROVIDERS = ["anthropic", "openai", "google", "mistral", "openrouter", "openai-compatible", ...LOCAL_PROVIDERS] as const;
+export const PROVIDERS = ["anthropic", "openai", "google", "mistral", "lumo", "openrouter", "openai-compatible", ...LOCAL_PROVIDERS] as const;
 export type Provider = (typeof PROVIDERS)[number];
+/** The host that takes Lumo API keys. */
+export const LUMO_URL = "https://lumo-api.proton.me/v1";
 export const SLOTS = ["orchestrator", "scout", "builder", "reviewer"] as const;
 export type Slot = (typeof SLOTS)[number];
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -34,6 +36,8 @@ export function modelOptions({ provider, model }: Target, listed?: readonly stri
     else if (/^(gpt-5|o\d)/.test(model)) efforts = BASIC;
   } else if (provider === "google") {
     if (/^gemini-[34]/.test(model)) efforts = BASIC;
+  } else if (provider === "lumo") {
+    if (/^lumo-(lite|max)/.test(model)) efforts = ["medium", "high", "max"];
   } else if (provider === "mistral") {
     if (/^mistral-5/.test(model)) efforts = ["low", "high", "max"];
     else if (/^(mistral-(medium|small)|magistral)/.test(model)) efforts = ["high"];
@@ -84,6 +88,12 @@ export const SUGGESTED_MODELS: Partial<Record<Provider, Record<Slot, Suggestion>
     builder: { model: "mistral-large-4-0" },
     reviewer: { model: "mistral-large-4-0" },
   },
+  lumo: {
+    orchestrator: { model: "lumo-max", effort: "high" },
+    scout: { model: "lumo-lite" },
+    builder: { model: "lumo-max" },
+    reviewer: { model: "lumo-max" },
+  },
 };
 
 /** Scout gets a cheaper model than the orchestrator. */
@@ -97,6 +107,7 @@ export const DEFAULT_MODELS: Record<Provider, Record<Slot, string>> = {
   openai: { orchestrator: "gpt-6.2-sol", scout: "gpt-6-luna", builder: "gpt-6.2-sol", reviewer: "gpt-6.2-sol" },
   google: { orchestrator: "gemini-4-hydrogen", scout: "gemini-3.5-flash-lite", builder: "gemini-4-hydrogen", reviewer: "gemini-4-hydrogen" },
   mistral: { orchestrator: "mistral-large-4-0", scout: "mistral-5-nano", builder: "mistral-large-4-0", reviewer: "mistral-large-4-0" },
+  lumo: { orchestrator: "lumo-max", scout: "lumo-lite", builder: "lumo-max", reviewer: "lumo-max" },
   openrouter: {
     orchestrator: "openrouter/auto",
     scout: "openrouter/auto",
@@ -130,6 +141,9 @@ const PRICES: Record<string, [number, number, number]> = {
   "mistral/mistral-large-4-0": [0.7, 2.1, 0.07],
   "mistral/mistral-5-flash": [0.21, 0.6, 0.025],
   "mistral/mistral-5-nano": [0.105, 0.3, 0.0125],
+  // Proton's page, checked 2026-12-26.
+  "lumo/lumo-lite": [0.25, 1, 0.03],
+  "lumo/lumo-max": [1.5, 5, 0.3],
 };
 
 /** Every model priced above charges this much of the input price to write to its cache. */

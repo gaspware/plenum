@@ -57,7 +57,7 @@ For development: `npm ci`, then `npm run lint`, `npm run typecheck` and `npm tes
 | `ALLOWED_GITHUB_LOGINS` | Comma-separated GitHub logins |
 | `ALLOWED_GITLAB_LOGINS`, `ALLOWED_GITEA_LOGINS` | Optional: the same for GitLab and Gitea |
 | `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | From the [GitHub App](#github-app-sign-in) |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY` | Optional instance-wide keys. Users can save their own in Settings |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `LUMO_API_KEY` | Optional instance-wide keys. Users can save their own in Settings |
 | `OPENROUTER_BASE_URL` | Optional, for another OpenRouter-compatible endpoint |
 | `MODEL_ALLOWED_HOSTS` | Optional. Private `host:port` pairs that OpenAI-compatible APIs and MCP servers set in Settings may use. Public addresses always work |
 | `BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY` or `SEARXNG_URL` | Optional. Lets agents search the web; the first one set is used. SearXNG needs its JSON format enabled. Reading pages works without them |
@@ -152,10 +152,13 @@ Off by default. Name any of them in `TERMINAL_AGENTS` (for example `codex,vibe`)
 | --- | --- | --- | --- |
 | `codex` | OpenAI Codex CLI | ChatGPT (choose device code) or an API key | [OpenAI](https://openai.com/policies/terms-of-use/) |
 | `vibe` | Mistral Vibe | Mistral account or an API key | [Mistral](https://legal.mistral.ai/terms) |
+| `lumo` | Proton Lumo Code | a Proton plan that includes the Lumo API (`/login`), or a Lumo API key | [GPL-3.0](https://github.com/ProtonLumo/lumo-code/blob/main/LICENSE) and [Proton's terms](https://proton.me/lumo/terms) |
 | `opencode` | OpenCode | your model provider's key | [MIT](https://github.com/sst/opencode/blob/dev/LICENSE), and each provider's terms |
 | `copilot` | GitHub Copilot CLI | a GitHub account with Copilot | [license](https://github.com/github/copilot-cli/blob/main/LICENSE.md) |
 
 Use an agent only interactively with your own account; do not share logins.
+
+Lumo Code is downloaded from Proton when you build the image; keep it out of images you publish, as its source cannot be built outside Proton. The **Proton Lumo** model provider uses the [Lumo API](https://proton.me/lumo/api) with your own key, over TLS, without Lumo's extra end-to-end encryption.
 
 ## Asking before new websites
 

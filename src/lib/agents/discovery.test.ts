@@ -30,4 +30,11 @@ describe("listModels", () => {
     const offline = (async () => { throw new Error("offline"); }) as typeof fetch;
     expect(await listModels("anthropic", "k", offline)).toEqual({ ok: false, reason: "unreachable" });
   });
+
+  it("checks a Lumo key with an empty chat request, as the model list is public", async () => {
+    const request = (status: number) => (async (_url: unknown, init?: RequestInit) =>
+      init?.method === "POST" ? new Response("{}", { status }) : Response.json({ data: [{ id: "lumo-max" }] })) as typeof fetch;
+    expect(await listModels("lumo", "bad", request(401))).toEqual({ ok: false, reason: "rejected" });
+    expect(await listModels("lumo", "good", request(422))).toMatchObject({ ok: true, models: ["lumo-max"] });
+  });
 });

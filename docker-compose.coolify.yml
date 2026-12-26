@@ -39,6 +39,7 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      LUMO_API_KEY: ${LUMO_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
       MODEL_ALLOWED_HOSTS: ${MODEL_ALLOWED_HOSTS:-}
       BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
@@ -68,7 +69,7 @@ services:
       # Android builds, off unless set to 1. Building the SDK in accepts Google's Android SDK License.
       ANDROID: ${ANDROID:-}
       ANDROID_MEMORY_MB: ${ANDROID_MEMORY_MB:-}
-      # Other terminal agents: any of codex, vibe, opencode, copilot. See README.
+      # Other terminal agents: any of codex, vibe, lumo, opencode, copilot. See README.
       TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
     depends_on:
       postgres:

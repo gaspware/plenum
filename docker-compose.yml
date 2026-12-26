@@ -32,6 +32,7 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      LUMO_API_KEY: ${LUMO_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
       MODEL_ALLOWED_HOSTS: ${MODEL_ALLOWED_HOSTS:-}
       BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
@@ -57,7 +58,7 @@ services:
       CLAUDE_CODE_CHAT: ${CLAUDE_CODE_CHAT:-}
       CLAUDE_CODE_MEMORY_MB: ${CLAUDE_CODE_MEMORY_MB:-}
       CLAUDE_CODE_MAX_RUNNING: ${CLAUDE_CODE_MAX_RUNNING:-}
-      # Other terminal agents: any of codex, vibe, opencode, copilot. See README.
+      # Other terminal agents: any of codex, vibe, lumo, opencode, copilot. See README.
       TERMINAL_AGENTS: ${TERMINAL_AGENTS:-}
       ANDROID: ${ANDROID:-}
       ANDROID_MEMORY_MB: ${ANDROID_MEMORY_MB:-}

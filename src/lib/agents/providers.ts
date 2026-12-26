@@ -7,6 +7,7 @@ export const PROVIDER_INFO: Record<Provider, { label: string; keyUrl?: string }>
   openai: { label: "OpenAI", keyUrl: "https://platform.openai.com/api-keys" },
   google: { label: "Google", keyUrl: "https://aistudio.google.com/apikey" },
   mistral: { label: "Mistral", keyUrl: "https://console.mistral.ai/api-keys" },
+  lumo: { label: "Proton Lumo", keyUrl: "https://lumo.proton.me" },
   openrouter: { label: "OpenRouter", keyUrl: "https://openrouter.ai/settings/keys" },
   "openai-compatible": { label: msg("OpenAI-compatible API") },
   ollama: { label: "Ollama" },

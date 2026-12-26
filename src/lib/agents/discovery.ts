@@ -5,7 +5,7 @@ import { isLocalProvider } from "@/lib/local/shared";
 
 import { BlockedAddressError, guardedFetch } from "./guarded-fetch";
 import { getCredential, keySources, type Credential } from "./keys";
-import { EFFORTS, PROVIDERS, type Provider } from "./models";
+import { EFFORTS, LUMO_URL, PROVIDERS, type Provider } from "./models";
 
 /** What a provider answered when asked for its models. */
 export type Discovery =
@@ -51,6 +51,8 @@ function endpoints(provider: Provider, apiKey: string, baseUrl?: string) {
   }
   if (provider === "openai") return { headers: bearer, models: "https://api.openai.com/v1/models" };
   if (provider === "mistral") return { headers: bearer, models: "https://api.mistral.ai/v1/models" };
+  // Lumo lists its models without a key. An empty chat request is refused with 401 for a bad one.
+  if (provider === "lumo") return { headers: bearer, models: `${LUMO_URL}/models`, check: `${LUMO_URL}/chat/completions`, post: true };
   if (provider === "google") {
     const headers: Record<string, string> = { "x-goog-api-key": apiKey };
     return { headers, models: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000" };
@@ -66,16 +68,20 @@ export async function listModels(
   request: typeof fetch = provider === "openai-compatible" ? guardedFetch : fetch,
   baseUrl?: string,
 ): Promise<Discovery> {
-  const { headers, models: url, check } = endpoints(provider, apiKey, baseUrl);
+  const { headers, models: url, check, post } = endpoints(provider, apiKey, baseUrl);
   const get = (target: string) =>
-    request(target, { headers, signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
+    request(target, {
+      headers, signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store",
+      ...(post && target === check && { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: "{}" }),
+    });
   try {
     for (const target of check ? [check, url] : [url]) {
       const response = await get(target);
       // Google answers 400 to a key it does not know.
       const refused = provider === "google" && response.status === 400;
       if (refused || response.status === 401 || response.status === 403) return { ok: false, reason: "rejected" };
-      if (!response.ok) return { ok: false, reason: "unreachable" };
+      // The empty request is meant to fail: anything but a refusal or a server error means the key passed.
+      if (!response.ok && !(post && target === check && response.status < 500)) return { ok: false, reason: "unreachable" };
       if (target !== url) continue;
       const list = (await response.json()) as ModelList;
       const data = provider === "google" ? googleModels(list) : (list.data ?? []);

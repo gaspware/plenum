@@ -11,7 +11,7 @@ import {
 import { isLocalProvider, LOCAL_URLS } from "@/lib/local/shared";
 
 import { guardedFetch } from "./guarded-fetch";
-import type { CacheUse, Target } from "./models";
+import { LUMO_URL, type CacheUse, type Target } from "./models";
 
 export type ModelRequest = {
   instructions?: string;
@@ -54,6 +54,7 @@ function languageModel({ provider, model }: Target, apiKey: string, endpoint?: s
   if (provider === "openai") return createOpenAI({ apiKey })(model);
   if (provider === "google") return createGoogle({ apiKey })(model);
   if (provider === "mistral") return createMistral({ apiKey })(model);
+  if (provider === "lumo") return createOpenAICompatible({ name: "lumo", baseURL: LUMO_URL, apiKey, includeUsage: true })(model);
   const baseURL = process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1";
   return createOpenAICompatible({ name: "openrouter", baseURL, apiKey, includeUsage: true })(model);
 }

@@ -2,6 +2,7 @@
 
 ## 1.2.0
 
+- **Proton Lumo**: a model provider (Lumo API key) and, with `lumo` in `TERMINAL_AGENTS`, the Lumo Code terminal agent.
 - **Update notice** says how to upgrade your kind of install: Coolify (with the branch to pick), published images or source.
 - **Version branches** (`release/1.1` and so on) for staying on one version line.
 - **One app, everywhere:** a project now has the inbox, search across projects, the emergency stop and, in the command palette, every main page. Its tabs no longer hide, project settings list every section, and the main menu ends with Settings. Plan states, a few messages and labels that stayed English are now translated.
