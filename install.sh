@@ -141,7 +141,7 @@ EOF
   systemctl restart plenum-firewall || die "The firewall did not start: journalctl -u plenum-firewall"
 }
 
-# The plenum command: full backups, restore, upgrade and roll back. Releases before 1.3.0 have none.
+# The plenum command: full backups, restore, upgrade and roll back. Releases before 1.2.0 have none.
 install_command() {
   curl -fsSL -o "$DIR/.plenum.sh" "https://raw.githubusercontent.com/$REPO/v$version/plenum.sh" 2>/dev/null || return 0
   install -m 755 "$DIR/.plenum.sh" /usr/local/sbin/plenum
